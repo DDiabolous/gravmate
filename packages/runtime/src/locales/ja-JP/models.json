@@ -1,0 +1,6 @@
+{
+  "For speed and efficiency in execution tasks": "実行タスクの速度と効率性のために",
+  "For most deep reasoning and complex problems": "ほとんどの深い推論や複雑な問題に",
+  "For your hardest, long-horizon tasks": "最も困難な長期タスクに",
+  "Offloads routine steps to a faster executor. Same quality, fewer tokens used.": "ルーチン ステップを高速な実行モデルに委譲します。同じ品質で、使用トークンを削減します。"
+}

@@ -1,0 +1,977 @@
+import {
+  fetchMainWorldSnapshot,
+  type MainWorldQuotaGroup,
+} from '../bridge/main-world.ts';
+import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
+import type { RuntimeConfig } from '../types.ts';
+
+const FOOTER_ID = 'ha-sidebar-footer';
+const STYLE_ID = 'ha-sidebar-footer-style';
+const HTML_ACTIVE_ATTR = 'data-ha-sidebar-footer';
+const NATIVE_SETTINGS_SELECTOR = '[data-testid="settings-button"]';
+const QUOTA_STORAGE_KEY = 'handsome-antigravity:quota-cache:v2';
+const ACCOUNT_STORAGE_KEY = 'handsome-antigravity:account-cache:v2';
+const SYNC_DEBOUNCE_MS = 150;
+const POLL_INTERVAL_MS = 60_000;
+
+export const EVENT_QUOTA_SCRAPED = 'ha:quota-scraped';
+export const EVENT_PLAN_SCRAPED = 'ha:plan-scraped';
+
+export interface QuotaLimitItem {
+  pctLeft: number;
+  resetText: string;
+  resetAtMs?: number | null;
+}
+
+export interface QuotaGroupSnapshot {
+  id: 'gemini' | 'claude-gpt' | 'argon' | 'other';
+  displayName?: string;
+  weekly: QuotaLimitItem | null;
+  fiveHour: QuotaLimitItem | null;
+}
+
+export interface QuotaCacheSnapshot {
+  groups: QuotaGroupSnapshot[];
+  updatedAt: number;
+}
+
+export interface AccountCacheSnapshot {
+  name: string;
+  email: string;
+  plan: string;
+  avatarUrl: string;
+  updatedAt: number;
+}
+
+const GEMINI_GROUP_RE = /^(?:Gemini\s+Models?|Gemini\s*模型|Gemini\s*モデル|Gemini\s*모델)$/i;
+const CLAUDE_GPT_GROUP_RE =
+  /^(?:Claude\s*(?:&|and|和|と|및)\s*GPT(?:\s*(?:Models?|模型|モデル|모델))?)$/i;
+const WEEKLY_LABEL_RE =
+  /^(?:Weekly\s+limit(?:\s+remaining)?|每周限额|每週限額|每周剩余配额|每週剩餘配額|週間上限|週間残り.*|주간\s*한도|주간\s*남은.*)$/i;
+const FIVE_HOUR_LABEL_RE =
+  /^(?:5h\s+limit|Five\s+Hour\s+Limit\s+Remaining|5-hour\s+limit(?:\s+remaining)?|5\s*小时限额|5\s*小時限額|5\s*小时剩余配额|5\s*小時剩餘配額|5時間上限|5時間残り.*|5시간\s*한도|5시간\s*남은.*)$/i;
+const PCT_LEFT_RE =
+  /(?:剩余|剩餘|残り)\s*(\d+(?:\.\d+)?)%|(\d+(?:\.\d+)?)%\s*(?:left|남음)|^(\d+(?:\.\d+)?)%$/i;
+const RESET_LINE_RE =
+  /(?:Resets?\s+in\s+.+|fully\s+refresh\s+in\s+.+|后重置|後重置|后完全恢复|後完全恢復|後にリセット|後に.*回復|후\s*초기화|후\s*복구)/i;
+const NATIVE_SETTINGS_LABELS = new Set(['Settings', '设置', '設定', '설정']);
+
+/** Parses a localized reset countdown string into milliseconds from now. */
+export function parseResetDurationMs(text: string): number | null {
+  if (!text) return null;
+  let totalMs = 0;
+  let matched = false;
+  const dMatch = /(\d+)\s*(?:d\b|days?\b|天|日|일)/i.exec(text);
+  if (dMatch) {
+    totalMs += Number(dMatch[1]) * 86_400_000;
+    matched = true;
+  }
+  const hMatch = /(\d+)\s*(?:h\b|hours?\b|小时|小時|時間|시간)/i.exec(text);
+  if (hMatch) {
+    totalMs += Number(hMatch[1]) * 3_600_000;
+    matched = true;
+  }
+  const mMatch = /(\d+)\s*(?:m\b|mins?\b|minutes?\b|分钟|分鐘|分|분)/i.exec(text);
+  if (mMatch) {
+    totalMs += Number(mMatch[1]) * 60_000;
+    matched = true;
+  }
+  return matched && totalMs > 0 ? totalMs : null;
+}
+
+/** Formats remaining milliseconds into a compact countdown like "5d 21h" or "4h 43m". */
+export function formatCompactCountdown(remainingMs: number): string {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return '';
+  const totalMins = Math.max(1, Math.ceil(remainingMs / 60_000));
+  const days = Math.floor(totalMins / 1440);
+  const hours = Math.floor((totalMins % 1440) / 60);
+  const mins = totalMins % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return `${mins}m`;
+}
+
+/**
+ * Parses model quota groups (Gemini & Claude/GPT, Weekly & 5h limits) from
+ * visible lines of either Settings -> Models or the native Usage popover.
+ */
+export function parseQuotaLines(
+  lines: readonly string[],
+  nowMs = Date.now(),
+): QuotaGroupSnapshot[] {
+  const cleaned = lines.map((l) => l.trim()).filter(Boolean);
+  const groups: QuotaGroupSnapshot[] = [];
+  let currentGroup: QuotaGroupSnapshot | null = null;
+  let activeSlot: 'weekly' | 'fiveHour' | null = null;
+
+  const ensureGroup = (id: 'gemini' | 'claude-gpt'): QuotaGroupSnapshot => {
+    const existing = groups.find((g) => g.id === id);
+    if (existing) return existing;
+    const created: QuotaGroupSnapshot = { id, weekly: null, fiveHour: null };
+    groups.push(created);
+    return created;
+  };
+
+  for (const line of cleaned) {
+    if (GEMINI_GROUP_RE.test(line)) {
+      currentGroup = ensureGroup('gemini');
+      activeSlot = null;
+      continue;
+    }
+    if (CLAUDE_GPT_GROUP_RE.test(line)) {
+      currentGroup = ensureGroup('claude-gpt');
+      activeSlot = null;
+      continue;
+    }
+    if (!currentGroup) continue;
+
+    if (WEEKLY_LABEL_RE.test(line)) {
+      activeSlot = 'weekly';
+      if (!currentGroup.weekly) currentGroup.weekly = { pctLeft: 100, resetText: '', resetAtMs: null };
+      continue;
+    }
+    if (FIVE_HOUR_LABEL_RE.test(line)) {
+      activeSlot = 'fiveHour';
+      if (!currentGroup.fiveHour) currentGroup.fiveHour = { pctLeft: 100, resetText: '', resetAtMs: null };
+      continue;
+    }
+
+    const hasWeekly =
+      /Weekly\s+limit|每周限额|每週限額|每周剩余配额|每週剩餘配額|週間上限|週間残り|주간\s*한도|주간\s*남은/i.test(
+        line,
+      );
+    const hasFiveHour =
+      /5h\s+limit|Five\s+Hour\s+Limit|5-hour\s+limit|5\s*小时限额|5\s*小時限額|5\s*小时剩余配额|5\s*小時剩餘配額|5時間上限|5時間残り|5시간\s*한도|5시간\s*남은/i.test(
+        line,
+      );
+    if (hasWeekly) {
+      activeSlot = 'weekly';
+      if (!currentGroup.weekly) currentGroup.weekly = { pctLeft: 100, resetText: '', resetAtMs: null };
+    } else if (hasFiveHour) {
+      activeSlot = 'fiveHour';
+      if (!currentGroup.fiveHour) currentGroup.fiveHour = { pctLeft: 100, resetText: '', resetAtMs: null };
+    }
+
+    if (!activeSlot) continue;
+    const target = activeSlot === 'weekly' ? currentGroup.weekly : currentGroup.fiveHour;
+    if (!target) continue;
+
+    const pctMatch = PCT_LEFT_RE.exec(line);
+    if (pctMatch) {
+      const raw = Number(pctMatch[1] ?? pctMatch[2] ?? pctMatch[3]);
+      if (Number.isFinite(raw)) {
+        target.pctLeft = Math.max(0, Math.min(100, Math.round(raw)));
+      }
+    }
+    if (RESET_LINE_RE.test(line)) {
+      target.resetText = line;
+      const dur = parseResetDurationMs(line);
+      target.resetAtMs = dur ? nowMs + dur : null;
+    }
+  }
+
+  return groups.filter((g) => g.weekly !== null || g.fiveHour !== null);
+}
+
+const FOOTER_CSS = `
+html[${HTML_ACTIVE_ATTR}="true"] ${NATIVE_SETTINGS_SELECTOR} {
+  display: none !important;
+}
+#${FOOTER_ID} {
+  width: 100%;
+  margin-top: auto;
+  flex-shrink: 0;
+  padding: 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+  display: flex;
+  flex-direction: column;
+  font-family: inherit;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+  user-select: none;
+}
+#${FOOTER_ID} .ha-sb-quota-card {
+  padding: 10px 12px 10px;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+#${FOOTER_ID} .ha-sb-quota-card:hover {
+  background: color-mix(in srgb, currentColor 3.5%, transparent);
+}
+#${FOOTER_ID} .ha-sb-quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#${FOOTER_ID} .ha-sb-quota-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.56;
+  letter-spacing: 0.01em;
+}
+#${FOOTER_ID} .ha-sb-refresh-btn {
+  appearance: none;
+  border: 0;
+  outline: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.42;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+#${FOOTER_ID} .ha-sb-refresh-btn:hover {
+  opacity: 0.9;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+@keyframes ha-sb-spin {
+  to { transform: rotate(360deg); }
+}
+#${FOOTER_ID} .ha-sb-refresh-btn[data-spinning="true"] svg {
+  animation: ha-sb-spin 0.7s linear infinite;
+}
+#${FOOTER_ID} .ha-sb-quota-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+#${FOOTER_ID} .ha-sb-quota-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#${FOOTER_ID} .ha-sb-group-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.85;
+  line-height: 1.2;
+}
+#${FOOTER_ID} .ha-sb-limit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+#${FOOTER_ID} .ha-sb-limit-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+#${FOOTER_ID} .ha-sb-limit-label {
+  font-size: 11px;
+  opacity: 0.56;
+  white-space: nowrap;
+}
+#${FOOTER_ID} .ha-sb-bar-track {
+  height: 4px;
+  width: 100%;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  overflow: hidden;
+}
+#${FOOTER_ID} .ha-sb-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.25s ease;
+}
+#${FOOTER_ID} .ha-sb-bar-fill[data-level="ok"] {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+#${FOOTER_ID} .ha-sb-bar-fill[data-level="warn"] {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+#${FOOTER_ID} .ha-sb-bar-fill[data-level="danger"] {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+#${FOOTER_ID} .ha-sb-limit-val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+#${FOOTER_ID} .ha-sb-limit-pct {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+#${FOOTER_ID} .ha-sb-limit-reset {
+  font-size: 10px;
+  opacity: 0.46;
+}
+#${FOOTER_ID} .ha-sb-quota-empty {
+  font-size: 11.5px;
+  opacity: 0.55;
+  padding: 2px 0;
+}
+#${FOOTER_ID} .ha-sb-account-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+}
+#${FOOTER_ID} .ha-sb-account-btn {
+  appearance: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+#${FOOTER_ID} .ha-sb-account-btn:hover {
+  background: color-mix(in srgb, currentColor 5.5%, transparent);
+}
+#${FOOTER_ID} .ha-sb-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #3b82f6 20%, color-mix(in srgb, currentColor 9%, transparent)),
+    color-mix(in srgb, #8b5cf6 20%, color-mix(in srgb, currentColor 9%, transparent))
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+#${FOOTER_ID} .ha-sb-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+#${FOOTER_ID} .ha-sb-account-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+#${FOOTER_ID} .ha-sb-account-name-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+#${FOOTER_ID} .ha-sb-account-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#${FOOTER_ID} .ha-sb-plan-pill {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 5px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, #3b82f6 12%, transparent);
+  color: color-mix(in srgb, #3b82f6 82%, currentColor);
+  flex-shrink: 0;
+}
+#${FOOTER_ID} .ha-sb-account-email {
+  font-size: 10.5px;
+  line-height: 1.2;
+  opacity: 0.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#${FOOTER_ID} .ha-sb-settings-btn {
+  appearance: none;
+  border: 0;
+  outline: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+#${FOOTER_ID} .ha-sb-settings-btn svg {
+  transition: transform 0.25s ease;
+}
+#${FOOTER_ID} .ha-sb-settings-btn:hover {
+  background: color-mix(in srgb, currentColor 6.5%, transparent);
+  color: inherit;
+}
+#${FOOTER_ID} .ha-sb-settings-btn:hover svg {
+  transform: rotate(30deg);
+}
+`;
+
+function loadJson<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function shortenPlanName(plan: string): string {
+  const cleaned = plan.trim();
+  if (!cleaned) return '';
+  if (/ultra/i.test(cleaned)) return 'Ultra';
+  if (/pro/i.test(cleaned)) return 'Pro';
+  if (/plus/i.test(cleaned)) return 'Plus';
+  if (/enterprise/i.test(cleaned)) return 'Enterprise';
+  if (/business/i.test(cleaned)) return 'Business';
+  return cleaned;
+}
+
+function convertMainWorldGroups(groups: readonly MainWorldQuotaGroup[]): QuotaGroupSnapshot[] {
+  return groups.map((g) => ({
+    id: g.id,
+    displayName: g.displayName,
+    fiveHour: g.fiveHour
+      ? { pctLeft: g.fiveHour.pctLeft, resetText: '', resetAtMs: g.fiveHour.resetAtMs }
+      : null,
+    weekly: g.weekly
+      ? { pctLeft: g.weekly.pctLeft, resetText: '', resetAtMs: g.weekly.resetAtMs }
+      : null,
+  }));
+}
+
+export class SidebarFooterInjector {
+  private config: RuntimeConfig;
+  private observer: MutationObserver | null = null;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private refreshing = false;
+  private quotaCache: QuotaCacheSnapshot | null = null;
+  private accountCache: AccountCacheSnapshot | null = null;
+
+  constructor(initialConfig: RuntimeConfig) {
+    this.config = { ...initialConfig };
+    this.quotaCache = loadJson<QuotaCacheSnapshot>(QUOTA_STORAGE_KEY);
+    this.accountCache = loadJson<AccountCacheSnapshot>(ACCOUNT_STORAGE_KEY);
+  }
+
+  public start(): void {
+    this.ensureStyle();
+    window.addEventListener(EVENT_QUOTA_SCRAPED, this.handleExternalQuota as EventListener);
+    window.addEventListener(EVENT_PLAN_SCRAPED, this.handleExternalPlan as EventListener);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+
+    this.observer = new MutationObserver(() => {
+      this.scheduleSync();
+    });
+    this.observeBody();
+
+    // Warmup fetches right as Antigravity's React tree & Redux store finish mounting
+    setTimeout(() => void this.refreshFromMainWorld(false), 200);
+    setTimeout(() => void this.refreshFromMainWorld(false), 1200);
+    setTimeout(() => void this.refreshFromMainWorld(false), 3500);
+
+    this.pollTimer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void this.refreshFromMainWorld(false);
+      }
+    }, POLL_INTERVAL_MS);
+
+    this.scheduleSync();
+  }
+
+  public syncConfig(config: RuntimeConfig): void {
+    this.config = { ...config };
+    const existing = document.getElementById(FOOTER_ID);
+    if (existing) {
+      this.runSafely(() => this.renderFooterContents(existing));
+    }
+  }
+
+  private readonly handleVisibilityChange = (): void => {
+    if (document.visibilityState !== 'hidden') {
+      void this.refreshFromMainWorld(false);
+    }
+  };
+
+  private readonly handleExternalQuota = (event: CustomEvent<QuotaGroupSnapshot[]>): void => {
+    const groups = event.detail;
+    if (!Array.isArray(groups) || groups.length === 0) return;
+    this.applyQuotaGroups(groups);
+  };
+
+  private readonly handleExternalPlan = (event: CustomEvent<string>): void => {
+    const plan = typeof event.detail === 'string' ? shortenPlanName(event.detail) : '';
+    if (!plan || this.accountCache?.plan === plan) return;
+    this.accountCache = {
+      name: this.accountCache?.name ?? '',
+      email: this.accountCache?.email ?? '',
+      plan,
+      avatarUrl: this.accountCache?.avatarUrl ?? '',
+      updatedAt: Date.now(),
+    };
+    saveJson(ACCOUNT_STORAGE_KEY, this.accountCache);
+    this.rerenderIfMounted();
+  };
+
+  private async refreshFromMainWorld(forceQuota: boolean): Promise<void> {
+    if (this.refreshing && !forceQuota) return;
+    this.refreshing = true;
+    this.setSpinning(forceQuota);
+    try {
+      const snap = await fetchMainWorldSnapshot(forceQuota);
+      if (!snap) return;
+
+      let changed = false;
+      if (snap.user && (snap.user.email || snap.user.name)) {
+        const nextAcc: AccountCacheSnapshot = {
+          name: snap.user.name || snap.user.email.split('@')[0] || '',
+          email: snap.user.email,
+          plan: shortenPlanName(snap.user.plan) || this.accountCache?.plan || '',
+          avatarUrl: snap.user.avatarUrl || this.accountCache?.avatarUrl || '',
+          updatedAt: Date.now(),
+        };
+        const prevKey = `${this.accountCache?.name}|${this.accountCache?.email}|${this.accountCache?.plan}|${this.accountCache?.avatarUrl}`;
+        const nextKey = `${nextAcc.name}|${nextAcc.email}|${nextAcc.plan}|${nextAcc.avatarUrl}`;
+        if (prevKey !== nextKey) {
+          this.accountCache = nextAcc;
+          saveJson(ACCOUNT_STORAGE_KEY, nextAcc);
+          changed = true;
+        }
+      }
+
+      if (snap.quotaGroups.length > 0) {
+        const nextGroups = convertMainWorldGroups(snap.quotaGroups);
+        const prevJson = JSON.stringify(this.quotaCache?.groups ?? []);
+        const nextJson = JSON.stringify(nextGroups);
+        if (prevJson !== nextJson) {
+          this.quotaCache = { groups: nextGroups, updatedAt: Date.now() };
+          saveJson(QUOTA_STORAGE_KEY, this.quotaCache);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        this.rerenderIfMounted();
+      }
+    } finally {
+      this.refreshing = false;
+      this.setSpinning(false);
+    }
+  }
+
+  private setSpinning(spinning: boolean): void {
+    const btn = document.querySelector<HTMLButtonElement>(`#${FOOTER_ID} .ha-sb-refresh-btn`);
+    if (btn) btn.dataset.spinning = spinning ? 'true' : 'false';
+  }
+
+  private applyQuotaGroups(groups: QuotaGroupSnapshot[]): void {
+    const prevJson = JSON.stringify(this.quotaCache?.groups ?? []);
+    const nextJson = JSON.stringify(groups);
+    if (prevJson === nextJson) return;
+    this.quotaCache = { groups, updatedAt: Date.now() };
+    saveJson(QUOTA_STORAGE_KEY, this.quotaCache);
+    this.rerenderIfMounted();
+  }
+
+  private rerenderIfMounted(): void {
+    const footer = document.getElementById(FOOTER_ID);
+    if (footer) this.runSafely(() => this.renderFooterContents(footer));
+  }
+
+  private t(key: PluginUiKey, params?: Record<string, string | number>): string {
+    return formatPluginText(this.config, key, params);
+  }
+
+  private ensureStyle(): void {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = FOOTER_CSS;
+    (document.head ?? document.documentElement).appendChild(style);
+  }
+
+  private observeBody(): void {
+    if (!this.observer || !document.body) return;
+    this.observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+  }
+
+  private scheduleSync(): void {
+    if (this.syncTimer !== null) return;
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      this.runSafely(() => this.syncDom());
+    }, SYNC_DEBOUNCE_MS);
+  }
+
+  private runSafely(fn: () => void): void {
+    this.observer?.disconnect();
+    try {
+      fn();
+    } catch {
+      // Never break host app
+    } finally {
+      this.observeBody();
+    }
+  }
+
+  private findMountParent(): HTMLElement | null {
+    // Primary anchor: exact native `[data-testid="settings-button"]` parent!
+    const settingsBtn = document.querySelector<HTMLElement>(NATIVE_SETTINGS_SELECTOR);
+    if (settingsBtn?.parentElement) {
+      return settingsBtn.parentElement;
+    }
+
+    // Fallback: left sidebar vertical flex column
+    const rowAnchor = document.querySelector<HTMLElement>('[data-testid^="conversation-row-"]');
+    if (!rowAnchor) return null;
+    let best: HTMLElement | null = null;
+    let node: HTMLElement | null = rowAnchor.parentElement;
+    while (node && node !== document.body) {
+      const rect = node.getBoundingClientRect();
+      const cs = getComputedStyle(node);
+      if (
+        rect.left < 40 &&
+        rect.width >= 170 &&
+        rect.width <= 380 &&
+        rect.height >= Math.min(360, window.innerHeight * 0.5) &&
+        cs.display.includes('flex') &&
+        cs.flexDirection === 'column'
+      ) {
+        best = node;
+      }
+      node = node.parentElement;
+    }
+    return best;
+  }
+
+  private syncDom(): void {
+    const mountParent = this.findMountParent();
+    if (!mountParent) {
+      document.documentElement.removeAttribute(HTML_ACTIVE_ATTR);
+      return;
+    }
+
+    document.documentElement.setAttribute(HTML_ACTIVE_ATTR, 'true');
+
+    let footer = document.getElementById(FOOTER_ID);
+    if (!footer) {
+      footer = document.createElement('div');
+      footer.id = FOOTER_ID;
+      footer.setAttribute('data-ha-ignore', 'true');
+      this.renderFooterContents(footer);
+    }
+    if (footer.parentElement !== mountParent || mountParent.lastElementChild !== footer) {
+      mountParent.appendChild(footer);
+    }
+  }
+
+  private openSettings(section?: 'models' | 'account'): void {
+    // Directly trigger Antigravity's native `[data-testid="settings-button"]`!
+    const nativeBtn =
+      document.querySelector<HTMLElement>(NATIVE_SETTINGS_SELECTOR) ??
+      Array.from(document.querySelectorAll<HTMLElement>('button, a, [role="button"]')).find((el) => {
+        if (el.closest(`#${FOOTER_ID}`)) return false;
+        return NATIVE_SETTINGS_LABELS.has(el.textContent?.trim() ?? '');
+      }) ??
+      null;
+
+    if (nativeBtn) {
+      nativeBtn.click();
+    }
+
+    if (!section) return;
+    const targets =
+      section === 'models'
+        ? new Set(['Models', '模型', 'モデル', '모델'])
+        : new Set(['Account', '账号', '帳號', 'アカウント', '계정']);
+
+    let attempts = 0;
+    const trySelectTab = () => {
+      attempts++;
+      const tab = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'nav button, nav a, [role="tab"], aside button, [role="dialog"] button, button',
+        ),
+      ).find((el) => {
+        if (el.closest(`#${FOOTER_ID}`)) return false;
+        return targets.has(el.textContent?.trim() ?? '');
+      });
+      if (tab) {
+        tab.click();
+        return;
+      }
+      if (attempts < 15) {
+        setTimeout(trySelectTab, 70);
+      }
+    };
+    setTimeout(trySelectTab, 80);
+  }
+
+  private resolveGroupTitle(g: QuotaGroupSnapshot): string {
+    if (g.id === 'gemini') return this.t('sidebar.quota.groupGemini');
+    if (g.id === 'claude-gpt') return this.t('sidebar.quota.groupClaudeGpt');
+    if (g.id === 'argon') return 'Argon';
+    return g.displayName || 'Models';
+  }
+
+  private createLimitRow(label: string, item: QuotaLimitItem): HTMLDivElement {
+    const row = document.createElement('div');
+    row.className = 'ha-sb-limit-row';
+
+    const compactReset = item.resetAtMs
+      ? formatCompactCountdown(item.resetAtMs - Date.now())
+      : item.resetText
+        ? formatCompactCountdown(parseResetDurationMs(item.resetText) ?? 0)
+        : '';
+
+    row.title = compactReset
+      ? `${label}: ${item.pctLeft}% · ${compactReset}`
+      : `${label}: ${item.pctLeft}%`;
+
+    const meta = document.createElement('div');
+    meta.className = 'ha-sb-limit-meta';
+
+    const lbl = document.createElement('span');
+    lbl.className = 'ha-sb-limit-label';
+    lbl.textContent = label;
+
+    const val = document.createElement('span');
+    val.className = 'ha-sb-limit-val';
+    const pct = document.createElement('span');
+    pct.className = 'ha-sb-limit-pct';
+    pct.textContent = `${item.pctLeft}%`;
+    val.appendChild(pct);
+
+    if (compactReset) {
+      const reset = document.createElement('span');
+      reset.className = 'ha-sb-limit-reset';
+      reset.textContent = `· ${compactReset}`;
+      val.appendChild(reset);
+    }
+
+    meta.append(lbl, val);
+
+    const track = document.createElement('div');
+    track.className = 'ha-sb-bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'ha-sb-bar-fill';
+    fill.style.width = `${Math.max(2, Math.min(100, item.pctLeft))}%`;
+    fill.dataset.level = item.pctLeft < 20 ? 'danger' : item.pctLeft < 50 ? 'warn' : 'ok';
+    track.appendChild(fill);
+
+    row.append(meta, track);
+    return row;
+  }
+
+  private renderFooterContents(container: HTMLElement): void {
+    container.textContent = '';
+    const svgNS = 'http://www.w3.org/2000/svg';
+
+    // 1. Full-block real-time Model Quota Card
+    const quotaCard = document.createElement('div');
+    quotaCard.className = 'ha-sb-quota-card';
+    quotaCard.setAttribute('role', 'button');
+    quotaCard.setAttribute('tabindex', '0');
+    quotaCard.title = this.t('sidebar.quota.openSettings');
+    quotaCard.addEventListener('click', () => this.openSettings('models'));
+    quotaCard.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.openSettings('models');
+      }
+    });
+
+    const head = document.createElement('div');
+    head.className = 'ha-sb-quota-head';
+    const title = document.createElement('span');
+    title.className = 'ha-sb-quota-title';
+    title.textContent = this.t('sidebar.quota.title');
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'ha-sb-refresh-btn';
+    refreshBtn.title = this.t('usage.refresh');
+    refreshBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void this.refreshFromMainWorld(true);
+    });
+
+    const refreshSvg = document.createElementNS(svgNS, 'svg');
+    refreshSvg.setAttribute('width', '12');
+    refreshSvg.setAttribute('height', '12');
+    refreshSvg.setAttribute('viewBox', '0 0 24 24');
+    refreshSvg.setAttribute('fill', 'none');
+    refreshSvg.setAttribute('stroke', 'currentColor');
+    refreshSvg.setAttribute('stroke-width', '2.1');
+    refreshSvg.setAttribute('stroke-linecap', 'round');
+    refreshSvg.setAttribute('stroke-linejoin', 'round');
+    const rPath1 = document.createElementNS(svgNS, 'path');
+    rPath1.setAttribute('d', 'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8');
+    const rPath2 = document.createElementNS(svgNS, 'path');
+    rPath2.setAttribute('d', 'M21 3v5h-5');
+    refreshSvg.append(rPath1, rPath2);
+    refreshBtn.appendChild(refreshSvg);
+
+    head.append(title, refreshBtn);
+    quotaCard.appendChild(head);
+
+    const groups = this.quotaCache?.groups ?? [];
+    if (groups.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'ha-sb-quota-empty';
+      empty.textContent = this.t('sidebar.quota.syncHint');
+      quotaCard.appendChild(empty);
+    } else {
+      const groupsWrap = document.createElement('div');
+      groupsWrap.className = 'ha-sb-quota-groups';
+      for (const g of groups) {
+        const gEl = document.createElement('div');
+        gEl.className = 'ha-sb-quota-group';
+
+        const gName = document.createElement('div');
+        gName.className = 'ha-sb-group-name';
+        gName.textContent = this.resolveGroupTitle(g);
+        gEl.appendChild(gName);
+
+        if (g.fiveHour) {
+          gEl.appendChild(this.createLimitRow(this.t('sidebar.quota.fiveHour'), g.fiveHour));
+        }
+        if (g.weekly) {
+          gEl.appendChild(this.createLimitRow(this.t('sidebar.quota.weekly'), g.weekly));
+        }
+        groupsWrap.appendChild(gEl);
+      }
+      quotaCard.appendChild(groupsWrap);
+    }
+
+    // 2. Real-time Account Info + Native Settings Proxy Bar
+    const accountBar = document.createElement('div');
+    accountBar.className = 'ha-sb-account-bar';
+
+    const accountBtn = document.createElement('button');
+    accountBtn.type = 'button';
+    accountBtn.className = 'ha-sb-account-btn';
+    accountBtn.title = this.t('sidebar.account.openAccount');
+    accountBtn.addEventListener('click', () => this.openSettings('account'));
+
+    const avatar = document.createElement('span');
+    avatar.className = 'ha-sb-avatar';
+    const displayName =
+      this.accountCache?.name ||
+      this.accountCache?.email?.split('@')[0] ||
+      this.t('sidebar.account.defaultName');
+
+    if (this.accountCache?.avatarUrl) {
+      const img = document.createElement('img');
+      img.src = this.accountCache.avatarUrl;
+      img.alt = displayName;
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => {
+        avatar.textContent = displayName.slice(0, 1).toUpperCase();
+      });
+      avatar.appendChild(img);
+    } else {
+      avatar.textContent = displayName.slice(0, 1).toUpperCase();
+    }
+
+    const meta = document.createElement('span');
+    meta.className = 'ha-sb-account-meta';
+
+    const nameRow = document.createElement('span');
+    nameRow.className = 'ha-sb-account-name-row';
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'ha-sb-account-name';
+    nameSpan.textContent = displayName;
+    nameRow.appendChild(nameSpan);
+
+    if (this.accountCache?.plan) {
+      const planPill = document.createElement('span');
+      planPill.className = 'ha-sb-plan-pill';
+      planPill.textContent = this.accountCache.plan;
+      nameRow.appendChild(planPill);
+    }
+    meta.appendChild(nameRow);
+
+    if (this.accountCache?.email && this.accountCache.email !== displayName) {
+      const emailSpan = document.createElement('span');
+      emailSpan.className = 'ha-sb-account-email';
+      emailSpan.textContent = this.accountCache.email;
+      meta.appendChild(emailSpan);
+    }
+
+    accountBtn.append(avatar, meta);
+
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.className = 'ha-sb-settings-btn';
+    settingsBtn.title = this.t('sidebar.account.settings');
+    settingsBtn.setAttribute('aria-label', this.t('sidebar.account.settings'));
+    settingsBtn.addEventListener('click', () => this.openSettings());
+
+    const gearSvg = document.createElementNS(svgNS, 'svg');
+    gearSvg.setAttribute('width', '15');
+    gearSvg.setAttribute('height', '15');
+    gearSvg.setAttribute('viewBox', '0 0 24 24');
+    gearSvg.setAttribute('fill', 'none');
+    gearSvg.setAttribute('stroke', 'currentColor');
+    gearSvg.setAttribute('stroke-width', '1.9');
+    gearSvg.setAttribute('stroke-linecap', 'round');
+    gearSvg.setAttribute('stroke-linejoin', 'round');
+    gearSvg.setAttribute('aria-hidden', 'true');
+    const gearPath = document.createElementNS(svgNS, 'path');
+    gearPath.setAttribute(
+      'd',
+      'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
+    );
+    const gearCircle = document.createElementNS(svgNS, 'circle');
+    gearCircle.setAttribute('cx', '12');
+    gearCircle.setAttribute('cy', '12');
+    gearCircle.setAttribute('r', '3');
+    gearSvg.append(gearPath, gearCircle);
+    settingsBtn.appendChild(gearSvg);
+
+    accountBar.append(accountBtn, settingsBtn);
+    container.append(quotaCard, accountBar);
+  }
+}

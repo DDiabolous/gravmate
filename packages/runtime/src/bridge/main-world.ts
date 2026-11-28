@@ -1,0 +1,473 @@
+export type EffortLevelId = 'minimal' | 'low' | 'medium' | 'high' | 'max';
+
+export interface MainWorldQuotaLimit {
+  pctLeft: number;
+  resetAtMs: number | null;
+}
+
+export interface MainWorldQuotaGroup {
+  id: 'gemini' | 'claude-gpt' | 'argon' | 'other';
+  displayName: string;
+  fiveHour: MainWorldQuotaLimit | null;
+  weekly: MainWorldQuotaLimit | null;
+}
+
+export interface MainWorldUserInfo {
+  email: string;
+  name: string;
+  avatarUrl: string;
+  plan: string;
+  planId: string;
+}
+
+export interface MainWorldModelVariant {
+  effort: EffortLevelId;
+  label: string;
+  modelId: string;
+}
+
+export interface MainWorldModelFamily {
+  familyKey: string;
+  variants: MainWorldModelVariant[];
+}
+
+export interface MainWorldSnapshot {
+  ready: boolean;
+  user: MainWorldUserInfo | null;
+  quotaGroups: MainWorldQuotaGroup[];
+  selectedModelLabel: string;
+  selectedModelId: string;
+  modelFamilies: MainWorldModelFamily[];
+}
+
+type ExecMainWorldFn = (code: string) => Promise<unknown>;
+
+function getExecMainWorld(): ExecMainWorldFn | null {
+  const fn = (globalThis as unknown as { __HA_EXEC_MAIN_WORLD__?: unknown }).__HA_EXEC_MAIN_WORLD__;
+  return typeof fn === 'function' ? (fn as ExecMainWorldFn) : null;
+}
+
+const EFFORT_ORDER: readonly EffortLevelId[] = ['minimal', 'low', 'medium', 'high', 'max'];
+
+function normalizeEffortToken(raw: string): EffortLevelId | null {
+  const s = raw.trim().toLowerCase();
+  if (s === 'minimal') return 'minimal';
+  if (s === 'low') return 'low';
+  if (s === 'medium') return 'medium';
+  if (s === 'high') return 'high';
+  if (s === 'xhigh' || s === 'max' || s === 'maximum') return 'max';
+  return null;
+}
+
+/**
+ * Parses a model label like "Gemini 4 Neon (XHigh)" or "Claude Opus 5.5 (High)"
+ * into `{ familyKey, effort }`. Orchestrator models ("Orchestrator (Neon)") return `effort: null`.
+ */
+export function splitModelLabelEffort(
+  rawLabel: string,
+  rawModelId = '',
+): { familyKey: string; effort: EffortLevelId | null } {
+  const label = rawLabel.trim();
+  if (!label) return { familyKey: '', effort: null };
+
+  // Match trailing "(XHigh)" / "(High)" / " High"
+  const m =
+    /^(.*?)(?:\s*\((Minimal|Low|Medium|High|XHigh|Max|Maximum)\)|\s+(Minimal|Low|Medium|High|XHigh|Max|Maximum))$/i.exec(
+      label,
+    );
+  if (m && m[1]?.trim()) {
+    // Exclude Orchestrator labels that happen to contain "High" in submodel display text
+    if (!/^orchestrator\b|协调智能体|協調智能體/i.test(m[1].trim())) {
+      const effort = normalizeEffortToken(m[2] ?? m[3] ?? '');
+      if (effort) {
+        return { familyKey: normalizeFamilyKey(m[1]), effort };
+      }
+    }
+  }
+
+  const idMatch = /(?:[-_])(minimal|low|medium|high|xhigh|max)$/i.exec(rawModelId.trim());
+  if (idMatch?.[1] && !/orchestrator/i.test(rawModelId)) {
+    const effort = normalizeEffortToken(idMatch[1]);
+    if (effort) {
+      return { familyKey: normalizeFamilyKey(label), effort };
+    }
+  }
+
+  return { familyKey: normalizeFamilyKey(label), effort: null };
+}
+
+export function normalizeFamilyKey(text: string): string {
+  return text
+    .trim()
+    .replace(
+      /\s*(?:\((?:Minimal|Low|Medium|High|XHigh|Max|Maximum)\)|\b(?:Minimal|Low|Medium|High|XHigh|Max|Maximum)|(?:极低|極低|低|中|高|超高|极高|極高|最小|最大|최소|낮음|보통|높음|최대))$/i,
+      '',
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function groupClientModelsIntoFamilies(
+  models: ReadonlyArray<{ label: string; modelId: string }>,
+): MainWorldModelFamily[] {
+  const byFamily = new Map<string, Map<EffortLevelId, MainWorldModelVariant>>();
+
+  for (const m of models) {
+    if (!m?.label) continue;
+    const { familyKey, effort } = splitModelLabelEffort(m.label, m.modelId);
+    if (!familyKey || !effort) continue;
+    let map = byFamily.get(familyKey);
+    if (!map) {
+      map = new Map();
+      byFamily.set(familyKey, map);
+    }
+    if (!map.has(effort)) {
+      map.set(effort, { effort, label: m.label, modelId: m.modelId });
+    }
+  }
+
+  const out: MainWorldModelFamily[] = [];
+  for (const [familyKey, map] of byFamily) {
+    const variants = EFFORT_ORDER.filter((e) => map.has(e)).map((e) => map.get(e)!);
+    if (variants.length > 0) {
+      out.push({ familyKey, variants });
+    }
+  }
+  return out;
+}
+
+const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
+(() => {
+  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 4) {
+    return true;
+  }
+
+  const QUOTA_TTL_MS = 45000;
+  let cachedGroups = [];
+  let lastQuotaAt = 0;
+  let quotaInflight = null;
+
+  function getFiber(el) {
+    if (!el || typeof el !== 'object') return null;
+    const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+    return key ? el[key] : null;
+  }
+
+  function getProviders(el) {
+    const out = [];
+    for (let node = getFiber(el); node; node = node.return) {
+      if (node.tag === 10 && node.memoizedProps && node.memoizedProps.value !== undefined) {
+        out.push(node.memoizedProps.value);
+      }
+    }
+    return out;
+  }
+
+  function getPageSource() {
+    return (
+      document.querySelector('[data-testid="model-selector-trigger"]') ||
+      document.querySelector('[aria-label="Message input"]') ||
+      document.querySelector('[data-testid="settings-button"]') ||
+      document.querySelector('a[href="/customizations"]') ||
+      (document.querySelector('#root') && document.querySelector('#root').firstElementChild) ||
+      (document.body && document.body.firstElementChild)
+    );
+  }
+
+  function getContextObjects() {
+    const src = getPageSource();
+    if (!src) return { store: null, service: null, router: null, cascadeCtx: null };
+    const list = getProviders(src);
+    let store = null, service = null, router = null, cascadeCtx = null;
+    for (const val of list) {
+      if (!val || typeof val !== 'object') continue;
+      if (!store && val.store && typeof val.store.getState === 'function') {
+        store = val.store;
+      }
+      if (!service && (typeof val.retrieveUserQuotaSummary === 'function' || typeof val.forkConversation === 'function')) {
+        service = val;
+      }
+      if (!router && typeof val.navigate === 'function' && typeof val.buildRouteTree === 'function') {
+        router = val;
+      }
+      if (!cascadeCtx && val.cascadeContext) {
+        cascadeCtx = val.cascadeContext;
+      }
+    }
+    return { store, service, router, cascadeCtx };
+  }
+
+  function toResetMs(ts) {
+    if (!ts) return null;
+    if (typeof ts === 'number' && Number.isFinite(ts)) return ts;
+    if (ts.seconds != null) {
+      return Number(ts.seconds) * 1000 + Math.floor((Number(ts.nanos) || 0) / 1e6);
+    }
+    return null;
+  }
+
+  function classifyGroupId(name) {
+    const s = String(name || '');
+    if (/argon/i.test(s)) return 'argon';
+    if (/claude|gpt|\\b3p\\b/i.test(s)) return 'claude-gpt';
+    if (/gemini/i.test(s)) return 'gemini';
+    return 'other';
+  }
+
+  function normalizeQuotaGroups(rawGroups) {
+    if (!Array.isArray(rawGroups)) return [];
+    const out = [];
+    for (const g of rawGroups) {
+      if (!g || typeof g !== 'object') continue;
+      const displayName = typeof g.displayName === 'string' ? g.displayName : '';
+      const id = classifyGroupId(displayName);
+      let fiveHour = null;
+      let weekly = null;
+      const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+      for (const b of buckets) {
+        if (!b || b.disabled === true) continue;
+        const rawFrac =
+          b.remaining && b.remaining.case === 'remainingFraction'
+            ? b.remaining.value
+            : b.remainingFraction;
+        if (typeof rawFrac !== 'number' || !Number.isFinite(rawFrac)) continue;
+        const pctLeft = Math.max(0, Math.min(100, Math.round(rawFrac * 100)));
+        const rawReset = toResetMs(b.resetTime != null ? b.resetTime : b.resetTimeMs);
+        const resetAtMs = pctLeft >= 100 && b.description === '' ? null : rawReset;
+        const isWeekly = b.window === 'weekly' || /weekly/i.test(String(b.bucketId || ''));
+        if (isWeekly) {
+          weekly = { pctLeft, resetAtMs };
+        } else {
+          fiveHour = { pctLeft, resetAtMs };
+        }
+      }
+      if (fiveHour || weekly) {
+        out.push({ id, displayName, fiveHour, weekly });
+      }
+    }
+    return out;
+  }
+
+  async function refreshQuota(service, force) {
+    if (!service || typeof service.retrieveUserQuotaSummary !== 'function') {
+      return cachedGroups;
+    }
+    const now = Date.now();
+    if (!force && cachedGroups.length > 0 && now - lastQuotaAt < QUOTA_TTL_MS) {
+      return cachedGroups;
+    }
+    if (quotaInflight && !force) return quotaInflight;
+    quotaInflight = Promise.resolve()
+      .then(() => service.retrieveUserQuotaSummary(force ? { forceRefresh: true } : {}))
+      .then((reply) => {
+        const raw = reply && reply.response ? reply.response.groups : (reply && reply.groups ? reply.groups : []);
+        const parsed = normalizeQuotaGroups(raw);
+        if (parsed.length > 0) {
+          cachedGroups = parsed;
+          lastQuotaAt = Date.now();
+        }
+        return cachedGroups;
+      })
+      .catch(() => cachedGroups)
+      .finally(() => {
+        quotaInflight = null;
+      });
+    return quotaInflight;
+  }
+
+  async function getSnapshot(forceQuota) {
+    const { store, service, cascadeCtx } = getContextObjects();
+    if (!store && !service) {
+      return { ready: false, user: null, quotaGroups: cachedGroups, selectedModelLabel: '', selectedModelId: '', rawModels: [] };
+    }
+
+    const state = store ? store.getState() : null;
+    const us = state && state.userStatus ? state.userStatus : null;
+    const user = us
+      ? {
+          email: String(us.email || ''),
+          name: String(us.name || ''),
+          avatarUrl: String(us.profilePictureUrl || ''),
+          plan: String((us.userTier && us.userTier.name) || ''),
+          planId: String((us.userTier && us.userTier.id) || ''),
+        }
+      : null;
+
+    const clientConfigs =
+      (us && us.cascadeModelConfigData && Array.isArray(us.cascadeModelConfigData.clientModelConfigs))
+        ? us.cascadeModelConfigData.clientModelConfigs
+        : [];
+    const rawModels = clientConfigs
+      .filter((m) => m && !m.disabled && m.label)
+      .map((m) => ({
+        label: String(m.label || ''),
+        modelId: String(m.modelId || ''),
+      }));
+
+    const sel = cascadeCtx && cascadeCtx.state ? cascadeCtx.state.selectedModel : null;
+    const selectedModelLabel = String((sel && sel.label) || '');
+    const selectedModelId = String((sel && sel.modelId) || '');
+
+    const quotaGroups = await refreshQuota(service, Boolean(forceQuota));
+    return {
+      ready: true,
+      user,
+      quotaGroups,
+      selectedModelLabel,
+      selectedModelId,
+      rawModels,
+    };
+  }
+
+  function findExistingModelOptionInFiber(startFiber, targetModelId) {
+    for (let node = startFiber, d = 0; node && d < 24; node = node.return, d++) {
+      const mp = node.memoizedProps;
+      if (!mp || typeof mp !== 'object') continue;
+      for (const k of Object.keys(mp)) {
+        const val = mp[k];
+        if (Array.isArray(val)) {
+          for (const item of val) {
+            if (item && typeof item === 'object' && item.modelId === targetModelId && ('value' in item || 'modelAlias' in item)) {
+              return item;
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function buildUiModelOption(cfg) {
+    const choice = cfg.modelOrAlias && cfg.modelOrAlias.choice;
+    return {
+      label: cfg.label,
+      value: choice && choice.case === 'model' ? choice.value : undefined,
+      modelAlias: choice && choice.case === 'alias' ? choice.value : undefined,
+      disabled: Boolean(cfg.disabled),
+      supportedMimeTypes: cfg.supportedMimeTypes || {},
+      quotaInfo: cfg.quotaInfo,
+      tagTitle: cfg.tagTitle,
+      tagDescription: cfg.tagDescription,
+      supportsThoughtCirculation: Boolean(cfg.supportsThoughtCirculation),
+      modelUrl: cfg.modelUrl,
+      modelId: cfg.modelId,
+      contextWindowOptions: cfg.contextWindowOptions || [],
+    };
+  }
+
+  function selectModelById(targetModelId) {
+    if (!targetModelId) return { ok: false };
+    const { store, cascadeCtx } = getContextObjects();
+    const state = store ? store.getState() : null;
+    const clientConfigs =
+      (state && state.userStatus && state.userStatus.cascadeModelConfigData && state.userStatus.cascadeModelConfigData.clientModelConfigs) || [];
+
+    const targetCfg = clientConfigs.find((m) => m && m.modelId === targetModelId);
+    if (!targetCfg) return { ok: false };
+
+    // Walk up from model-selector-trigger or open model-selector-panel to find setSelectedModel
+    const roots = [
+      document.querySelector('[data-testid="model-selector-panel"]'),
+      document.querySelector('[data-testid="model-selector-trigger"]'),
+    ].filter(Boolean);
+
+    for (const root of roots) {
+      const startFiber = getFiber(root);
+      const existingOpt = findExistingModelOptionInFiber(startFiber, targetModelId);
+      const optionObj = existingOpt || buildUiModelOption(targetCfg);
+
+      for (let node = startFiber, d = 0; node && d < 24; node = node.return, d++) {
+        const mp = node.memoizedProps;
+        if (mp && typeof mp.setSelectedModel === 'function') {
+          try {
+            // Call setSelectedModel WITHOUT calling setIsOpen(false) so the popover stays open!
+            mp.setSelectedModel(optionObj);
+            const sel = cascadeCtx && cascadeCtx.state ? cascadeCtx.state.selectedModel : null;
+            return {
+              ok: true,
+              selectedModelId: String((sel && sel.modelId) || targetModelId),
+              selectedModelLabel: String((sel && sel.label) || targetCfg.label),
+            };
+          } catch (_) {}
+        }
+      }
+    }
+
+    return { ok: false };
+  }
+
+  window.__haMainWorldBridge = {
+    version: 4,
+    getSnapshot,
+    selectModelById,
+  };
+  return true;
+})();
+`;
+
+let bootstrapPromise: Promise<boolean> | null = null;
+
+async function ensureMainWorldBridge(): Promise<ExecMainWorldFn | null> {
+  const exec = getExecMainWorld();
+  if (!exec) return null;
+  if (!bootstrapPromise) {
+    bootstrapPromise = exec(MAIN_WORLD_BOOTSTRAP_SCRIPT)
+      .then((ok) => Boolean(ok))
+      .catch(() => {
+        bootstrapPromise = null;
+        return false;
+      });
+  }
+  const ready = await bootstrapPromise;
+  return ready ? exec : null;
+}
+
+export async function fetchMainWorldSnapshot(forceQuota = false): Promise<MainWorldSnapshot | null> {
+  const exec = await ensureMainWorldBridge();
+  if (!exec) return null;
+  try {
+    const raw = (await exec(
+      `window.__haMainWorldBridge ? window.__haMainWorldBridge.getSnapshot(${Boolean(forceQuota)}) : null`,
+    )) as {
+      ready?: boolean;
+      user?: MainWorldUserInfo | null;
+      quotaGroups?: MainWorldQuotaGroup[];
+      selectedModelLabel?: string;
+      selectedModelId?: string;
+      rawModels?: Array<{ label: string; modelId: string }>;
+    } | null;
+
+    if (!raw || !raw.ready) return null;
+    return {
+      ready: true,
+      user: raw.user ?? null,
+      quotaGroups: Array.isArray(raw.quotaGroups) ? raw.quotaGroups : [],
+      selectedModelLabel: raw.selectedModelLabel ?? '',
+      selectedModelId: raw.selectedModelId ?? '',
+      modelFamilies: groupClientModelsIntoFamilies(raw.rawModels ?? []),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function applyMainWorldModelById(
+  targetModelId: string,
+): Promise<{ ok: boolean; selectedModelId?: string; selectedModelLabel?: string }> {
+  if (!targetModelId) return { ok: false };
+  const exec = await ensureMainWorldBridge();
+  if (!exec) return { ok: false };
+  try {
+    const res = (await exec(
+      `window.__haMainWorldBridge ? window.__haMainWorldBridge.selectModelById(${JSON.stringify(targetModelId)}) : null`,
+    )) as { ok?: boolean; selectedModelId?: string; selectedModelLabel?: string } | null;
+    return {
+      ok: Boolean(res?.ok),
+      selectedModelId: res?.selectedModelId,
+      selectedModelLabel: res?.selectedModelLabel,
+    };
+  } catch {
+    return { ok: false };
+  }
+}

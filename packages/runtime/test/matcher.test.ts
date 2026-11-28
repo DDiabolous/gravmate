@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { UntranslatedCollector } from '../src/i18n/collector.ts';
+import { TextMatcher } from '../src/i18n/matcher.ts';
+import { jaJP } from '../src/locales/ja-JP/index.ts';
+import { koKR } from '../src/locales/ko-KR/index.ts';
+import { zhCN } from '../src/locales/zh-CN/index.ts';
+import { zhTW } from '../src/locales/zh-TW/index.ts';
+
+describe('TextMatcher (zh-CN)', () => {
+  const matcher = new TextMatcher(zhCN);
+
+  it('translates exact sidebar and settings strings', () => {
+    assert.equal(matcher.translate('New Conversation'), '新建会话');
+    assert.equal(matcher.translate('Scheduled Tasks'), '定时任务');
+    assert.equal(matcher.translate('Skills & Customizations'), '技能与自定义');
+    assert.equal(matcher.translate('Terminal Sandbox'), '终端沙箱');
+  });
+
+  it('preserves leading and trailing whitespace', () => {
+    assert.equal(matcher.translate('  Settings  '), '  设置  ');
+    assert.equal(matcher.translate('\nCancel\n'), '\n取消\n');
+  });
+
+  it('translates known labels with keyboard hints and long settings descriptions', () => {
+    assert.equal(matcher.translate('Close (Esc)'), '关闭（Esc）');
+    assert.equal(
+      matcher.translate('Controls whether terminal commands require your approval before running. Note: A change to this setting will only apply to new messages sent to the agent. In-progress responses will use the previous setting value.'),
+      '控制终端命令执行前是否需要你批准。更改仅适用于之后发给智能体的新消息，正在生成的回复仍使用原设置。',
+    );
+    assert.equal(matcher.translate('xterm(1)'), null);
+    assert.equal(matcher.translate('Save this as part of the conversation. '.repeat(5)), null);
+  });
+
+  it('translates dynamic regex patterns', () => {
+    assert.equal(matcher.translate('3 files changed'), '已修改 3 个文件');
+    assert.equal(matcher.translate('1 file changed'), '已修改 1 个文件');
+    assert.equal(matcher.translate('5m ago'), '5 分钟前');
+    assert.equal(matcher.translate('Thought for 12s'), '已思考 12 秒');
+    assert.equal(matcher.translate('Version 2.0.1'), '版本 2.0.1');
+    assert.equal(matcher.translate('Plan, 2 of 4 steps done'), '计划已完成 2 / 4 个步骤');
+    assert.equal(matcher.translate('Waiting for command completion (up to 30 seconds)'), '等待命令完成（最多 30 秒）');
+    assert.equal(matcher.translate('Load older messages, showing 77 of 4819'), '加载更早的消息（已显示 77 条，共 4819 条）');
+    assert.equal(matcher.translate('Worked for 1m 30s'), '已处理 1 分 30 秒');
+  });
+
+  it('preserves project, file and model names inside translated controls', () => {
+    assert.equal(matcher.translate('Project: deployer'), '项目：deployer');
+    assert.equal(matcher.translate('Close index.css'), '关闭 index.css');
+    assert.equal(matcher.translate('Editing App.tsx'), '正在编辑 App.tsx');
+    assert.equal(
+      matcher.translate('Select model, current: Gemini 4 Hydrogen High. Applies to /btw and messages sent after this turn'),
+      '选择模型，当前为 Gemini 4 Hydrogen High。适用于 /btw 和本轮之后发送的消息。',
+    );
+    for (const name of ['deployer', 'index.css', 'App.tsx', 'Gemini 4 Hydrogen', '#3b3b38', 'Review Project Core Code']) {
+      assert.equal(matcher.translate(name), null, name);
+    }
+  });
+
+  it('localizes shortcut labels while preserving key combinations', () => {
+    assert.equal(matcher.translate('Add shortcut for New Conversation'), '为「新建会话」添加快捷键');
+    assert.equal(matcher.translate('Remove shortcut ⌘\\ for Split Terminal'), '移除「拆分终端」的快捷键 ⌘\\');
+    assert.equal(matcher.translate('Shortcut ⇧⌘L for New Conversation'), '「新建会话」的快捷键 ⇧⌘L');
+    assert.equal(matcher.translate('Send feedback as user@example.org'), '使用账号 user@example.org 提交反馈');
+  });
+
+  it('applies context-scoped overrides and model descriptions', () => {
+    assert.equal(matcher.translate('New'), '新建');
+    assert.equal(matcher.translate('New', 'model-selector'), '最新');
+    assert.equal(matcher.translate('No automations yet'), '暂无自动化任务');
+    assert.equal(
+      matcher.translate('For speed and efficiency in execution tasks'),
+      '适用于追求速度与效率的执行任务',
+    );
+    assert.equal(
+      matcher.translate('For most deep reasoning and complex problems'),
+      '适用于大多数深度推理与复杂问题',
+    );
+    assert.equal(
+      matcher.translate('For your hardest, long-horizon tasks'),
+      '适用于最复杂、长周期的深度任务',
+    );
+    assert.equal(
+      matcher.translate('Offloads routine steps to a faster executor. Same quality, fewer tokens used.'),
+      '将常规步骤交由更快的执行模型处理，保持同等质量的同时消耗更少 token。',
+    );
+    assert.equal(
+      matcher.translate('The original Gemini 4 model for advanced workflows. Leaving on Nov 30.'),
+      '面向高级工作流的初代 Gemini 4 模型，将于 Nov 30 下线。',
+    );
+    assert.equal(
+      matcher.translate('Use Hydrogen for better quality with lower quota usage. Leaving on Nov 30.'),
+      '建议使用 Hydrogen，质量更高且配额消耗更低，将于 Nov 30 下线。',
+    );
+    assert.equal(
+      matcher.translate('GPT-OSS will be removed from Antigravity on November 30, 2026.'),
+      'GPT-OSS 将于 November 30, 2026 从 Antigravity 中移除。',
+    );
+    assert.equal(
+      matcher.translate('Best for fast everyday coding'),
+      '最适合 fast everyday coding',
+    );
+    assert.equal(
+      matcher.translate('For fast coding and reasoning'),
+      '适用于 fast coding and reasoning',
+    );
+    assert.equal(
+      matcher.translate('Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B'),
+      '此分组包含的模型：Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B',
+    );
+    assert.equal(
+      matcher.translate('You have used some of your 5-hour limit, it will fully refresh in 55 minutes.'),
+      '你已使用部分 5 小时配额，将在 55 分钟后完全恢复。',
+    );
+    assert.equal(matcher.translate('Token Usage'), 'Token 用量');
+    assert.equal(matcher.translate('Swarm'), null);
+    assert.equal(matcher.translate('Unlock the power of agent swarms.'), null);
+    assert.equal(matcher.translate('Projects (Archived)'), '项目（已归档）');
+    assert.equal(matcher.translate('See all (10)'), '查看全部（10）');
+    assert.equal(matcher.translate('Last 7 days'), '最近 7 天');
+    assert.equal(matcher.translate('Turbo'), '无限制');
+    assert.equal(matcher.translate('Your This Computer setting'), '你的「此电脑」设置');
+    assert.equal(matcher.translate('Quote'), '引用');
+    assert.equal(matcher.translate('Updated 11月21日, 15:30'), '更新于 11月21日, 15:30');
+    assert.equal(matcher.translate('1 active conversation'), '1 个活跃会话');
+    assert.equal(
+      matcher.translate('Hey 张张张, what should we build today?'),
+      '你好 张张张，今天想做点什么？',
+    );
+    assert.equal(
+      matcher.translate('Welcome back, 张张张. Where should we pick up?'),
+      '欢迎回来，张张张。我们从哪里继续？',
+    );
+    assert.equal(
+      matcher.translate("Good to see you, 张张张. What's next?"),
+      '很高兴见到你，张张张。接下来做什么？',
+    );
+    assert.equal(matcher.translate('See 4 more'), '再显示 4 项');
+    assert.equal(matcher.translate('See more in Developer Tools'), '在「开发者工具」中查看更多');
+    assert.equal(matcher.translate('Install Chrome DevTools'), '安装 Chrome DevTools');
+    assert.equal(matcher.translate('Add Stripe'), '添加 Stripe');
+    assert.equal(matcher.translate('Details for Context7'), 'Context7 详情');
+    assert.equal(matcher.translate('1mo'), '1 个月');
+    assert.equal(matcher.translate('No hosts in ~/.ssh/config yet'), '~/.ssh/config 中尚无主机');
+    assert.equal(matcher.translate('+10 more lines'), '展开其余 10 行');
+    assert.equal(matcher.translate('Line 17 → 18'), '第 17 → 18 行');
+    assert.equal(matcher.translate('Open image.png'), '打开 image.png');
+    assert.equal(matcher.translate('Remove image.png'), '移除 image.png');
+    assert.equal(matcher.translate('Stripe'), null);
+  });
+
+  it('skips code-like strings, paths, URLs, and already-Chinese text', () => {
+    assert.equal(matcher.translate('https://antigravity.google'), null);
+    assert.equal(matcher.translate('/Users/zzw/project/app.ts'), null);
+    assert.equal(matcher.translate('snake_case_identifier'), null);
+    assert.equal(matcher.translate('新建会话'), null);
+    assert.equal(matcher.translate('   '), null);
+  });
+});
+
+describe('TextMatcher (all locales)', () => {
+  it('exposes the active locale and translates basic labels in every bundle', () => {
+    const cases: Array<[string, string, string, string]> = [
+      [zhCN.locale, 'New Conversation', 'Cancel', '3 files changed'],
+      [zhTW.locale, 'New Conversation', 'Cancel', '3 files changed'],
+      [jaJP.locale, 'New Conversation', 'Cancel', '3 files changed'],
+      [koKR.locale, 'New Conversation', 'Cancel', '3 files changed'],
+    ];
+    for (const [locale, conversation, cancel, files] of cases) {
+      const bundle = { 'zh-CN': zhCN, 'zh-TW': zhTW, 'ja-JP': jaJP, 'ko-KR': koKR }[locale]!;
+      const m = new TextMatcher(bundle);
+      assert.equal(m.locale, locale);
+      assert.ok(m.translate(conversation), locale);
+      assert.ok(m.translate(cancel), locale);
+      assert.ok(m.translate(files), locale);
+    }
+  });
+
+  it('translates voice descriptions and Use <voice> buttons in every bundle', () => {
+    const descriptions = [
+      'Confident and clear',
+      'Light and precise',
+      'Deep and velvety',
+      'Clear and friendly',
+      'Warm and approachable',
+    ];
+    const useLabels: Record<string, string> = {
+      'zh-CN': '使用 Tari',
+      'zh-TW': '使用 Tari',
+      'ja-JP': 'Tari を使用',
+      'ko-KR': 'Tari 사용',
+    };
+    for (const bundle of [zhCN, zhTW, jaJP, koKR]) {
+      const m = new TextMatcher(bundle);
+      for (const text of descriptions) {
+        const translated = m.translate(text);
+        assert.ok(translated && translated !== text, `${bundle.locale}: ${text}`);
+      }
+      const useLabel = useLabels[bundle.locale]!;
+      assert.equal(m.translate('Use Tari'), useLabel, bundle.locale);
+      assert.equal(m.translate('Use Fola'), useLabel.replace('Tari', 'Fola'), bundle.locale);
+      assert.equal(m.translate('Use Gemini'), null, bundle.locale);
+    }
+  });
+
+  it('skips already-localized text in any target script', () => {
+    const bundles = [zhTW, jaJP, koKR];
+    const samples = ['測試', 'テスト', '테스트'];
+    for (const bundle of bundles) {
+      const m = new TextMatcher(bundle);
+      for (const sample of samples) {
+        assert.equal(m.translate(sample), null, `${bundle.locale}: ${sample}`);
+      }
+    }
+  });
+});
+
+describe('UntranslatedCollector', () => {
+  it('collects clean UI candidates and ignores noise', () => {
+    const collector = new UntranslatedCollector();
+    collector.record('Custom Button Label');
+    collector.record('Custom Button Label');
+    collector.record('https://example.com');
+    collector.record('/usr/local/bin');
+    collector.record('already_snake_case');
+    collector.record('中文不采集');
+    for (const value of [
+      'App.tsx', '.gitignore', 'src/components', '#3b3b38', '14px', ':root, :root[data-theme="light"]',
+      'maxRetries', 'UserConfig', 'feature-branch', 'const timeout = 30', 'timeout = 30',
+      'Gemini 4 Hydrogen', 'Gemini 4 Neon', 'Gemini 4 Hydrogen High',
+    ]) collector.record(value);
+
+    assert.deepEqual(collector.list(), ['Custom Button Label']);
+    const parsed = JSON.parse(collector.toJSON()) as Record<string, string>;
+    assert.deepEqual(parsed, { 'Custom Button Label': '' });
+  });
+
+  it('retains short interface labels and actions containing a filename', () => {
+    const collector = new UntranslatedCollector();
+    for (const value of ['History', 'Project options', 'Close App.tsx', 'Gemini 4 Hydrogen is available']) {
+      collector.record(value);
+    }
+    assert.deepEqual(collector.list(), ['Close App.tsx', 'Gemini 4 Hydrogen is available', 'History', 'Project options']);
+  });
+});

@@ -1,0 +1,24 @@
+{
+  "name": "handsome-antigravity",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lightweight Chinese (zh-CN) localization runtime and patcher for Antigravity 2.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @handsome-antigravity/runtime && npm run build -w @handsome-antigravity/cli",
+    "build:runtime": "npm run build -w @handsome-antigravity/runtime",
+    "build:cli": "npm run build -w @handsome-antigravity/cli",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run test -w @handsome-antigravity/runtime && npm run test -w @handsome-antigravity/cli",
+    "sync": "npm run build:runtime && node packages/cli/dist/index.js sync",
+    "ha": "node packages/cli/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  }
+}

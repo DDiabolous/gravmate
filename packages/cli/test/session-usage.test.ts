@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { describe, it } from 'node:test';
+import {
+  buildMainProcessUsageIpcSnippet,
+  decodeGenerationMetadataBlob,
+  decodePlannerStepStreamTokens,
+  readConversationUsage,
+} from '../src/session-usage-ipc.ts';
+
+function encodeVarint(value: number): number[] {
+  const out: number[] = [];
+  let v = value >>> 0;
+  while (v >= 0x80) {
+    out.push((v & 0x7f) | 0x80);
+    v >>>= 7;
+  }
+  out.push(v);
+  return out;
+}
+
+function encodeTag(fieldNumber: number, wireType: number): number[] {
+  return encodeVarint(fieldNumber * 8 + wireType);
+}
+
+function encodeBytesField(fieldNumber: number, payload: Uint8Array): Uint8Array {
+  const tag = encodeTag(fieldNumber, 2);
+  const len = encodeVarint(payload.length);
+  const out = new Uint8Array(tag.length + len.length + payload.length);
+  out.set(tag, 0);
+  out.set(len, tag.length);
+  out.set(payload, tag.length + len.length);
+  return out;
+}
+
+function encodeVarintField(fieldNumber: number, value: number): Uint8Array {
+  return new Uint8Array([...encodeTag(fieldNumber, 0), ...encodeVarint(value)]);
+}
+
+function encodePackedVarintsField(fieldNumber: number, values: number[]): Uint8Array {
+  const bytes: number[] = [];
+  for (const v of values) bytes.push(...encodeVarint(v));
+  return encodeBytesField(fieldNumber, new Uint8Array(bytes));
+}
+
+function concatBytes(...parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, p) => sum + p.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
+function buildGenMetadataBlob(opts: {
+  stepIndices: number[];
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  thinkingTokens?: number;
+  contextUsed?: number;
+  contextMax?: number;
+  ttftSeconds?: number;
+  streamingSeconds?: number;
+}): Uint8Array {
+  const usageStats = concatBytes(
+    encodeVarintField(2, opts.inputTokens),
+    encodeVarintField(3, opts.outputTokens),
+    ...(opts.cacheWriteTokens ? [encodeVarintField(4, opts.cacheWriteTokens)] : []),
+    ...(opts.cacheReadTokens ? [encodeVarintField(5, opts.cacheReadTokens)] : []),
+    ...(opts.thinkingTokens ? [encodeVarintField(9, opts.thinkingTokens)] : []),
+  );
+  const ctxMeta =
+    opts.contextMax && opts.contextMax > 0
+      ? concatBytes(
+          encodeVarintField(1, opts.contextUsed ?? 0),
+          encodeVarintField(4, opts.contextMax),
+        )
+      : new Uint8Array(0);
+  const chatStartMeta = ctxMeta.length > 0 ? encodeBytesField(10, ctxMeta) : new Uint8Array(0);
+  const chatModel = concatBytes(
+    encodeBytesField(4, usageStats),
+    ...(chatStartMeta.length > 0 ? [encodeBytesField(9, chatStartMeta)] : []),
+    ...(opts.ttftSeconds ? [encodeBytesField(11, encodeVarintField(1, opts.ttftSeconds))] : []),
+    ...(opts.streamingSeconds
+      ? [encodeBytesField(12, encodeVarintField(1, opts.streamingSeconds))]
+      : []),
+  );
+  return concatBytes(
+    encodeBytesField(1, chatModel),
+    encodePackedVarintsField(2, opts.stepIndices),
+  );
+}
+
+describe('Local SQLite conversation usage reader & main-process IPC', () => {
+  it('decodes CortexStepGeneratorMetadata blobs and aggregates turns from SQLite DB', () => {
+    const req = createRequire(import.meta.url);
+    const { DatabaseSync } = req('node:sqlite') as {
+      DatabaseSync: new (p: string) => {
+        exec(sql: string): void;
+        prepare(sql: string): { run(...args: unknown[]): void };
+        close(): void;
+      };
+    };
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-usage-test-'));
+    try {
+      const convDir = path.join(tmpDir, 'conversations');
+      fs.mkdirSync(convDir, { recursive: true });
+      const convId = '11111111-2222-3333-4444-555555555555';
+      const dbPath = path.join(convDir, `${convId}.db`);
+
+      const db = new DatabaseSync(dbPath);
+      db.exec(`
+        CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER);
+        CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+      `);
+      const insertStep = db.prepare('INSERT INTO steps (idx, step_type, status) VALUES (?, ?, ?)');
+      insertStep.run(0, 14, 3); // Turn 0 USER_INPUT
+      insertStep.run(1, 20, 3);
+      insertStep.run(4, 14, 3); // Turn 1 USER_INPUT
+      insertStep.run(5, 20, 3);
+
+      const blob0 = buildGenMetadataBlob({
+        stepIndices: [1, 2],
+        inputTokens: 2_731,
+        cacheReadTokens: 42_344,
+        outputTokens: 278,
+        thinkingTokens: 120,
+        contextUsed: 45_000,
+        contextMax: 1_000_000,
+      });
+      const blob1 = buildGenMetadataBlob({
+        stepIndices: [5],
+        inputTokens: 1_100,
+        cacheReadTokens: 45_000,
+        cacheWriteTokens: 300,
+        outputTokens: 520,
+        contextUsed: 46_000,
+        contextMax: 1_000_000,
+        ttftSeconds: 2,
+        streamingSeconds: 4,
+      });
+
+      const decoded0 = decodeGenerationMetadataBlob(blob0);
+      assert.equal(decoded0?.inputTokens, 2_731);
+      assert.equal(decoded0?.context?.maxTokens, 1_000_000);
+
+      const insertGen = db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)');
+      insertGen.run(0, blob0);
+      insertGen.run(1, blob1);
+      db.close();
+
+      const usage = readConversationUsage(convId, tmpDir);
+      assert.ok(usage);
+      assert.equal(usage.fullyIdle, true);
+      assert.deepEqual(usage.contextUsage, {
+        conversationId: convId,
+        usedTokens: 46_400,
+        maxTokens: 1_000_000,
+        estimatedAfterCompaction: false,
+        compactionCount: 0,
+        breakdown: [],
+        modelName: '',
+      });
+      assert.ok(usage.sessionCostUsd > 0);
+      assert.deepEqual(usage.speed, {
+        latestTps: 130,
+        avgTps: 130,
+        latestTtftMs: 2000,
+        latestStreamingMs: 4000,
+        latestOutputTokens: 520,
+        sampleCount: 1,
+      });
+      assert.equal(usage.turnSummaries.length, 2);
+      assert.equal(usage.turnSummaries[0]?.inputTokens, 2_731);
+      assert.equal(usage.turnSummaries[0]?.cacheReadTokens, 42_344);
+      assert.equal(usage.turnSummaries[0]?.outputTokens, 278);
+      assert.equal(usage.turnSummaries[0]?.thinkingTokens, 120);
+      assert.equal(usage.turnSummaries[0]?.ttftMs, null);
+      assert.equal(usage.turnSummaries[0]?.cacheDropped, false);
+      assert.ok((usage.turnSummaries[0]?.estimatedCostUsd ?? 0) > 0);
+
+      assert.equal(usage.turnSummaries[1]?.inputTokens, 1_100);
+      assert.equal(usage.turnSummaries[1]?.cacheReadTokens, 45_000);
+      assert.equal(usage.turnSummaries[1]?.cacheWriteTokens, 300);
+      assert.equal(usage.turnSummaries[1]?.outputTokens, 520);
+      assert.equal(usage.turnSummaries[1]?.ttftMs, 2000);
+      assert.equal(usage.turnSummaries[1]?.streamingMs, 4000);
+      assert.equal(usage.turnSummaries[1]?.modelTimeMs, 6000);
+      assert.equal(usage.turnSummaries[1]?.avgTps, 130);
+      assert.equal(usage.turnSummaries[1]?.cacheDropped, false);
+
+      // Sanity check generated main-process IPC snippet is valid JS
+      const snippet = buildMainProcessUsageIpcSnippet();
+      assert.ok(snippet.includes('ha:get-session-usage'));
+      new Function(snippet);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('estimates active thinking and tool-call tokens from streaming PLANNER_RESPONSE step_payload', () => {
+    const encoder = new TextEncoder();
+    const thinking = encoder.encode('Analyzing the codebase architecture carefully before editing.');
+    const toolCall = encoder.encode('read_file {"Path":"/tmp/demo.ts"}');
+    const binarySig = new Uint8Array(4096).fill(0xab);
+    const plannerPayload = concatBytes(
+      encodeBytesField(3, thinking),
+      encodeBytesField(7, toolCall),
+      encodeBytesField(14, binarySig), // encrypted thought signature must be ignored
+    );
+    const stepPayload = concatBytes(
+      encodeVarintField(1, 15),
+      encodeVarintField(4, 2),
+      encodeBytesField(20, plannerPayload),
+    );
+
+    const est = decodePlannerStepStreamTokens(stepPayload);
+    // ~94 ASCII chars / 3.8 ≈ 24.7 tokens (should NOT include the 4096-byte signature)
+    assert.ok(est > 20 && est < 35, `expected ~25 tokens, got ${est}`);
+  });
+});

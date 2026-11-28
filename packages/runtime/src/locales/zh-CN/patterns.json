@@ -1,0 +1,719 @@
+[
+  {
+    "pattern": "^(\\d+)\\s+files?\\s+changed$",
+    "flags": "i",
+    "replace": "已修改 $1 个文件",
+    "description": "Changed file count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+tasks?$",
+    "flags": "i",
+    "replace": "$1 个任务",
+    "description": "Task count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 个会话",
+    "description": "Conversation count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+skills?$",
+    "flags": "i",
+    "replace": "$1 个技能",
+    "description": "Skill count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+plugins?$",
+    "flags": "i",
+    "replace": "$1 个插件",
+    "description": "Plugin count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+errors?$",
+    "flags": "i",
+    "replace": "$1 个错误",
+    "description": "Error count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+warnings?$",
+    "flags": "i",
+    "replace": "$1 个警告",
+    "description": "Warning count"
+  },
+  {
+    "pattern": "^(\\d+)s\\s+ago$",
+    "flags": "i",
+    "replace": "$1 秒前",
+    "description": "Seconds ago"
+  },
+  {
+    "pattern": "^(\\d+)m\\s+ago$",
+    "flags": "i",
+    "replace": "$1 分钟前",
+    "description": "Minutes ago"
+  },
+  {
+    "pattern": "^(\\d+)h\\s+ago$",
+    "flags": "i",
+    "replace": "$1 小时前",
+    "description": "Hours ago"
+  },
+  {
+    "pattern": "^(\\d+)d\\s+ago$",
+    "flags": "i",
+    "replace": "$1 天前",
+    "description": "Days ago"
+  },
+  {
+    "pattern": "^Just now$",
+    "flags": "i",
+    "replace": "刚刚",
+    "description": "Just now"
+  },
+  {
+    "pattern": "^Yesterday$",
+    "flags": "i",
+    "replace": "昨天",
+    "description": "Yesterday"
+  },
+  {
+    "pattern": "^Today$",
+    "flags": "i",
+    "replace": "今天",
+    "description": "Today"
+  },
+  {
+    "pattern": "^Thought for (\\d+)s$",
+    "flags": "i",
+    "replace": "已思考 $1 秒",
+    "description": "Thought duration"
+  },
+  {
+    "pattern": "^Version\\s+([\\w.-]+)$",
+    "flags": "i",
+    "replace": "版本 $1",
+    "description": "Version label"
+  },
+  {
+    "pattern": "^Show (\\d+) earlier steps?$",
+    "flags": "i",
+    "replace": "显示之前的 $1 个步骤",
+    "description": "Earlier conversation steps"
+  },
+  {
+    "pattern": "^Show (\\d+) more subagents?$",
+    "flags": "i",
+    "replace": "再显示 $1 个子智能体",
+    "description": "Additional subagents"
+  },
+  {
+    "pattern": "^Showing latest (\\d+) browser steps?$",
+    "flags": "i",
+    "replace": "正在显示最近的 $1 个浏览器步骤",
+    "description": "Recent browser steps"
+  },
+  {
+    "pattern": "^(\\d+) browser steps?$",
+    "flags": "i",
+    "replace": "$1 个浏览器步骤",
+    "description": "Browser step count"
+  },
+  {
+    "pattern": "^Message queued\\. (\\d+) messages? in queue\\.$",
+    "flags": "i",
+    "replace": "消息已加入队列，当前有 $1 条待发送消息。",
+    "description": "Queued message count"
+  },
+  {
+    "pattern": "^Plan, (\\d+) of (\\d+) steps? done$",
+    "flags": "i",
+    "replace": "计划已完成 $1 / $2 个步骤",
+    "description": "Plan progress"
+  },
+  {
+    "pattern": "^Working · (\\d+)s$",
+    "flags": "i",
+    "replace": "处理中 · $1 秒",
+    "description": "Elapsed work time"
+  },
+  {
+    "pattern": "^Still thinking, (\\d+) seconds?$",
+    "flags": "i",
+    "replace": "仍在思考，已用时 $1 秒",
+    "description": "Thinking duration"
+  },
+  {
+    "pattern": "^Waiting for command completion \\(up to (\\d+) seconds?\\)$",
+    "flags": "i",
+    "replace": "等待命令完成（最多 $1 秒）",
+    "description": "Command wait timeout"
+  },
+  {
+    "pattern": "^No messages in last (\\d+) steps? · Load more$",
+    "flags": "i",
+    "replace": "最近 $1 个步骤中没有消息 · 加载更多",
+    "description": "Load more messages"
+  },
+  {
+    "pattern": "^No messages in last (\\d+) steps?(?: — |, )load older$",
+    "flags": "i",
+    "replace": "最近 $1 个步骤中没有消息，加载更早的消息",
+    "description": "Load older messages"
+  },
+  {
+    "pattern": "^No visible messages in last (\\d+) steps?\\. Activate Load older messages to continue\\.$",
+    "flags": "i",
+    "replace": "最近 $1 个步骤中没有可见消息。请选择「加载更早的消息」以继续。",
+    "description": "Load older messages accessibility label"
+  },
+  {
+    "pattern": "^(\\d+)m (\\d+)s$",
+    "replace": "$1 分 $2 秒",
+    "description": "Elapsed minutes and seconds"
+  },
+  {
+    "pattern": "^Worked for (\\d+)s$",
+    "replace": "已处理 $1 秒",
+    "description": "Worked time in seconds"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m$",
+    "replace": "已处理 $1 分钟",
+    "description": "Worked time in minutes"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m (\\d+)s$",
+    "replace": "已处理 $1 分 $2 秒",
+    "description": "Worked time in minutes and seconds"
+  },
+  {
+    "pattern": "^Turn (\\d+) of (\\d+)$",
+    "replace": "第 $1 轮，共 $2 轮",
+    "description": "Conversation turn position"
+  },
+  {
+    "pattern": "^Load older messages, showing ([\\d,]+) of ([\\d,]+)$",
+    "replace": "加载更早的消息（已显示 $1 条，共 $2 条）",
+    "description": "Loaded message count"
+  },
+  {
+    "pattern": "^Fold lines (\\d+)[-–](\\d+)$",
+    "replace": "折叠第 $1–$2 行",
+    "description": "Fold line range"
+  },
+  {
+    "pattern": "^Project: (.+)$",
+    "replace": "项目：$1",
+    "description": "Project label with a name"
+  },
+  {
+    "pattern": "^Agent permissions preset: (.+?), Permissions cannot be changed while the agent is running$",
+    "replace": "智能体权限预设：$1。智能体运行期间无法更改权限。",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Agent permissions preset while running"
+  },
+  {
+    "pattern": "^Select model, current: (.+?)\\. Applies to \\/btw and messages sent after this turn$",
+    "replace": "选择模型，当前为 $1。适用于 /btw 和本轮之后发送的消息。",
+    "description": "Model selector accessibility label"
+  },
+  {
+    "pattern": "^Close (\\S[^/<>]*\\.(?:css|html|js|jsx|json|md|mjs|ts|tsx|yaml|yml))$",
+    "replace": "关闭 $1",
+    "description": "Close a file tab"
+  },
+  {
+    "pattern": "^Editing (\\S[^<>]*\\.(?:css|html|js|jsx|json|md|mjs|ts|tsx|yaml|yml))$",
+    "replace": "正在编辑 $1",
+    "description": "File edit status"
+  },
+  {
+    "pattern": "^Add shortcut for (.+)$",
+    "replace": "为「$1」添加快捷键",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Add a keyboard shortcut"
+  },
+  {
+    "pattern": "^Remove shortcut (.+?) for (.+)$",
+    "replace": "移除「$2」的快捷键 $1",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Remove a keyboard shortcut"
+  },
+  {
+    "pattern": "^Shortcut (.+?) for (.+)$",
+    "replace": "「$2」的快捷键 $1",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Keyboard shortcut label"
+  },
+  {
+    "pattern": "^Agent permissions preset selector, current: (.+)$",
+    "replace": "选择智能体权限预设，当前为 $1",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Agent permissions preset selector"
+  },
+  {
+    "pattern": "^Select model, current: (.+)$",
+    "replace": "选择模型，当前为 $1",
+    "description": "Current model accessibility label"
+  },
+  {
+    "pattern": "^Send feedback as (\\S+@\\S+\\.\\S+)$",
+    "replace": "使用账号 $1 提交反馈",
+    "description": "Feedback account label"
+  },
+  {
+    "pattern": "^Show (\\d+) breakdowns?$",
+    "replace": "显示 $1 项明细",
+    "description": "Show usage breakdowns"
+  },
+  {
+    "pattern": "^Skills: ([\\d,]+) tokens?$",
+    "replace": "技能：$1 token",
+    "description": "Skill token usage"
+  },
+  {
+    "pattern": "^Your plan: (.+)$",
+    "replace": "你的方案：$1",
+    "description": "Current subscription plan"
+  },
+  {
+    "pattern": "^Where the agent runs, current: (.+)$",
+    "replace": "智能体当前运行位置：$1",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Agent environment selector"
+  },
+  {
+    "pattern": "^(\\d+) tasks? running$",
+    "replace": "有 $1 个任务正在运行",
+    "description": "Running task count"
+  },
+  {
+    "pattern": "^(\\d+)h limit$",
+    "replace": "$1 小时限额",
+    "description": "Hourly quota limit"
+  },
+  {
+    "pattern": "^(\\d+(?:\\.\\d+)?)% left$",
+    "replace": "剩余 $1%",
+    "description": "Remaining quota percentage"
+  },
+  {
+    "pattern": "^Resets in (\\d+)d (\\d+)h$",
+    "replace": "$1 天 $2 小时后重置",
+    "description": "Quota reset in days and hours"
+  },
+  {
+    "pattern": "^Resets in (\\d+)h (\\d+)m$",
+    "replace": "$1 小时 $2 分钟后重置",
+    "description": "Quota reset in hours and minutes"
+  },
+  {
+    "pattern": "^Resets in (\\d+)d$",
+    "replace": "$1 天后重置",
+    "description": "Quota reset in days"
+  },
+  {
+    "pattern": "^Resets in (\\d+)h$",
+    "replace": "$1 小时后重置",
+    "description": "Quota reset in hours"
+  },
+  {
+    "pattern": "^Resets in (\\d+)m$",
+    "replace": "$1 分钟后重置",
+    "description": "Quota reset in minutes"
+  },
+  {
+    "pattern": "^([A-Za-z][A-Za-z .'-]*), voice (\\d+) of (\\d+)$",
+    "replace": "$1，第 $2 个音色，共 $3 个",
+    "description": "Voice option accessibility label"
+  },
+  {
+    "pattern": "^Worked for (\\d+)s · ([\\d,]+) updates?$",
+    "replace": "已处理 $1 秒 · $2 条更新",
+    "description": "Work duration in seconds and update count"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m · ([\\d,]+) updates?$",
+    "replace": "已处理 $1 分钟 · $2 条更新",
+    "description": "Work duration in minutes and update count"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m (\\d+)s · ([\\d,]+) updates?$",
+    "replace": "已处理 $1 分 $2 秒 · $3 条更新",
+    "description": "Work duration in minutes and seconds and update count"
+  },
+  {
+    "pattern": "^You have used some of your 5-hour limit, it will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+    "replace": "你已使用部分 5 小时配额，将在 $1 小时 $2 分钟后完全恢复。",
+    "description": "Five-hour quota full refresh"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) days?, (\\d+) hours?\\.$",
+    "replace": "你已使用部分每周配额，将在 $1 天 $2 小时后完全恢复。",
+    "description": "Weekly quota full refresh"
+  },
+  {
+    "pattern": "^(\\d+)/(\\d+)\\s+steps?$",
+    "flags": "i",
+    "replace": "$1/$2 步骤",
+    "description": "Completed step fraction"
+  },
+  {
+    "pattern": "^(\\d+)/(\\d+)\\s+steps?\\.\\s*Show plan$",
+    "flags": "i",
+    "replace": "$1/$2 步骤 · 查看计划",
+    "description": "Completed step fraction with show plan button"
+  },
+  {
+    "pattern": "^(\\d+)/(\\d+)\\s+steps?\\.\\s*Hide plan$",
+    "flags": "i",
+    "replace": "$1/$2 步骤 · 隐藏计划",
+    "description": "Completed step fraction with hide plan button"
+  },
+  {
+    "pattern": "^Models within this group:\\s*(.+)$",
+    "replace": "此分组包含的模型：$1",
+    "description": "Model group tooltip"
+  },
+  {
+    "pattern": "^You have used some of your 5-hour limit, it will fully refresh in (\\d+) minutes?\\.$",
+    "replace": "你已使用部分 5 小时配额，将在 $1 分钟后完全恢复。",
+    "description": "Five-hour quota full refresh (minutes only)"
+  },
+  {
+    "pattern": "^You have used some of your 5-hour limit, it will fully refresh in (\\d+) hours?\\.$",
+    "replace": "你已使用部分 5 小时配额，将在 $1 小时后完全恢复。",
+    "description": "Five-hour quota full refresh (hours only)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) days?\\.$",
+    "replace": "你已使用部分每周配额，将在 $1 天后完全恢复。",
+    "description": "Weekly quota full refresh (days only)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+    "replace": "你已使用部分每周配额，将在 $1 小时 $2 分钟后完全恢复。",
+    "description": "Weekly quota full refresh (hours and minutes)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) hours?\\.$",
+    "replace": "你已使用部分每周配额，将在 $1 小时后完全恢复。",
+    "description": "Weekly quota full refresh (hours only)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) minutes?\\.$",
+    "replace": "你已使用部分每周配额，将在 $1 分钟后完全恢复。",
+    "description": "Weekly quota full refresh (minutes only)"
+  },
+  {
+    "pattern": "^Last (\\d+) days?$",
+    "flags": "i",
+    "replace": "最近 $1 天",
+    "description": "Recent days filter"
+  },
+  {
+    "pattern": "^Last (\\d+) hours?$",
+    "flags": "i",
+    "replace": "最近 $1 小时",
+    "description": "Recent hours filter"
+  },
+  {
+    "pattern": "^See all \\((\\d+)\\)$",
+    "flags": "i",
+    "replace": "查看全部（$1）",
+    "description": "Expand archived or collapsed conversation list"
+  },
+  {
+    "pattern": "^(.+?)\\s*\\(Archived\\)$",
+    "replace": "$1（已归档）",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Archived sidebar section header"
+  },
+  {
+    "pattern": "^Your (.+?) setting$",
+    "replace": "你的「$1」设置",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Environment default setting tooltip"
+  },
+  {
+    "pattern": "^Updated\\s+(.+)$",
+    "replace": "更新于 $1",
+    "allowCjk": true,
+    "description": "Updated timestamp with localized date"
+  },
+  {
+    "pattern": "^Last updated\\s+(.+)$",
+    "replace": "最后更新于 $1",
+    "allowCjk": true,
+    "description": "Last updated timestamp with localized date"
+  },
+  {
+    "pattern": "^Created\\s+(.+)$",
+    "replace": "创建于 $1",
+    "allowCjk": true,
+    "description": "Created timestamp with localized date"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 个活跃会话",
+    "description": "Active conversation count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+archived\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 个已归档会话",
+    "description": "Archived conversation count"
+  },
+  {
+    "pattern": "^Hey (.+?), what should we build today\\?$",
+    "replace": "你好 $1，今天想做点什么？",
+    "allowCjk": true,
+    "description": "New conversation greeting with user name"
+  },
+  {
+    "pattern": "^What should we build today\\?$",
+    "replace": "今天想做点什么？",
+    "description": "New conversation greeting without user name"
+  },
+  {
+    "pattern": "^Welcome back, (.+?)\\. Where should we pick up\\?$",
+    "replace": "欢迎回来，$1。我们从哪里继续？",
+    "allowCjk": true,
+    "description": "Welcome back greeting with user name"
+  },
+  {
+    "pattern": "^Welcome back\\. Where should we pick up\\?$",
+    "replace": "欢迎回来。我们从哪里继续？",
+    "description": "Welcome back greeting without user name"
+  },
+  {
+    "pattern": "^Good to see you, (.+?)\\. What's next\\?$",
+    "replace": "很高兴见到你，$1。接下来做什么？",
+    "allowCjk": true,
+    "description": "Good to see you greeting with user name"
+  },
+  {
+    "pattern": "^Good to see you\\. What's next\\?$",
+    "replace": "很高兴见到你。接下来做什么？",
+    "description": "Good to see you greeting without user name"
+  },
+  {
+    "pattern": "^Ready when you are, (.+?)\\.$",
+    "replace": "准备好了，$1。",
+    "allowCjk": true,
+    "description": "Ready greeting with user name"
+  },
+  {
+    "pattern": "^What are we working on today, (.+?)\\?$",
+    "replace": "今天要处理什么，$1？",
+    "allowCjk": true,
+    "description": "Working on greeting with user name"
+  },
+  {
+    "pattern": "^What can I help you with today\\?$",
+    "replace": "今天有什么我可以帮你的？",
+    "description": "Generic help greeting"
+  },
+  {
+    "pattern": "^How can I help you today\\?$",
+    "replace": "今天需要什么帮助？",
+    "description": "Generic help greeting"
+  },
+  {
+    "pattern": "^(\\d+)mo$",
+    "flags": "i",
+    "replace": "$1 个月",
+    "description": "Relative months in sidebar"
+  },
+  {
+    "pattern": "^See (\\d+) more$",
+    "flags": "i",
+    "replace": "再显示 $1 项",
+    "description": "Expand more items in marketplace"
+  },
+  {
+    "pattern": "^See more in (.+)$",
+    "replace": "在「$1」中查看更多",
+    "translateCaptures": [
+      1
+    ],
+    "description": "See more in marketplace category"
+  },
+  {
+    "pattern": "^Install (.+)$",
+    "replace": "安装 $1",
+    "description": "Install plugin button/aria-label"
+  },
+  {
+    "pattern": "^Details for (.+)$",
+    "replace": "$1 详情",
+    "description": "Plugin or MCP details aria-label"
+  },
+  {
+    "pattern": "^Add ([A-Z0-9][\\w.-]*(?:\\s+[A-Z0-9][\\w.-]*){0,3})$",
+    "replace": "添加 $1",
+    "description": "Add MCP server button/aria-label"
+  },
+  {
+    "pattern": "^No hosts in (.+?) yet$",
+    "replace": "$1 中尚无主机",
+    "description": "Empty SSH hosts config hint"
+  },
+  {
+    "pattern": "^\\+(\\d+)\\s+more\\s+lines?$",
+    "flags": "i",
+    "replace": "展开其余 $1 行",
+    "description": "Collapsed diff lines count"
+  },
+  {
+    "pattern": "^Line (\\d+)\\s*→\\s*(\\d+)$",
+    "replace": "第 $1 → $2 行",
+    "description": "Diff line number mapping tooltip"
+  },
+  {
+    "pattern": "^Open (\\S[^/<>]*\\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov))$",
+    "flags": "i",
+    "replace": "打开 $1",
+    "description": "Open media attachment aria-label"
+  },
+  {
+    "pattern": "^Remove (\\S[^/<>]*\\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov))$",
+    "flags": "i",
+    "replace": "移除 $1",
+    "description": "Remove media attachment aria-label"
+  },
+  {
+    "pattern": "^The original (.+?) model for advanced workflows\\. Leaving on (.+)\\.$",
+    "replace": "面向高级工作流的初代 $1 模型，将于 $2 下线。",
+    "description": "Legacy model deprecation tooltip"
+  },
+  {
+    "pattern": "^Use (.+?) for better quality with lower quota usage\\. Leaving on (.+)\\.$",
+    "replace": "建议使用 $1，质量更高且配额消耗更低，将于 $2 下线。",
+    "description": "Flash model deprecation tooltip"
+  },
+  {
+    "pattern": "^(.+?) will be removed from Antigravity on (.+)\\.$",
+    "replace": "$1 将于 $2 从 Antigravity 中移除。",
+    "description": "Model removal notice tooltip"
+  },
+  {
+    "pattern": "^Recommended for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "推荐用于 $1",
+    "description": "Fallback for model/feature recommendation tooltips"
+  },
+  {
+    "pattern": "^Best for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "最适合 $1",
+    "description": "Fallback for model/feature suitability tooltips"
+  },
+  {
+    "pattern": "^Designed for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "专为 $1 设计",
+    "description": "Fallback for model/feature design tooltips"
+  },
+  {
+    "pattern": "^Optimized for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "针对 $1 优化",
+    "description": "Fallback for model/feature optimization tooltips"
+  },
+  {
+    "pattern": "^For ((?:[A-Za-z0-9,-]+\\s+){2,}[A-Za-z0-9,-]+)$",
+    "replace": "适用于 $1",
+    "description": "Fallback for multi-word model description tooltips"
+  },
+  {
+    "pattern": "^Ran\\s+(.+?)\\s*·\\s*Exited with code (\\d+)$",
+    "replace": "已运行 $1 · 退出码 $2",
+    "allowCjk": true,
+    "description": "Completed command step with non-zero exit code"
+  },
+  {
+    "pattern": "^Ran\\s+(.+)$",
+    "replace": "已运行 $1",
+    "allowCjk": true,
+    "description": "Completed command step"
+  },
+  {
+    "pattern": "^Running\\s+(.+)$",
+    "replace": "正在运行 $1",
+    "allowCjk": true,
+    "description": "In-progress command step"
+  },
+  {
+    "pattern": "^·\\s*Exited with code (\\d+)$",
+    "replace": "· 退出码 $1",
+    "description": "Command exit code suffix with middot"
+  },
+  {
+    "pattern": "^Exited with code (\\d+)$",
+    "replace": "退出码 $1",
+    "description": "Command exit code label"
+  },
+  {
+    "pattern": "^Analyzed\\s+(.+)$",
+    "replace": "已分析 $1",
+    "allowCjk": true,
+    "description": "Analyzed file step"
+  },
+  {
+    "pattern": "^Analyzing\\s+(.+)$",
+    "replace": "正在分析 $1",
+    "allowCjk": true,
+    "description": "Analyzing file step"
+  },
+  {
+    "pattern": "^Edited\\s+(.+)$",
+    "replace": "已编辑 $1",
+    "allowCjk": true,
+    "description": "Edited file step"
+  },
+  {
+    "pattern": "^Use (Tari|Olin|Neno|Lora|Gero|Finn|Cleo|Arlo|Fola)$",
+    "description": "Voice selection button",
+    "replace": "使用 $1"
+  },
+  {
+    "pattern": "^Thinking for (\\d+)s$",
+    "replace": "思考了 $1 秒",
+    "description": "Thinking duration in seconds"
+  },
+  {
+    "pattern": "^Thinking\\s+(.+)$",
+    "replace": "思考中 $1",
+    "allowCjk": true,
+    "description": "Thinking step with dynamic suffix"
+  },
+  {
+    "pattern": "^Researching\\s+(.+)$",
+    "replace": "正在研究 $1",
+    "allowCjk": true,
+    "description": "Researching step with dynamic suffix"
+  },
+  {
+    "pattern": "^(Send Message)(\\s*[↵↩⏎])$",
+    "replace": "$1$2",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Send message tooltip with Enter key hint"
+  }
+]

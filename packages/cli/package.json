@@ -1,0 +1,17 @@
+{
+  "name": "@handsome-antigravity/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "ha": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --target=node22 --platform=node --packages=external --banner:js=\"#!/usr/bin/env node\" --outfile=dist/index.js",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@electron/asar": "^3.4.1",
+    "commander": "^13.1.0"
+  }
+}

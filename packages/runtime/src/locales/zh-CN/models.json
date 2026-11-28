@@ -1,0 +1,6 @@
+{
+  "For speed and efficiency in execution tasks": "适用于追求速度与效率的执行任务",
+  "For most deep reasoning and complex problems": "适用于大多数深度推理与复杂问题",
+  "For your hardest, long-horizon tasks": "适用于最复杂、长周期的深度任务",
+  "Offloads routine steps to a faster executor. Same quality, fewer tokens used.": "将常规步骤交由更快的执行模型处理，保持同等质量的同时消耗更少 token。"
+}

@@ -1,0 +1,719 @@
+[
+  {
+    "pattern": "^(\\d+)\\s+files?\\s+changed$",
+    "flags": "i",
+    "replace": "$1 個のファイルを変更しました",
+    "description": "Changed file count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+tasks?$",
+    "flags": "i",
+    "replace": "$1 件のタスク",
+    "description": "Task count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 件の会話",
+    "description": "Conversation count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+skills?$",
+    "flags": "i",
+    "replace": "$1 件のスキル",
+    "description": "Skill count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+plugins?$",
+    "flags": "i",
+    "replace": "$1 件のプラグイン",
+    "description": "Plugin count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+errors?$",
+    "flags": "i",
+    "replace": "$1 件のエラー",
+    "description": "Error count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+warnings?$",
+    "flags": "i",
+    "replace": "$1 件の警告",
+    "description": "Warning count"
+  },
+  {
+    "pattern": "^(\\d+)s\\s+ago$",
+    "flags": "i",
+    "replace": "$1 秒前",
+    "description": "Seconds ago"
+  },
+  {
+    "pattern": "^(\\d+)m\\s+ago$",
+    "flags": "i",
+    "replace": "$1 分前",
+    "description": "Minutes ago"
+  },
+  {
+    "pattern": "^(\\d+)h\\s+ago$",
+    "flags": "i",
+    "replace": "$1 時間前",
+    "description": "Hours ago"
+  },
+  {
+    "pattern": "^(\\d+)d\\s+ago$",
+    "flags": "i",
+    "replace": "$1 日前",
+    "description": "Days ago"
+  },
+  {
+    "pattern": "^Just now$",
+    "flags": "i",
+    "replace": "たった今",
+    "description": "Just now"
+  },
+  {
+    "pattern": "^Yesterday$",
+    "flags": "i",
+    "replace": "昨日",
+    "description": "Yesterday"
+  },
+  {
+    "pattern": "^Today$",
+    "flags": "i",
+    "replace": "今日",
+    "description": "Today"
+  },
+  {
+    "pattern": "^Thought for (\\d+)s$",
+    "flags": "i",
+    "replace": "$1 秒間思考しました",
+    "description": "Thought duration"
+  },
+  {
+    "pattern": "^Version\\s+([\\w.-]+)$",
+    "flags": "i",
+    "replace": "バージョン $1",
+    "description": "Version label"
+  },
+  {
+    "pattern": "^Show (\\d+) earlier steps?$",
+    "flags": "i",
+    "replace": "以前の $1 ステップを表示",
+    "description": "Earlier conversation steps"
+  },
+  {
+    "pattern": "^Show (\\d+) more subagents?$",
+    "flags": "i",
+    "replace": "$1 個のサブエージェントをさらに表示",
+    "description": "Additional subagents"
+  },
+  {
+    "pattern": "^Showing latest (\\d+) browser steps?$",
+    "flags": "i",
+    "replace": "最近の $1 ブラウザー ステップを表示中",
+    "description": "Recent browser steps"
+  },
+  {
+    "pattern": "^(\\d+) browser steps?$",
+    "flags": "i",
+    "replace": "$1 個のブラウザー ステップ",
+    "description": "Browser step count"
+  },
+  {
+    "pattern": "^Message queued\\. (\\d+) messages? in queue\\.$",
+    "flags": "i",
+    "replace": "メッセージがキューに追加されました。現在 $1 件の送信待ちメッセージがあります。",
+    "description": "Queued message count"
+  },
+  {
+    "pattern": "^Plan, (\\d+) of (\\d+) steps? done$",
+    "flags": "i",
+    "replace": "計画は $1 / $2 ステップ完了",
+    "description": "Plan progress"
+  },
+  {
+    "pattern": "^Working · (\\d+)s$",
+    "flags": "i",
+    "replace": "処理中 · $1 秒",
+    "description": "Elapsed work time"
+  },
+  {
+    "pattern": "^Still thinking, (\\d+) seconds?$",
+    "flags": "i",
+    "replace": "まだ思考中 · $1 秒経過",
+    "description": "Thinking duration"
+  },
+  {
+    "pattern": "^Waiting for command completion \\(up to (\\d+) seconds?\\)$",
+    "flags": "i",
+    "replace": "コマンドの完了を待っています（最大 $1 秒）",
+    "description": "Command wait timeout"
+  },
+  {
+    "pattern": "^No messages in last (\\d+) steps? · Load more$",
+    "flags": "i",
+    "replace": "最近の $1 ステップにメッセージがありません · さらに読み込む",
+    "description": "Load more messages"
+  },
+  {
+    "pattern": "^No messages in last (\\d+) steps?(?: — |, )load older$",
+    "flags": "i",
+    "replace": "最近の $1 ステップにメッセージがありません。以前のメッセージを読み込む",
+    "description": "Load older messages"
+  },
+  {
+    "pattern": "^No visible messages in last (\\d+) steps?\\. Activate Load older messages to continue\\.$",
+    "flags": "i",
+    "replace": "最近の $1 ステップに表示できるメッセージがありません。「以前のメッセージを読み込む」を選択して続行してください。",
+    "description": "Load older messages accessibility label"
+  },
+  {
+    "pattern": "^(\\d+)m (\\d+)s$",
+    "replace": "$1 分 $2 秒",
+    "description": "Elapsed minutes and seconds"
+  },
+  {
+    "pattern": "^Worked for (\\d+)s$",
+    "replace": "$1 秒処理しました",
+    "description": "Worked time in seconds"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m$",
+    "replace": "$1 分処理しました",
+    "description": "Worked time in minutes"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m (\\d+)s$",
+    "replace": "$1 分 $2 秒処理しました",
+    "description": "Worked time in minutes and seconds"
+  },
+  {
+    "pattern": "^Turn (\\d+) of (\\d+)$",
+    "replace": "$1 / $2 ターン",
+    "description": "Conversation turn position"
+  },
+  {
+    "pattern": "^Load older messages, showing ([\\d,]+) of ([\\d,]+)$",
+    "replace": "以前のメッセージを読み込む（$1 / $2 件表示）",
+    "description": "Loaded message count"
+  },
+  {
+    "pattern": "^Fold lines (\\d+)[-–](\\d+)$",
+    "replace": "$1 ～ $2 行目を折りたたむ",
+    "description": "Fold line range"
+  },
+  {
+    "pattern": "^Project: (.+)$",
+    "replace": "プロジェクト: $1",
+    "description": "Project label with a name"
+  },
+  {
+    "pattern": "^Agent permissions preset: (.+?), Permissions cannot be changed while the agent is running$",
+    "replace": "エージェント権限プリセット: $1。エージェントの実行中は権限を変更できません。",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Agent permissions preset while running"
+  },
+  {
+    "pattern": "^Select model, current: (.+?)\\. Applies to \\/btw and messages sent after this turn$",
+    "replace": "モデルを選択、現在は $1。/btw とこのターン以降のメッセージに適用されます。",
+    "description": "Model selector accessibility label"
+  },
+  {
+    "pattern": "^Close (\\S[^/<>]*\\.(?:css|html|js|jsx|json|md|mjs|ts|tsx|yaml|yml))$",
+    "replace": "$1 を閉じる",
+    "description": "Close a file tab"
+  },
+  {
+    "pattern": "^Editing (\\S[^<>]*\\.(?:css|html|js|jsx|json|md|mjs|ts|tsx|yaml|yml))$",
+    "replace": "$1 を編集中",
+    "description": "File edit status"
+  },
+  {
+    "pattern": "^Add shortcut for (.+)$",
+    "replace": "「$1」にショートカットを追加",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Add a keyboard shortcut"
+  },
+  {
+    "pattern": "^Remove shortcut (.+?) for (.+)$",
+    "replace": "「$2」のショートカット $1 を削除",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Remove a keyboard shortcut"
+  },
+  {
+    "pattern": "^Shortcut (.+?) for (.+)$",
+    "replace": "「$2」のショートカット $1",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Keyboard shortcut label"
+  },
+  {
+    "pattern": "^Agent permissions preset selector, current: (.+)$",
+    "replace": "エージェント権限プリセットを選択、現在は $1",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Agent permissions preset selector"
+  },
+  {
+    "pattern": "^Select model, current: (.+)$",
+    "replace": "モデルを選択、現在は $1",
+    "description": "Current model accessibility label"
+  },
+  {
+    "pattern": "^Send feedback as (\\S+@\\S+\\.\\S+)$",
+    "replace": "アカウント $1 でフィードバックを送信",
+    "description": "Feedback account label"
+  },
+  {
+    "pattern": "^Show (\\d+) breakdowns?$",
+    "replace": "$1 件の内訳を表示",
+    "description": "Show usage breakdowns"
+  },
+  {
+    "pattern": "^Skills: ([\\d,]+) tokens?$",
+    "replace": "スキル: $1 トークン",
+    "description": "Skill token usage"
+  },
+  {
+    "pattern": "^Your plan: (.+)$",
+    "replace": "あなたのプラン: $1",
+    "description": "Current subscription plan"
+  },
+  {
+    "pattern": "^Where the agent runs, current: (.+)$",
+    "replace": "エージェントの現在の実行場所: $1",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Agent environment selector"
+  },
+  {
+    "pattern": "^(\\d+) tasks? running$",
+    "replace": "$1 件のタスクが実行中",
+    "description": "Running task count"
+  },
+  {
+    "pattern": "^(\\d+)h limit$",
+    "replace": "$1 時間の上限",
+    "description": "Hourly quota limit"
+  },
+  {
+    "pattern": "^(\\d+(?:\\.\\d+)?)% left$",
+    "replace": "残り $1%",
+    "description": "Remaining quota percentage"
+  },
+  {
+    "pattern": "^Resets in (\\d+)d (\\d+)h$",
+    "replace": "$1 日 $2 時間後にリセット",
+    "description": "Quota reset in days and hours"
+  },
+  {
+    "pattern": "^Resets in (\\d+)h (\\d+)m$",
+    "replace": "$1 時間 $2 分後にリセット",
+    "description": "Quota reset in hours and minutes"
+  },
+  {
+    "pattern": "^Resets in (\\d+)d$",
+    "replace": "$1 日後にリセット",
+    "description": "Quota reset in days"
+  },
+  {
+    "pattern": "^Resets in (\\d+)h$",
+    "replace": "$1 時間後にリセット",
+    "description": "Quota reset in hours"
+  },
+  {
+    "pattern": "^Resets in (\\d+)m$",
+    "replace": "$1 分後にリセット",
+    "description": "Quota reset in minutes"
+  },
+  {
+    "pattern": "^([A-Za-z][A-Za-z .'-]*), voice (\\d+) of (\\d+)$",
+    "replace": "$1、ボイス $2 / $3",
+    "description": "Voice option accessibility label"
+  },
+  {
+    "pattern": "^Worked for (\\d+)s · ([\\d,]+) updates?$",
+    "replace": "$1 秒処理 · $2 件の更新",
+    "description": "Work duration in seconds and update count"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m · ([\\d,]+) updates?$",
+    "replace": "$1 分処理 · $2 件の更新",
+    "description": "Work duration in minutes and update count"
+  },
+  {
+    "pattern": "^Worked for (\\d+)m (\\d+)s · ([\\d,]+) updates?$",
+    "replace": "$1 分 $2 秒処理 · $3 件の更新",
+    "description": "Work duration in minutes and seconds and update count"
+  },
+  {
+    "pattern": "^You have used some of your 5-hour limit, it will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+    "replace": "5 時間クォータを一部使用しました。$1 時間 $2 分後に完全に回復します。",
+    "description": "Five-hour quota full refresh"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) days?, (\\d+) hours?\\.$",
+    "replace": "週間クォータを一部使用しました。$1 日 $2 時間後に完全に回復します。",
+    "description": "Weekly quota full refresh"
+  },
+  {
+    "pattern": "^(\\d+)/(\\d+)\\s+steps?$",
+    "flags": "i",
+    "replace": "$1/$2 ステップ",
+    "description": "Completed step fraction"
+  },
+  {
+    "pattern": "^(\\d+)/(\\d+)\\s+steps?\\.\\s*Show plan$",
+    "flags": "i",
+    "replace": "$1/$2 ステップ · 計画を表示",
+    "description": "Completed step fraction with show plan button"
+  },
+  {
+    "pattern": "^(\\d+)/(\\d+)\\s+steps?\\.\\s*Hide plan$",
+    "flags": "i",
+    "replace": "$1/$2 ステップ · 計画を非表示",
+    "description": "Completed step fraction with hide plan button"
+  },
+  {
+    "pattern": "^Models within this group:\\s*(.+)$",
+    "replace": "このグループに含まれるモデル: $1",
+    "description": "Model group tooltip"
+  },
+  {
+    "pattern": "^You have used some of your 5-hour limit, it will fully refresh in (\\d+) minutes?\\.$",
+    "replace": "5 時間クォータを一部使用しました。$1 分後に完全に回復します。",
+    "description": "Five-hour quota full refresh (minutes only)"
+  },
+  {
+    "pattern": "^You have used some of your 5-hour limit, it will fully refresh in (\\d+) hours?\\.$",
+    "replace": "5 時間クォータを一部使用しました。$1 時間後に完全に回復します。",
+    "description": "Five-hour quota full refresh (hours only)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) days?\\.$",
+    "replace": "週間クォータを一部使用しました。$1 日後に完全に回復します。",
+    "description": "Weekly quota full refresh (days only)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+    "replace": "週間クォータを一部使用しました。$1 時間 $2 分後に完全に回復します。",
+    "description": "Weekly quota full refresh (hours and minutes)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) hours?\\.$",
+    "replace": "週間クォータを一部使用しました。$1 時間後に完全に回復します。",
+    "description": "Weekly quota full refresh (hours only)"
+  },
+  {
+    "pattern": "^You have used some of your weekly limit, it will fully refresh in (\\d+) minutes?\\.$",
+    "replace": "週間クォータを一部使用しました。$1 分後に完全に回復します。",
+    "description": "Weekly quota full refresh (minutes only)"
+  },
+  {
+    "pattern": "^Last (\\d+) days?$",
+    "flags": "i",
+    "replace": "過去 $1 日",
+    "description": "Recent days filter"
+  },
+  {
+    "pattern": "^Last (\\d+) hours?$",
+    "flags": "i",
+    "replace": "過去 $1 時間",
+    "description": "Recent hours filter"
+  },
+  {
+    "pattern": "^See all \\((\\d+)\\)$",
+    "flags": "i",
+    "replace": "すべて表示 ($1)",
+    "description": "Expand archived or collapsed conversation list"
+  },
+  {
+    "pattern": "^(.+?)\\s*\\(Archived\\)$",
+    "replace": "$1（アーカイブ済み）",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Archived sidebar section header"
+  },
+  {
+    "pattern": "^Your (.+?) setting$",
+    "replace": "「$1」の設定",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Environment default setting tooltip"
+  },
+  {
+    "pattern": "^Updated\\s+(.+)$",
+    "replace": "$1 に更新",
+    "allowCjk": true,
+    "description": "Updated timestamp with localized date"
+  },
+  {
+    "pattern": "^Last updated\\s+(.+)$",
+    "replace": "最終更新 $1",
+    "allowCjk": true,
+    "description": "Last updated timestamp with localized date"
+  },
+  {
+    "pattern": "^Created\\s+(.+)$",
+    "replace": "$1 に作成",
+    "allowCjk": true,
+    "description": "Created timestamp with localized date"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 件のアクティブな会話",
+    "description": "Active conversation count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+archived\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 件のアーカイブ済み会話",
+    "description": "Archived conversation count"
+  },
+  {
+    "pattern": "^Hey (.+?), what should we build today\\?$",
+    "replace": "こんにちは $1、今日は何をしましょうか？",
+    "allowCjk": true,
+    "description": "New conversation greeting with user name"
+  },
+  {
+    "pattern": "^What should we build today\\?$",
+    "replace": "今日は何をしましょうか？",
+    "description": "New conversation greeting without user name"
+  },
+  {
+    "pattern": "^Welcome back, (.+?)\\. Where should we pick up\\?$",
+    "replace": "おかえりなさい $1。続きから始めましょうか？",
+    "allowCjk": true,
+    "description": "Welcome back greeting with user name"
+  },
+  {
+    "pattern": "^Welcome back\\. Where should we pick up\\?$",
+    "replace": "おかえりなさい。続きから始めましょうか？",
+    "description": "Welcome back greeting without user name"
+  },
+  {
+    "pattern": "^Good to see you, (.+?)\\. What's next\\?$",
+    "replace": "お会いできてうれしいです $1。次は何をしますか？",
+    "allowCjk": true,
+    "description": "Good to see you greeting with user name"
+  },
+  {
+    "pattern": "^Good to see you\\. What's next\\?$",
+    "replace": "お会いできてうれしいです。次は何をしますか？",
+    "description": "Good to see you greeting without user name"
+  },
+  {
+    "pattern": "^Ready when you are, (.+?)\\.$",
+    "replace": "準備ができました、$1。",
+    "allowCjk": true,
+    "description": "Ready greeting with user name"
+  },
+  {
+    "pattern": "^What are we working on today, (.+?)\\?$",
+    "replace": "今日は何を処理しますか、$1？",
+    "allowCjk": true,
+    "description": "Working on greeting with user name"
+  },
+  {
+    "pattern": "^What can I help you with today\\?$",
+    "replace": "今日は何をお手伝いしましょうか？",
+    "description": "Generic help greeting"
+  },
+  {
+    "pattern": "^How can I help you today\\?$",
+    "replace": "今日はどのようなお手伝いが必要ですか？",
+    "description": "Generic help greeting"
+  },
+  {
+    "pattern": "^(\\d+)mo$",
+    "flags": "i",
+    "replace": "$1 か月",
+    "description": "Relative months in sidebar"
+  },
+  {
+    "pattern": "^See (\\d+) more$",
+    "flags": "i",
+    "replace": "$1 件さらに表示",
+    "description": "Expand more items in marketplace"
+  },
+  {
+    "pattern": "^See more in (.+)$",
+    "replace": "「$1」でさらに表示",
+    "translateCaptures": [
+      1
+    ],
+    "description": "See more in marketplace category"
+  },
+  {
+    "pattern": "^Install (.+)$",
+    "replace": "$1 をインストール",
+    "description": "Install plugin button/aria-label"
+  },
+  {
+    "pattern": "^Details for (.+)$",
+    "replace": "$1 の詳細",
+    "description": "Plugin or MCP details aria-label"
+  },
+  {
+    "pattern": "^Add ([A-Z0-9][\\w.-]*(?:\\s+[A-Z0-9][\\w.-]*){0,3})$",
+    "replace": "$1 を追加",
+    "description": "Add MCP server button/aria-label"
+  },
+  {
+    "pattern": "^No hosts in (.+?) yet$",
+    "replace": "$1 にホストがありません",
+    "description": "Empty SSH hosts config hint"
+  },
+  {
+    "pattern": "^\\+(\\d+)\\s+more\\s+lines?$",
+    "flags": "i",
+    "replace": "残りの $1 行を展開",
+    "description": "Collapsed diff lines count"
+  },
+  {
+    "pattern": "^Line (\\d+)\\s*→\\s*(\\d+)$",
+    "replace": "$1 ～ $2 行目",
+    "description": "Diff line number mapping tooltip"
+  },
+  {
+    "pattern": "^Open (\\S[^/<>]*\\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov))$",
+    "flags": "i",
+    "replace": "$1 を開く",
+    "description": "Open media attachment aria-label"
+  },
+  {
+    "pattern": "^Remove (\\S[^/<>]*\\.(?:png|jpe?g|gif|webp|svg|pdf|mp4|mov))$",
+    "flags": "i",
+    "replace": "$1 を削除",
+    "description": "Remove media attachment aria-label"
+  },
+  {
+    "pattern": "^The original (.+?) model for advanced workflows\\. Leaving on (.+)\\.$",
+    "replace": "高度なワークフロー向けの初代 $1 モデルは $2 に終了します。",
+    "description": "Legacy model deprecation tooltip"
+  },
+  {
+    "pattern": "^Use (.+?) for better quality with lower quota usage\\. Leaving on (.+)\\.$",
+    "replace": "$1 の使用をおすすめします。品質が高くクォータ消費も低いモデルです。$2 に終了します。",
+    "description": "Flash model deprecation tooltip"
+  },
+  {
+    "pattern": "^(.+?) will be removed from Antigravity on (.+)\\.$",
+    "replace": "$1 は $2 に Antigravity から削除されます。",
+    "description": "Model removal notice tooltip"
+  },
+  {
+    "pattern": "^Recommended for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "$1 に推奨",
+    "description": "Fallback for model/feature recommendation tooltips"
+  },
+  {
+    "pattern": "^Best for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "$1 に最適",
+    "description": "Fallback for model/feature suitability tooltips"
+  },
+  {
+    "pattern": "^Designed for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "$1 向けに設計",
+    "description": "Fallback for model/feature design tooltips"
+  },
+  {
+    "pattern": "^Optimized for ((?:[A-Za-z0-9,-]+\\s+)+[A-Za-z0-9,-]+)$",
+    "replace": "$1 向けに最適化",
+    "description": "Fallback for model/feature optimization tooltips"
+  },
+  {
+    "pattern": "^For ((?:[A-Za-z0-9,-]+\\s+){2,}[A-Za-z0-9,-]+)$",
+    "replace": "$1 に適用",
+    "description": "Fallback for multi-word model description tooltips"
+  },
+  {
+    "pattern": "^Ran\\s+(.+?)\\s*·\\s*Exited with code (\\d+)$",
+    "replace": "$1 を実行済み · 終了コード $2",
+    "allowCjk": true,
+    "description": "Completed command step with non-zero exit code"
+  },
+  {
+    "pattern": "^Ran\\s+(.+)$",
+    "replace": "$1 を実行済み",
+    "allowCjk": true,
+    "description": "Completed command step"
+  },
+  {
+    "pattern": "^Running\\s+(.+)$",
+    "replace": "$1 を実行中",
+    "allowCjk": true,
+    "description": "In-progress command step"
+  },
+  {
+    "pattern": "^·\\s*Exited with code (\\d+)$",
+    "replace": "· 終了コード $1",
+    "description": "Command exit code suffix with middot"
+  },
+  {
+    "pattern": "^Exited with code (\\d+)$",
+    "replace": "終了コード $1",
+    "description": "Command exit code label"
+  },
+  {
+    "pattern": "^Analyzed\\s+(.+)$",
+    "replace": "$1 を分析済み",
+    "allowCjk": true,
+    "description": "Analyzed file step"
+  },
+  {
+    "pattern": "^Analyzing\\s+(.+)$",
+    "replace": "$1 を分析中",
+    "allowCjk": true,
+    "description": "Analyzing file step"
+  },
+  {
+    "pattern": "^Edited\\s+(.+)$",
+    "replace": "$1 を編集済み",
+    "allowCjk": true,
+    "description": "Edited file step"
+  },
+  {
+    "pattern": "^Use (Tari|Olin|Neno|Lora|Gero|Finn|Cleo|Arlo|Fola)$",
+    "description": "Voice selection button",
+    "replace": "$1 を使用"
+  },
+  {
+    "pattern": "^Thinking for (\\d+)s$",
+    "replace": "$1 秒間思考",
+    "description": "Thinking duration in seconds"
+  },
+  {
+    "pattern": "^Thinking\\s+(.+)$",
+    "replace": "思考中 $1",
+    "allowCjk": true,
+    "description": "Thinking step with dynamic suffix"
+  },
+  {
+    "pattern": "^Researching\\s+(.+)$",
+    "replace": "調査中 $1",
+    "allowCjk": true,
+    "description": "Researching step with dynamic suffix"
+  },
+  {
+    "pattern": "^(Send Message)(\\s*[↵↩⏎])$",
+    "replace": "$1$2",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Send message tooltip with Enter key hint"
+  }
+]

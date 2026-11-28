@@ -1,0 +1,11 @@
+{
+  "name": "@handsome-antigravity/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=iife --target=es2022 --platform=browser --outfile=dist/runtime.js",
+    "build:min": "esbuild src/main.ts --bundle --minify --format=iife --target=es2022 --platform=browser --outfile=dist/runtime.js",
+    "test": "node --test test/*.test.ts"
+  }
+}

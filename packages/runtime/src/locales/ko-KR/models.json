@@ -1,0 +1,6 @@
+{
+  "For speed and efficiency in execution tasks": "실행 작업의 속도와 효율성을 위해",
+  "For most deep reasoning and complex problems": "대부분의 심층 추론과 복잡한 문제에",
+  "For your hardest, long-horizon tasks": "가장 어렵고 장기적인 작업에",
+  "Offloads routine steps to a faster executor. Same quality, fewer tokens used.": "반복 단계를 빠른 실행 모델에 넘깁니다. 품질은 같고 토큰 사용량이 줄어듭니다."
+}
