@@ -1,17 +1,25 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
+import cliPackage from '../package.json' with { type: 'json' };
+import {
+  getAutostartStatus,
+  installAutostart,
+  startWatchLoop,
+  uninstallAutostart,
+} from './autostart.ts';
 import { applyPatch, getStatus, inspectApp, restorePatch, syncRuntime } from './patcher.ts';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_RUNTIME_SOURCE = path.resolve(__dirname, '../../runtime/dist/runtime.js');
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DEFAULT_RUNTIME_SOURCE = path.join(__dirname, 'runtime.js');
 
 const program = new Command();
 
 program
   .name('ha')
   .description('Handsome Antigravity — Antigravity 2.0 轻量中文界面补丁管理工具')
-  .version('0.1.0');
+  .version(cliPackage.version);
 
 program
   .command('inspect')
@@ -92,7 +100,11 @@ program
       console.log(`补丁文件:   ${res.patchedFiles.join(', ')}`);
       console.log('\n提示: 可在「设置 → 外观」中随时切换简体中文 / 繁體中文 / English / 日本語 / 한국어。');
       console.log('窗口内语言即时切换；桌面菜单与弹窗由本次 --locale 决定，切换需重新 apply。');
-      console.log('注意: macOS 修改 .app 内资源可能影响应用原有签名；如需还原，随时运行 ha restore。');
+      if (process.platform === 'darwin') {
+        console.log('注意: macOS 修改 .app 内资源可能影响应用原有签名；如需还原，随时运行 ha restore。');
+      } else {
+        console.log('提示: 如需还原原始应用文件，随时运行 ha restore。');
+      }
     } catch (err) {
       console.error(`错误: ${(err as Error).message}`);
       process.exitCode = 1;
@@ -113,6 +125,80 @@ program
       console.error(`错误: ${(err as Error).message}`);
       process.exitCode = 1;
     }
+  });
+
+program
+  .command('watch')
+  .description('持续监听 Antigravity 更新并在应用退出后自动重新应用补丁')
+  .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
+  .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
+  .option('--locale <id>', '桌面菜单与弹窗语言：zh-CN / zh-TW / ja-JP / ko-KR')
+  .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
+    console.log('Handsome Antigravity 自动监听已启动（Ctrl+C 退出）...');
+    const stop = startWatchLoop({
+      appPath: opts.appPath,
+      runtimeSourcePath: opts.runtime,
+      locale: opts.locale,
+    });
+    const shutdown = () => {
+      stop();
+      process.exit(0);
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  });
+
+const autostartCmd = program
+  .command('autostart')
+  .description('管理开机自启的后台自动补丁恢复服务（支持 macOS / Windows / Linux）');
+
+autostartCmd
+  .command('install')
+  .description('安装并立即启动后台自动恢复服务（客户端更新后自动重新应用补丁）')
+  .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
+  .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
+  .option('--locale <id>', '桌面菜单与弹窗语言：zh-CN / zh-TW / ja-JP / ko-KR')
+  .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
+    try {
+      const res = installAutostart({
+        cliEntryPath: __filename,
+        appPath: opts.appPath,
+        runtimeSourcePath: opts.runtime,
+        locale: opts.locale,
+      });
+      console.log('=== 后台自动恢复服务已安装并启动 ===');
+      console.log(`平台:   ${res.platform}`);
+      console.log(`配置:   ${res.target}`);
+      console.log(`日志:   ${getAutostartStatus().logPath}`);
+    } catch (err) {
+      console.error(`错误: ${(err as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
+autostartCmd
+  .command('uninstall')
+  .description('停止并卸载后台自动恢复服务')
+  .action(() => {
+    try {
+      const res = uninstallAutostart();
+      console.log(res.removed ? '已停止并卸载后台自动恢复服务。' : '未检测到已安装的后台自动恢复服务。');
+    } catch (err) {
+      console.error(`错误: ${(err as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
+autostartCmd
+  .command('status')
+  .description('查看后台自动恢复服务状态')
+  .action(() => {
+    const s = getAutostartStatus();
+    console.log('=== 后台自动恢复服务状态 ===');
+    console.log(`平台:     ${s.platform}`);
+    console.log(`状态:     ${s.installed ? '已启用' : '未启用'}`);
+    console.log(`配置位置: ${s.target || '无'}`);
+    console.log(`日志文件: ${s.logPath}`);
   });
 
 program.parse();

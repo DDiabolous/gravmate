@@ -36,6 +36,7 @@
   "turn.modelCalls": "模型调用",
   "turn.modelCallsValue": "{count} 次",
   "turn.cacheDropWarn": "检测到缓存失效（本轮已重传上下文）",
+  "turn.cacheDropWarnResent": "已剔除约 {amount} 缓存失效重传上下文",
   "usage.title": "本地用量统计",
   "usage.range.today": "今日",
   "usage.range.7d": "7 天",

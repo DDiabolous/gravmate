@@ -1063,7 +1063,11 @@ export class ComposerContextIndicator {
     if (summary.cacheDropped) {
       const warn = document.createElement('div');
       warn.className = 'ha-pop-warn-note';
-      warn.textContent = this.t('turn.cacheDropWarn');
+      const resent = summary.resentTokens ?? 0;
+      warn.textContent =
+        resent > 0
+          ? this.t('turn.cacheDropWarnResent', { amount: formatTokenCount(resent) })
+          : this.t('turn.cacheDropWarn');
       pop.appendChild(warn);
     }
   }

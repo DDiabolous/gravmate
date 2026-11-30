@@ -36,6 +36,7 @@
   "turn.modelCalls": "모델 호출",
   "turn.modelCallsValue": "{count}회",
   "turn.cacheDropWarn": "캐시가 사라졌습니다. 토큰 사용량이 늘 수 있습니다",
+  "turn.cacheDropWarnResent": "캐시 만료 재전송 약 {amount} 제외됨",
   "usage.title": "사용량",
   "usage.range.today": "오늘",
   "usage.range.7d": "7일",

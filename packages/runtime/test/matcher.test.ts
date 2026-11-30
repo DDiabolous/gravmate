@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { UntranslatedCollector } from '../src/i18n/collector.ts';
 import { TextMatcher } from '../src/i18n/matcher.ts';
 import { jaJP } from '../src/locales/ja-JP/index.ts';
 import { koKR } from '../src/locales/ko-KR/index.ts';
@@ -212,34 +211,5 @@ describe('TextMatcher (all locales)', () => {
         assert.equal(m.translate(sample), null, `${bundle.locale}: ${sample}`);
       }
     }
-  });
-});
-
-describe('UntranslatedCollector', () => {
-  it('collects clean UI candidates and ignores noise', () => {
-    const collector = new UntranslatedCollector();
-    collector.record('Custom Button Label');
-    collector.record('Custom Button Label');
-    collector.record('https://example.com');
-    collector.record('/usr/local/bin');
-    collector.record('already_snake_case');
-    collector.record('中文不采集');
-    for (const value of [
-      'App.tsx', '.gitignore', 'src/components', '#3b3b38', '14px', ':root, :root[data-theme="light"]',
-      'maxRetries', 'UserConfig', 'feature-branch', 'const timeout = 30', 'timeout = 30',
-      'Gemini 4 Hydrogen', 'Gemini 4 Neon', 'Gemini 4 Hydrogen High',
-    ]) collector.record(value);
-
-    assert.deepEqual(collector.list(), ['Custom Button Label']);
-    const parsed = JSON.parse(collector.toJSON()) as Record<string, string>;
-    assert.deepEqual(parsed, { 'Custom Button Label': '' });
-  });
-
-  it('retains short interface labels and actions containing a filename', () => {
-    const collector = new UntranslatedCollector();
-    for (const value of ['History', 'Project options', 'Close App.tsx', 'Gemini 4 Hydrogen is available']) {
-      collector.record(value);
-    }
-    assert.deepEqual(collector.list(), ['Close App.tsx', 'Gemini 4 Hydrogen is available', 'History', 'Project options']);
   });
 });

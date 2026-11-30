@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { createPackageWithOptions, extractFile, statFile } from '@electron/asar';
+import { createPackage, createPackageWithOptions, extractFile, statFile } from '@electron/asar';
 import {
   buildLoaderSnippet,
   injectHtml,
@@ -13,6 +13,12 @@ import {
   removeInjection,
   removeJsInjection,
 } from '../src/injector.ts';
+import {
+  buildLinuxSystemdUnit,
+  buildMacLaunchAgentPlist,
+  checkAndAutoApply,
+} from '../src/autostart.ts';
+import { getPlatformAppCandidates, locateAntigravityApp } from '../src/locator.ts';
 import { applyPatch, getStatus, restorePatch } from '../src/patcher.ts';
 import { localizeDesktopShell } from '../src/desktop-shell.ts';
 
@@ -134,6 +140,112 @@ describe('Desktop shell locale patches', () => {
       const patched = localizeDesktopShell('dist/menu.js', menuSource, locale);
       assert.ok(patched.includes('function haLocalizeMenu(menu)'), locale);
       assert.ok(patched.includes(label), locale);
+    }
+  });
+});
+
+describe('Cross-platform Antigravity locator (macOS / Windows / Linux)', () => {
+  it('generates standard Windows and Linux candidate install paths', () => {
+    const winCandidates = getPlatformAppCandidates(
+      'win32',
+      { LOCALAPPDATA: 'C:\\Users\\demo\\AppData\\Local', PROGRAMFILES: 'D:\\Programs' },
+      'C:\\Users\\demo',
+    );
+    assert.ok(winCandidates.includes('C:\\Users\\demo\\AppData\\Local\\Programs\\Antigravity'));
+    assert.ok(winCandidates.includes('D:\\Programs\\Antigravity'));
+
+    const linuxCandidates = getPlatformAppCandidates('linux', {}, '/home/demo');
+    assert.ok(linuxCandidates.includes('/opt/Antigravity'));
+    assert.ok(linuxCandidates.includes('/usr/lib/antigravity'));
+    assert.ok(linuxCandidates.includes('/home/demo/.local/share/Antigravity'));
+  });
+
+  it('locates Windows/Linux resources/app.asar and reads version from package.json', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-locator-test-'));
+    try {
+      const appDir = path.join(tmpRoot, 'Antigravity');
+      const srcDir = path.join(tmpRoot, 'src');
+      fs.mkdirSync(path.join(appDir, 'resources'), { recursive: true });
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(path.join(srcDir, 'package.json'), JSON.stringify({ name: 'antigravity', version: '2.35.2' }));
+
+      const asarPath = path.join(appDir, 'resources', 'app.asar');
+      await createPackage(srcDir, asarPath);
+
+      const loc = locateAntigravityApp(appDir);
+      assert.equal(loc.appPath, appDir);
+      assert.equal(loc.asarPath, asarPath);
+      assert.equal(loc.version, '2.35.2');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('auto-reapplies patch when app.asar changes and skips when up-to-date', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-autoapply-test-'));
+    const prevHome = process.env.HA_HOME_DIR;
+    process.env.HA_HOME_DIR = path.join(tmpRoot, 'ha-home');
+
+    try {
+      const srcDir = path.join(tmpRoot, 'asar-src');
+      fs.mkdirSync(path.join(srcDir, 'dist'), { recursive: true });
+      fs.writeFileSync(path.join(srcDir, 'package.json'), JSON.stringify({ version: '2.35.2' }));
+      fs.writeFileSync(path.join(srcDir, 'dist', 'preload.js'), '// preload\n');
+
+      const mockAsar = path.join(tmpRoot, 'app.asar');
+      await createPackage(srcDir, mockAsar);
+      const mockRuntime = path.join(tmpRoot, 'runtime.js');
+      fs.writeFileSync(mockRuntime, 'console.log("ha");\n');
+
+      // 1. First run: unpatched -> applies patch
+      const res1 = await checkAndAutoApply({
+        appPath: mockAsar,
+        runtimeSourcePath: mockRuntime,
+        locale: 'zh-CN',
+        forceWhenRunning: true,
+      });
+      assert.equal(res1.status, 'applied');
+
+      // 2. Second run: unchanged -> up-to-date
+      const res2 = await checkAndAutoApply({
+        appPath: mockAsar,
+        runtimeSourcePath: mockRuntime,
+        forceWhenRunning: true,
+      });
+      assert.equal(res2.status, 'up-to-date');
+
+      // 3. Simulate client update overwriting app.asar -> auto-reapplies!
+      fs.writeFileSync(path.join(srcDir, 'package.json'), JSON.stringify({ version: '2.36.0' }));
+      await createPackage(srcDir, mockAsar);
+      const res3 = await checkAndAutoApply({
+        appPath: mockAsar,
+        runtimeSourcePath: mockRuntime,
+        forceWhenRunning: true,
+      });
+      assert.equal(res3.status, 'applied');
+      assert.equal(res3.version, '2.36.0');
+      assert.equal(isJsPatched(extractFile(mockAsar, 'dist/preload.js').toString('utf8')), true);
+
+      // 4. Sanity check macOS plist & Linux systemd unit generation
+      const plist = buildMacLaunchAgentPlist({
+        nodePath: '/usr/local/bin/node',
+        cliEntryPath: '/path/to/index.js',
+        locale: 'zh-CN',
+        logPath: '/tmp/autostart.log',
+      });
+      assert.ok(plist.includes('<string>com.handsome-antigravity.watch</string>'));
+      assert.ok(plist.includes('<string>watch</string>'));
+
+      const unit = buildLinuxSystemdUnit({
+        nodePath: '/usr/bin/node',
+        cliEntryPath: '/path/to/index.js',
+        locale: 'zh-CN',
+      });
+      assert.ok(unit.includes('ExecStart=/usr/bin/node /path/to/index.js watch --locale zh-CN'));
+    } finally {
+      if (prevHome === undefined) delete process.env.HA_HOME_DIR;
+      else process.env.HA_HOME_DIR = prevHome;
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
 });

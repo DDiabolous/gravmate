@@ -167,11 +167,17 @@ export interface SettingsLanguageCallbacks {
   onSelectLocale: (locale: string) => void;
 }
 
+interface NativeDropdown {
+  row: HTMLElement;
+  label: HTMLElement;
+  trigger: HTMLElement;
+}
+
 interface AppearanceCardTarget {
   card: HTMLElement;
   firstRow: HTMLElement;
   themeLabel: HTMLElement;
-  nativeDropdownTrigger: HTMLElement | null;
+  nativeDropdown: NativeDropdown | null;
 }
 
 export class SettingsLanguageInjector {
@@ -182,7 +188,7 @@ export class SettingsLanguageInjector {
   private menuEl: HTMLDivElement | null = null;
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private closeCleanup: (() => void) | null = null;
-  private nativeTriggerRef: HTMLElement | null = null;
+  private nativeDropdown: NativeDropdown | null = null;
 
   constructor(config: RuntimeConfig, callbacks: SettingsLanguageCallbacks) {
     this.config = { ...config };
@@ -249,15 +255,16 @@ export class SettingsLanguageInjector {
     return null;
   }
 
-  private findNativeDropdownTrigger(card: HTMLElement): HTMLElement | null {
+  private findNativeDropdown(card: HTMLElement): NativeDropdown | null {
+    const fontLabels = this.anchors(FONT_LABELS);
     for (const child of Array.from(card.children)) {
-      const hasFontLabel = Array.from(child.querySelectorAll('div, span, p, label')).some(
-        (leaf) => leaf.childElementCount === 0 && this.anchors(FONT_LABELS).has(leaf.textContent?.trim() ?? ''),
+      if (!(child instanceof HTMLElement)) continue;
+      const label = Array.from(child.querySelectorAll<HTMLElement>('div, span, p, label')).find(
+        (leaf) => leaf.childElementCount === 0 && fontLabels.has(leaf.textContent?.trim() ?? ''),
       );
-      if (hasFontLabel) {
-        const btn = child.querySelector('button, [role="combobox"]') as HTMLElement | null;
-        if (btn) return btn;
-      }
+      if (!label) continue;
+      const trigger = child.querySelector<HTMLElement>('button, [role="combobox"]');
+      if (trigger) return { row: child, label, trigger };
     }
     return null;
   }
@@ -300,7 +307,7 @@ export class SettingsLanguageInjector {
           card: parent,
           firstRow: row,
           themeLabel,
-          nativeDropdownTrigger: this.findNativeDropdownTrigger(parent),
+          nativeDropdown: this.findNativeDropdown(parent),
         };
       }
       row = parent;
@@ -309,9 +316,22 @@ export class SettingsLanguageInjector {
     return null;
   }
 
-  private syncTriggerTypography(trigger: HTMLElement, nativeTrigger: HTMLElement | null): void {
-    if (!nativeTrigger || !nativeTrigger.isConnected) return;
-    const cs = getComputedStyle(nativeTrigger);
+  private syncDropdownStyle(row: HTMLElement, trigger: HTMLElement): void {
+    const native = this.nativeDropdown;
+    if (!native?.trigger.isConnected) return;
+    const rowBounds = native.row.getBoundingClientRect();
+    const triggerBounds = native.trigger.getBoundingClientRect();
+    if (!rowBounds.height || !triggerBounds.height) return;
+
+    // The native row can put its spacing on an inner wrapper rather than the outer row.
+    const labelBounds = native.label.getBoundingClientRect();
+    const borderBottom = Number.parseFloat(getComputedStyle(row).borderBottomWidth) || 0;
+    row.style.paddingLeft = `${Math.max(0, labelBounds.left - rowBounds.left)}px`;
+    row.style.paddingRight = `${Math.max(0, rowBounds.right - triggerBounds.right)}px`;
+    row.style.paddingTop = `${Math.max(0, triggerBounds.top - rowBounds.top)}px`;
+    row.style.paddingBottom = `${Math.max(0, rowBounds.bottom - triggerBounds.bottom - borderBottom)}px`;
+
+    const cs = getComputedStyle(native.trigger);
     trigger.style.fontFamily = cs.fontFamily;
     trigger.style.fontSize = cs.fontSize;
     trigger.style.fontWeight = cs.fontWeight;
@@ -331,9 +351,7 @@ export class SettingsLanguageInjector {
     if (existing && existing.isConnected) {
       this.updateRow(existing);
       const trigger = existing.querySelector('.ha-lang-trigger') as HTMLElement | null;
-      if (trigger && this.nativeTriggerRef?.isConnected) {
-        this.syncTriggerTypography(trigger, this.nativeTriggerRef);
-      }
+      if (trigger) this.syncDropdownStyle(existing, trigger);
       return;
     }
 
@@ -343,7 +361,7 @@ export class SettingsLanguageInjector {
     if (!subtitleEl) return;
 
     const target = this.findAppearanceGroupCard(subtitleEl);
-    this.nativeTriggerRef = target?.nativeDropdownTrigger ?? null;
+    this.nativeDropdown = target?.nativeDropdown ?? null;
 
     const row = document.createElement('div');
     row.id = ROW_ID;
@@ -361,23 +379,13 @@ export class SettingsLanguageInjector {
     const trigger = row.querySelector('.ha-lang-trigger') as HTMLButtonElement;
 
     if (target) {
-      const rowStyle = getComputedStyle(target.firstRow);
       const labelStyle = getComputedStyle(target.themeLabel);
-      row.style.paddingTop = rowStyle.paddingTop;
-      row.style.paddingRight = rowStyle.paddingRight;
-      row.style.paddingBottom = rowStyle.paddingBottom;
-      row.style.paddingLeft = rowStyle.paddingLeft;
-      if (rowStyle.minHeight && rowStyle.minHeight !== '0px') {
-        row.style.minHeight = rowStyle.minHeight;
-      }
       const labelEl = row.querySelector('.ha-lang-label') as HTMLElement;
       labelEl.style.fontFamily = labelStyle.fontFamily;
       labelEl.style.fontSize = labelStyle.fontSize;
       labelEl.style.fontWeight = labelStyle.fontWeight;
       labelEl.style.lineHeight = labelStyle.lineHeight;
       labelEl.style.color = labelStyle.color;
-
-      this.syncTriggerTypography(trigger, target.nativeDropdownTrigger);
     }
 
     trigger.addEventListener('click', (event) => {
@@ -393,6 +401,7 @@ export class SettingsLanguageInjector {
 
     if (target) {
       target.card.insertBefore(row, target.firstRow);
+      this.syncDropdownStyle(row, trigger);
     } else if (subtitleEl.parentElement?.parentElement) {
       row.classList.add('ha-lang-standalone');
       subtitleEl.parentElement.parentElement.appendChild(row);
@@ -443,7 +452,8 @@ export class SettingsLanguageInjector {
   private openMenu(trigger: HTMLButtonElement): void {
     this.closeMenu(true);
 
-    const refEl = this.nativeTriggerRef?.isConnected ? this.nativeTriggerRef : trigger;
+    const nativeTrigger = this.nativeDropdown?.trigger;
+    const refEl = nativeTrigger?.isConnected ? nativeTrigger : trigger;
     const refStyle = getComputedStyle(refEl);
     const { bg, color } = this.resolveSurfaceColors(trigger);
     const rect = trigger.getBoundingClientRect();
@@ -565,9 +575,10 @@ export class SettingsLanguageInjector {
     const trigger = row.querySelector('.ha-lang-trigger');
 
     const labelText = formatPluginText(this.config, 'language.label');
-    if (label) label.textContent = labelText;
+    if (label && label.textContent !== labelText) label.textContent = labelText;
     const selected = SELECTABLE_LOCALES.find((option) => option.locale === this.config.locale);
-    if (value) value.textContent = selected?.label ?? this.config.locale;
+    const valueText = selected?.label ?? this.config.locale;
+    if (value && value.textContent !== valueText) value.textContent = valueText;
     trigger?.setAttribute('aria-label', formatPluginText(this.config, 'language.ariaLabel'));
   }
 }

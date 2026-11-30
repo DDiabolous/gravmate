@@ -715,5 +715,52 @@
       1
     ],
     "description": "Send message tooltip with Enter key hint"
+  },
+  {
+    "pattern": "^Reading\\s+(.+)$",
+    "replace": "$1 を読み込み中",
+    "allowCjk": true,
+    "description": "Reading file step"
+  },
+  {
+    "pattern": "^Inspecting\\s+(.+)$",
+    "replace": "$1 を確認中",
+    "allowCjk": true,
+    "description": "Inspecting step"
+  },
+  {
+    "pattern": "^Checking\\s+(.+)$",
+    "replace": "$1 を確認中",
+    "allowCjk": true,
+    "description": "Checking step"
+  },
+  {
+    "pattern": "^Searching\\s+(.+)$",
+    "replace": "$1 を検索中",
+    "allowCjk": true,
+    "description": "Searching step"
+  },
+  {
+    "pattern": "^Editing\\s+(.+)$",
+    "replace": "$1 を編集中",
+    "allowCjk": true,
+    "description": "Editing step"
+  },
+  {
+    "pattern": "^Writing\\s+(.+)$",
+    "replace": "$1 を書き込み中",
+    "allowCjk": true,
+    "description": "Writing step"
+  },
+  {
+    "pattern": "^Updating\\s+(.+)$",
+    "replace": "$1 を更新中",
+    "allowCjk": true,
+    "description": "Updating step"
+  },
+  {
+    "pattern": "^(\\d+)s$",
+    "replace": "$1 秒",
+    "description": "Elapsed seconds"
   }
 ]

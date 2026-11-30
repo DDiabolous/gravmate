@@ -19,7 +19,6 @@ export interface RuntimeConfig {
   enabled: boolean;
   /** Active locale id: zh-CN | zh-TW | en | ja-JP | ko-KR. */
   locale: string;
-  collectUntranslated: boolean;
   debug: boolean;
 }
 
@@ -34,5 +33,4 @@ export interface TextRecord {
 export interface EngineStats {
   translatedTextNodes: number;
   translatedAttributes: number;
-  untranslatedCount: number;
 }

@@ -1,13 +1,28 @@
 {
   "name": "@handsome-antigravity/cli",
   "version": "0.1.0",
-  "private": true,
+  "description": "Multilingual localization and local usage tools for Antigravity 2.0",
   "type": "module",
+  "files": ["dist/index.js", "dist/runtime.js"],
   "bin": {
-    "ha": "./dist/index.js"
+    "ha": "./dist/index.js",
+    "handsome-antigravity": "./dist/index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DDiabolous/handsome-antigravity.git",
+    "directory": "packages/cli"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
+    "prebuild": "npm --prefix ../.. run build:runtime",
     "build": "esbuild src/index.ts --bundle --format=esm --target=node22 --platform=node --packages=external --banner:js=\"#!/usr/bin/env node\" --outfile=dist/index.js",
+    "prepack": "npm run build",
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {

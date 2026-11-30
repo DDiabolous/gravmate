@@ -36,6 +36,7 @@
   "turn.modelCalls": "Model calls",
   "turn.modelCallsValue": "{count}",
   "turn.cacheDropWarn": "Cache miss detected (context re-sent)",
+  "turn.cacheDropWarnResent": "Excluded ~{amount} re-sent context from cache miss",
   "usage.title": "Local Usage Summary",
   "usage.range.today": "Today",
   "usage.range.7d": "7d",

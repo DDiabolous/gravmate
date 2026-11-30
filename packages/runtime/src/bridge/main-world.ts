@@ -143,7 +143,7 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     return true;
   }
 
-  const QUOTA_TTL_MS = 45000;
+  const QUOTA_TTL_MS = 25000;
   let cachedGroups = [];
   let lastQuotaAt = 0;
   let quotaInflight = null;

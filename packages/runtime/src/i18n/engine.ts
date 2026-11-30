@@ -1,26 +1,15 @@
 import type { EngineStats, LocaleBundle, TextRecord } from '../types.ts';
-import { UntranslatedCollector } from './collector.ts';
 import { TextMatcher } from './matcher.ts';
-import {
-  isCollectableCandidate,
-  resolveElementScope,
-  shouldSkipCollectedAttribute,
-  shouldSkipCollectedText,
-  shouldSkipElement,
-} from './skip.ts';
+import { resolveElementScope, shouldSkipElement } from './skip.ts';
 
 const TRANSLATABLE_ATTRS = ['title', 'placeholder', 'aria-label', 'data-tooltip'] as const;
 const STANDALONE_ONLY_WORDS = new Set(['No', 'Yes', 'On', 'Off', 'Use']);
 
-export type ScanMode = 'all' | 'untranslated';
-
 export class I18nEngine {
   private matcher: TextMatcher;
-  readonly collector: UntranslatedCollector;
 
   private observer: MutationObserver | null = null;
   private enabled = true;
-  private collectUntranslated = false;
 
   // Track active nodes so we can restore original English instantly on disable
   private readonly textRecords = new WeakMap<Text, TextRecord>();
@@ -33,9 +22,8 @@ export class I18nEngine {
   private readonly pendingNodes = new Set<Node>();
   private flushScheduled = false;
 
-  constructor(matcher: TextMatcher, collector = new UntranslatedCollector()) {
+  constructor(matcher: TextMatcher) {
     this.matcher = matcher;
-    this.collector = collector;
   }
 
   start(root: Node = document.body): void {
@@ -45,7 +33,7 @@ export class I18nEngine {
     this.rescan(root);
 
     this.observer = new MutationObserver((mutations) => {
-      if (!this.enabled && !this.collectUntranslated) return;
+      if (!this.enabled) return;
 
       for (const m of mutations) {
         if (m.type === 'characterData') {
@@ -99,77 +87,18 @@ export class I18nEngine {
   /** Swap the active locale bundle, restoring English before rescanning with the new one. */
   setLocale(bundle: LocaleBundle): void {
     if (this.matcher.locale === bundle.locale) return;
-    const wasTranslating = this.enabled || this.collectUntranslated;
-    if (wasTranslating) this.restoreAll();
+    if (this.enabled) this.restoreAll();
     this.matcher = new TextMatcher(bundle);
-    if (wasTranslating) this.rescan();
+    this.rescan();
   }
 
   getLocale(): string {
     return this.matcher.locale;
   }
 
-  setCollectUntranslated(enabled: boolean): void {
-    this.collectUntranslated = enabled;
-    if (enabled) {
-      this.rescan();
-    }
-  }
-
   rescan(root: Node = document.body): void {
-    if (!root || (!this.enabled && !this.collectUntranslated)) return;
+    if (!root || !this.enabled) return;
     this.walkAndTranslate(root);
-  }
-
-  scanPage(mode: ScanMode, root: Node = document.body): Record<string, string> {
-    const entries = new Map<string, string>();
-    const record = (original: string, scope?: string) => {
-      const key = original.trim().replace(/\s+/g, ' ');
-      if (!key || entries.has(key)) return;
-
-      const translation = this.matcher.translate(original, scope);
-      if (translation !== null) {
-        if (mode === 'all') entries.set(key, translation.trim());
-      } else if (isCollectableCandidate(key, Infinity)) {
-        entries.set(key, '');
-      }
-    };
-
-    if (root) {
-      const handledComposite = new Set<Element>();
-      this.visitPage(root, (text) => {
-        if (text.parentElement && handledComposite.has(text.parentElement)) return;
-        const previous = this.textRecords.get(text);
-        const original = previous && text.data === previous.translated ? previous.original : text.data;
-        if (!shouldSkipCollectedText(text.parentElement, original)) {
-          record(original, resolveElementScope(text.parentElement));
-        }
-      }, (element) => {
-        const composite = this.getCompositeTextNodes(element);
-        if (composite) {
-          handledComposite.add(element);
-          const original = composite.map((n) => {
-            const prev = this.textRecords.get(n);
-            const cur = n.nodeValue ?? '';
-            return prev && cur === prev.translated ? prev.original : cur;
-          }).join('');
-          if (!shouldSkipCollectedText(element, original)) {
-            record(original, resolveElementScope(element));
-          }
-        }
-        const previous = this.attrRecords.get(element);
-        const scope = resolveElementScope(element);
-        for (const attr of TRANSLATABLE_ATTRS) {
-          const value = element.getAttribute(attr);
-          if (!value) continue;
-          const existing = previous?.get(attr);
-          const original = existing && value === existing.translated ? existing.original : value;
-          if (!shouldSkipCollectedAttribute(element, attr, original, value)) record(original, scope);
-        }
-      });
-    }
-
-    return Object.fromEntries([...entries].sort(([a], [b]) => a.localeCompare(b)));
   }
 
   getStats(): EngineStats {
@@ -181,7 +110,6 @@ export class I18nEngine {
     return {
       translatedTextNodes: this.trackedTextNodes.size,
       translatedAttributes: attrCount,
-      untranslatedCount: this.collector.size(),
     };
   }
 
@@ -191,7 +119,7 @@ export class I18nEngine {
 
     const flush = () => {
       this.flushScheduled = false;
-      if (!this.enabled && !this.collectUntranslated) {
+      if (!this.enabled) {
         this.pendingNodes.clear();
         return;
       }
@@ -259,22 +187,15 @@ export class I18nEngine {
     const combined = originals.join('');
 
     const translated = this.matcher.translate(combined, resolveElementScope(el));
-    if (translated !== null && translated !== combined) {
-      if (this.enabled) {
-        textNodes.forEach((node, idx) => {
-          const nextValue = idx === 0 ? translated : '';
-          this.textRecords.set(node, { original: originals[idx] ?? '', translated: nextValue });
-          this.trackedTextNodes.add(node);
-          node.nodeValue = nextValue;
-        });
-      }
-      return true;
-    }
+    if (translated === null || translated === combined) return false;
 
-    if (this.collectUntranslated && !shouldSkipCollectedText(el, combined)) {
-      this.collector.record(combined);
-    }
-    return false;
+    textNodes.forEach((node, idx) => {
+      const nextValue = idx === 0 ? translated : '';
+      this.textRecords.set(node, { original: originals[idx] ?? '', translated: nextValue });
+      this.trackedTextNodes.add(node);
+      node.nodeValue = nextValue;
+    });
+    return true;
   }
 
   private visitPage(root: Node, visitText: (node: Text) => void, visitElement: (element: Element) => void): void {
@@ -340,12 +261,10 @@ export class I18nEngine {
     }
 
     const translated = this.matcher.translate(currentValue, resolveElementScope(node.parentElement));
-    if (translated !== null && translated !== currentValue && this.enabled) {
+    if (translated !== null && translated !== currentValue) {
       this.textRecords.set(node, { original: currentValue, translated });
       this.trackedTextNodes.add(node);
       node.nodeValue = translated;
-    } else if (translated === null && this.collectUntranslated && !shouldSkipCollectedText(node.parentElement, currentValue)) {
-      this.collector.record(currentValue);
     }
   }
 
@@ -362,7 +281,7 @@ export class I18nEngine {
       }
 
       const translated = this.matcher.translate(val, resolveElementScope(el));
-      if (translated !== null && translated !== val && this.enabled) {
+      if (translated !== null && translated !== val) {
         if (!map) {
           map = new Map<string, TextRecord>();
           this.attrRecords.set(el, map);
@@ -370,8 +289,6 @@ export class I18nEngine {
         map.set(attr, { original: val, translated });
         this.trackedAttrElements.add(el);
         el.setAttribute(attr, translated);
-      } else if (translated === null && this.collectUntranslated && !shouldSkipCollectedAttribute(el, attr, val)) {
-        this.collector.record(val);
       }
     }
   }

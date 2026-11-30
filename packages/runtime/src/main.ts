@@ -19,7 +19,6 @@ const STORAGE_KEY = 'handsome-antigravity:config:v1';
 const DEFAULT_CONFIG: RuntimeConfig = {
   enabled: true,
   locale: DEFAULT_LOCALE,
-  collectUntranslated: false,
   debug: false,
 };
 
@@ -40,10 +39,6 @@ function loadConfig(): RuntimeConfig {
     return {
       locale,
       enabled: isLocalizationEnabled(locale),
-      collectUntranslated:
-        typeof parsed.collectUntranslated === 'boolean'
-          ? parsed.collectUntranslated
-          : DEFAULT_CONFIG.collectUntranslated,
       debug: typeof parsed.debug === 'boolean' ? parsed.debug : DEFAULT_CONFIG.debug,
     };
   } catch {
@@ -75,7 +70,6 @@ function bootstrap(): void {
   const engine = new I18nEngine(matcher);
 
   engine.setEnabled(config.enabled);
-  engine.setCollectUntranslated(config.collectUntranslated);
 
   const applyConfig = (next: RuntimeConfig) => {
     const locale = normalizeLocale(next.locale);
@@ -83,7 +77,6 @@ function bootstrap(): void {
     saveConfig(config);
     engine.setLocale(getMatcherBundle(config.locale));
     engine.setEnabled(config.enabled);
-    engine.setCollectUntranslated(config.collectUntranslated);
     settingsLanguage.syncConfig(config);
     composerContext.syncConfig(config);
     settingsUsage.syncConfig(config);
@@ -140,7 +133,6 @@ function bootstrap(): void {
     setLocale: (locale: string) => applyConfig({ ...config, locale }),
     getLocale: () => config.locale,
     getContextUsage: () => composerContext.getSnapshot(),
-    exportUntranslated: () => engine.collector.toJSON(),
   };
 }
 

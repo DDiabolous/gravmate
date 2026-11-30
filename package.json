@@ -8,9 +8,10 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @handsome-antigravity/runtime && npm run build -w @handsome-antigravity/cli",
-    "build:runtime": "npm run build -w @handsome-antigravity/runtime",
+    "build": "npm run build:cli",
+    "build:runtime": "npm run build -w @handsome-antigravity/runtime && node -e \"const fs = require('node:fs'); fs.mkdirSync('packages/cli/dist', { recursive: true }); fs.copyFileSync('packages/runtime/dist/runtime.js', 'packages/cli/dist/runtime.js');\"",
     "build:cli": "npm run build -w @handsome-antigravity/cli",
+    "build:desktop": "bash packages/desktop/scripts/build-macos.sh",
     "typecheck": "tsc --noEmit",
     "test": "npm run test -w @handsome-antigravity/runtime && npm run test -w @handsome-antigravity/cli",
     "sync": "npm run build:runtime && node packages/cli/dist/index.js sync",

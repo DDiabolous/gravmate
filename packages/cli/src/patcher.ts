@@ -107,13 +107,18 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
       throw new Error('没有生成可应用的补丁。');
     }
 
-    fs.copyFileSync(tmpAsar, loc.asarPath);
+    try {
+      fs.copyFileSync(tmpAsar, loc.asarPath);
+    } catch (err) {
+      rethrowAsarWriteError(err, loc.asarPath);
+    }
     uncache(loc.asarPath);
 
     const patchedSha256 = sha256File(loc.asarPath);
     writeManifest({
       ...manifest,
       patchedSha256,
+      locale: options.locale || manifest.locale || 'zh-CN',
       patchedHtmlFiles: patchedFiles,
       updatedAt: new Date().toISOString(),
     });
@@ -151,12 +156,33 @@ function checkHasMatchingFile(
   return walk(root, '');
 }
 
+function rethrowAsarWriteError(err: unknown, asarPath: string): never {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  if (code === 'EBUSY' || code === 'ETXTBSY') {
+    throw new Error(
+      `无法写入 ${asarPath}：文件正在被 Antigravity 占用。请先完全退出 Antigravity（包括系统托盘/后台进程）后再重试。`,
+    );
+  }
+  if (code === 'EACCES' || code === 'EPERM') {
+    const hint =
+      process.platform === 'win32'
+        ? '请先退出 Antigravity，并以管理员身份运行终端后再重试。'
+        : '请先退出 Antigravity，或使用 sudo 运行后再重试。';
+    throw new Error(`无权写入 ${asarPath}（${code}）。${hint}`);
+  }
+  throw err;
+}
+
 export function restorePatch(options: { appPath?: string } = {}) {
   let targetAsar: string | undefined;
   if (options.appPath) {
     targetAsar = locateAntigravityApp(options.appPath).asarPath;
   }
-  return restoreBackup(targetAsar);
+  try {
+    return restoreBackup(targetAsar);
+  } catch (err) {
+    rethrowAsarWriteError(err, targetAsar ?? 'app.asar');
+  }
 }
 
 export interface InspectResult {

@@ -1,0 +1,74 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+  echo '此构建需要 Apple 芯片 Mac。' >&2
+  exit 1
+fi
+
+version="$(node -p 'require("./package.json").version')"
+output_dir="$PWD/.tmp/desktop-dist"
+node_release=node-v24.22.0-darwin-arm64
+node_sha=6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5
+node_archive="$PWD/.tmp/${node_release}.tar.gz"
+mkdir -p "$PWD/.tmp"
+staging="$(mktemp -d "$PWD/.tmp/desktop-build.XXXXXX")"
+trap 'rm -rf "$staging"' EXIT
+
+if [[ ! -f "$node_archive" ]]; then
+  curl --fail --location --silent --show-error --retry 2 \
+    "https://nodejs.org/dist/v24.22.0/${node_release}.tar.gz" -o "$staging/node.tar.gz"
+  printf '%s  %s\n' "$node_sha" "$staging/node.tar.gz" | shasum -a 256 -c -
+  mv "$staging/node.tar.gz" "$node_archive"
+fi
+printf '%s  %s\n' "$node_sha" "$node_archive" | shasum -a 256 -c -
+tar -xzf "$node_archive" -C "$staging" "${node_release}/bin/node" "${node_release}/LICENSE"
+
+bundle_path="$staging/image/Handsome Antigravity.app"
+contents="$bundle_path/Contents"
+mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources/Licenses" "$output_dir"
+cp packages/desktop/Info.plist "$contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$contents/Info.plist"
+plutil -lint "$contents/Info.plist"
+cp "$staging/$node_release/bin/node" "$contents/Helpers/node"
+cp "$staging/$node_release/LICENSE" "$contents/Resources/Licenses/Node.js.txt"
+
+npm run build:runtime
+cp packages/runtime/dist/runtime.js "$contents/Resources/runtime.js"
+./node_modules/.bin/esbuild packages/desktop/src/patch-helper.ts \
+  --bundle --platform=node --target=node22 --format=cjs --external:original-fs \
+  --metafile="$staging/patch-helper.json" --outfile="$contents/Resources/patch-helper.cjs"
+node --input-type=commonjs - "$staging/patch-helper.json" "$contents/Resources/Licenses" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const [, , metafile, licensesDir] = process.argv;
+const inputs = Object.keys(JSON.parse(fs.readFileSync(metafile)).inputs);
+const packageDirs = new Set();
+for (const input of inputs.filter((file) => file.split('/').includes('node_modules'))) {
+  let directory = path.dirname(input);
+  while (!fs.existsSync(path.join(directory, 'package.json'))) {
+    directory = path.dirname(directory);
+  }
+  packageDirs.add(directory);
+}
+for (const directory of packageDirs) {
+  const { name, version } = JSON.parse(fs.readFileSync(path.join(directory, 'package.json')));
+  for (const license of fs.readdirSync(directory).filter((file) => /^(licen[sc]e|notice|copying)(\.|$)/i.test(file))) {
+    const filename = `${name.replace(/[\/@]/g, '_')}-${version}-${license}`;
+    fs.copyFileSync(path.join(directory, license), path.join(licensesDir, filename));
+  }
+}
+NODE
+
+swiftc -O -parse-as-library -target arm64-apple-macos13.0 packages/desktop/src/main.swift -o "$contents/MacOS/HandsomeAntigravity"
+codesign --force --sign - "$contents/Helpers/node"
+codesign --force --sign - "$bundle_path"
+codesign --verify --deep --strict "$bundle_path"
+
+ln -s /Applications "$staging/image/Applications"
+dmg="Handsome-Antigravity-${version}-macOS-arm64.dmg"
+hdiutil create -quiet -volname "Handsome Antigravity" -srcfolder "$staging/image" -format UDZO "$staging/$dmg"
+hdiutil verify "$staging/$dmg"
+mv -f "$staging/$dmg" "$output_dir/$dmg"
+printf '安装包 %s\n' "$output_dir/$dmg"

@@ -36,6 +36,7 @@
   "turn.modelCalls": "モデル呼び出し",
   "turn.modelCallsValue": "{count} 回",
   "turn.cacheDropWarn": "キャッシュが消えました。トークン使用量が増える可能性があります",
+  "turn.cacheDropWarnResent": "キャッシュ失効による再送分約 {amount} を除外済み",
   "usage.title": "使用量",
   "usage.range.today": "今日",
   "usage.range.7d": "7 日間",

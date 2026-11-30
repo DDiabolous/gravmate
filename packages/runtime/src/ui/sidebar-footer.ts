@@ -12,7 +12,7 @@ const NATIVE_SETTINGS_SELECTOR = '[data-testid="settings-button"]';
 const QUOTA_STORAGE_KEY = 'handsome-antigravity:quota-cache:v2';
 const ACCOUNT_STORAGE_KEY = 'handsome-antigravity:account-cache:v2';
 const SYNC_DEBOUNCE_MS = 150;
-const POLL_INTERVAL_MS = 60_000;
+const POLL_INTERVAL_MS = 30_000;
 
 export const EVENT_QUOTA_SCRAPED = 'ha:quota-scraped';
 export const EVENT_PLAN_SCRAPED = 'ha:plan-scraped';
@@ -725,17 +725,37 @@ export class SidebarFooterInjector {
       section === 'models'
         ? new Set(['Models', '模型', 'モデル', '모델'])
         : new Set(['Account', '账号', '帳號', 'アカウント', '계정']);
+    const accountEmail = this.accountCache?.email?.toLowerCase() ?? '';
+    const accountPrefix = accountEmail ? accountEmail.split('@')[0] ?? '' : '';
+    const accountName = this.accountCache?.name?.toLowerCase() ?? '';
 
     let attempts = 0;
     const trySelectTab = () => {
       attempts++;
-      const tab = Array.from(
+      const candidates = Array.from(
         document.querySelectorAll<HTMLElement>(
-          'nav button, nav a, [role="tab"], aside button, [role="dialog"] button, button',
+          '[role="dialog"] button, [role="dialog"] [role="button"], nav button, nav a, [role="tab"], aside button, button',
         ),
-      ).find((el) => {
-        if (el.closest(`#${FOOTER_ID}`)) return false;
-        return targets.has(el.textContent?.trim() ?? '');
+      ).filter((el) => !el.closest(`#${FOOTER_ID}`));
+
+      const tab = candidates.find((el) => {
+        const text = el.textContent?.trim() ?? '';
+        if (targets.has(text)) return true;
+        if (section === 'account') {
+          const lower = text.toLowerCase();
+          if (accountEmail && lower.includes(accountEmail)) return true;
+          if (accountPrefix && lower.includes(accountPrefix) && lower.includes('@')) return true;
+          if (accountName && lower.includes(accountName) && el.querySelector('img')) return true;
+          // Fallback: Settings dialog sidebar bottom profile button containing avatar img and "@"
+          if (
+            el.closest('[role="dialog"]') &&
+            lower.includes('@') &&
+            el.querySelector('img, svg, span')
+          ) {
+            return true;
+          }
+        }
+        return false;
       });
       if (tab) {
         tab.click();

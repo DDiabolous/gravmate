@@ -31,6 +31,7 @@ export interface TurnTokenSummary {
   avgTps: number | null;
   retries: number;
   cacheDropped: boolean;
+  resentTokens?: number;
   estimatedCostUsd: number;
 }
 

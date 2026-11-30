@@ -36,6 +36,7 @@ export interface TurnTokenSummary {
   avgTps: number | null;
   retries: number;
   cacheDropped: boolean;
+  resentTokens: number;
   estimatedCostUsd: number;
 }
 
@@ -709,12 +710,14 @@ export function readConversationUsage(
       avgTps: null,
       retries: 0,
       cacheDropped: false,
+      resentTokens: 0,
       estimatedCostUsd: 0,
     }));
 
     let sessionCostUsd = 0;
     let prevCacheRead = 0;
     let prevMaxStep = -1;
+    let prevContextTotal = 0;
 
     for (const gen of generations) {
       const hasUsage =
@@ -744,7 +747,16 @@ export function readConversationUsage(
         gen.cacheReadTokens < prevCacheRead * 0.5 &&
         gen.inputTokens >= 20_000;
 
+      // Strip re-sent historical context on cache miss so turn metrics reflect net new consumption
+      const resent =
+        isCacheDrop && prevContextTotal > 0
+          ? Math.min(gen.inputTokens, Math.max(0, prevContextTotal - gen.cacheReadTokens))
+          : 0;
+      const netInputTokens = gen.inputTokens - resent;
+
       prevCacheRead = gen.cacheReadTokens;
+      prevContextTotal =
+        gen.inputTokens + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
       if (maxStep >= 0) prevMaxStep = maxStep;
 
       if (minStep < 0 || turnStarts.length === 0) continue;
@@ -756,18 +768,19 @@ export function readConversationUsage(
       if (targetIdx < 0) continue;
 
       const bucket = summaries[targetIdx]!;
-      bucket.inputTokens += gen.inputTokens;
+      bucket.inputTokens += netInputTokens;
       bucket.cacheReadTokens += gen.cacheReadTokens;
       bucket.cacheWriteTokens += gen.cacheWriteTokens;
       bucket.outputTokens += gen.outputTokens;
       bucket.thinkingTokens += gen.thinkingTokens;
-      bucket.totalInputTokens += gen.inputTokens + gen.cacheReadTokens + gen.cacheWriteTokens;
+      bucket.totalInputTokens += netInputTokens + gen.cacheReadTokens + gen.cacheWriteTokens;
       bucket.totalTokens +=
-        gen.inputTokens + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
+        netInputTokens + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
       bucket.llmCalls += 1;
       bucket.retries += gen.retries;
       bucket.estimatedCostUsd += genCost;
       if (isCacheDrop) bucket.cacheDropped = true;
+      if (resent > 0) bucket.resentTokens += resent;
       if (bucket.ttftMs === null && gen.ttftMs !== null && gen.ttftMs > 0) {
         bucket.ttftMs = gen.ttftMs;
       }
@@ -1660,10 +1673,10 @@ export function buildMainProcessUsageIpcSnippet(): string {
           inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
           outputTokens: 0, thinkingTokens: 0, totalInputTokens: 0, totalTokens: 0, llmCalls: 0,
           ttftMs: null, streamingMs: 0, modelTimeMs: 0, toolTimeMs: 0, avgTps: null,
-          retries: 0, cacheDropped: false, estimatedCostUsd: 0
+          retries: 0, cacheDropped: false, resentTokens: 0, estimatedCostUsd: 0
         }));
 
-        let sessionCostUsd = 0, prevCacheRead = 0, prevMaxStep = -1;
+        let sessionCostUsd = 0, prevCacheRead = 0, prevMaxStep = -1, prevContextTotal = 0;
         for (const gen of generations) {
           if (gen.inputTokens + gen.outputTokens + gen.cacheReadTokens + gen.cacheWriteTokens <= 0) continue;
           const genCost = estimateCost(gen.modelName, gen.inputTokens, gen.cacheReadTokens, gen.cacheWriteTokens, gen.outputTokens);
@@ -1673,7 +1686,10 @@ export function buildMainProcessUsageIpcSnippet(): string {
           const maxStep = gen.stepIndices.length ? Math.max(...gen.stepIndices) : -1;
           const hadCp = prevMaxStep >= 0 && minStep >= 0 && checkpointSteps.some((cp) => cp > prevMaxStep && cp <= minStep);
           const isDrop = prevCacheRead >= 20000 && !hadCp && gen.cacheReadTokens < prevCacheRead * 0.5 && gen.inputTokens >= 20000;
+          const resent = isDrop && prevContextTotal > 0 ? Math.min(gen.inputTokens, Math.max(0, prevContextTotal - gen.cacheReadTokens)) : 0;
+          const netInput = gen.inputTokens - resent;
           prevCacheRead = gen.cacheReadTokens;
+          prevContextTotal = gen.inputTokens + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
           if (maxStep >= 0) prevMaxStep = maxStep;
 
           if (minStep < 0 || !turnStarts.length) continue;
@@ -1684,17 +1700,18 @@ export function buildMainProcessUsageIpcSnippet(): string {
           }
           if (targetIdx < 0) continue;
           const b = summaries[targetIdx];
-          b.inputTokens += gen.inputTokens;
+          b.inputTokens += netInput;
           b.cacheReadTokens += gen.cacheReadTokens;
           b.cacheWriteTokens += gen.cacheWriteTokens;
           b.outputTokens += gen.outputTokens;
           b.thinkingTokens += gen.thinkingTokens;
-          b.totalInputTokens += gen.inputTokens + gen.cacheReadTokens + gen.cacheWriteTokens;
-          b.totalTokens += gen.inputTokens + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
+          b.totalInputTokens += netInput + gen.cacheReadTokens + gen.cacheWriteTokens;
+          b.totalTokens += netInput + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
           b.llmCalls += 1;
           b.retries += gen.retries;
           b.estimatedCostUsd += genCost;
           if (isDrop) b.cacheDropped = true;
+          if (resent > 0) b.resentTokens += resent;
           if (b.ttftMs === null && gen.ttftMs != null && gen.ttftMs > 0) b.ttftMs = gen.ttftMs;
           if (gen.streamingMs != null && gen.streamingMs > 0) b.streamingMs += gen.streamingMs;
           b.modelTimeMs += (gen.ttftMs || 0) + (gen.streamingMs || 0);

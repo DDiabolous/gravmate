@@ -226,4 +226,61 @@ describe('Local SQLite conversation usage reader & main-process IPC', () => {
     // ~94 ASCII chars / 3.8 ≈ 24.7 tokens (should NOT include the 4096-byte signature)
     assert.ok(est > 20 && est < 35, `expected ~25 tokens, got ${est}`);
   });
+
+  it('excludes re-sent historical context from turn inputTokens when cache drops', () => {
+    const req = createRequire(import.meta.url);
+    const { DatabaseSync } = req('node:sqlite') as {
+      DatabaseSync: new (p: string) => {
+        exec(sql: string): void;
+        prepare(sql: string): { run(...args: unknown[]): void };
+        close(): void;
+      };
+    };
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-resent-test-'));
+    try {
+      const convDir = path.join(tmpDir, 'conversations');
+      fs.mkdirSync(convDir, { recursive: true });
+      const convId = '22222222-3333-4444-5555-666666666666';
+      const db = new DatabaseSync(path.join(convDir, `${convId}.db`));
+      db.exec(`
+        CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER);
+        CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+      `);
+      const insertStep = db.prepare('INSERT INTO steps (idx, step_type, status) VALUES (?, ?, ?)');
+      insertStep.run(0, 14, 3);
+      insertStep.run(1, 20, 3);
+      insertStep.run(2, 14, 3);
+      insertStep.run(3, 20, 3);
+
+      // Turn 0: total context = 2_000 + 97_000 + 1_000 = 100_000
+      const blob0 = buildGenMetadataBlob({
+        stepIndices: [1],
+        inputTokens: 2_000,
+        cacheReadTokens: 97_000,
+        outputTokens: 1_000,
+      });
+      // Turn 1: cache miss! Entire 100_000 context + 3_000 net new input sent as 103_000 inputTokens
+      const blob1 = buildGenMetadataBlob({
+        stepIndices: [3],
+        inputTokens: 103_000,
+        cacheReadTokens: 0,
+        outputTokens: 500,
+      });
+
+      const insertGen = db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)');
+      insertGen.run(0, blob0);
+      insertGen.run(1, blob1);
+      db.close();
+
+      const usage = readConversationUsage(convId, tmpDir);
+      assert.ok(usage);
+      assert.equal(usage.turnSummaries[1]?.cacheDropped, true);
+      assert.equal(usage.turnSummaries[1]?.resentTokens, 100_000);
+      assert.equal(usage.turnSummaries[1]?.inputTokens, 3_000);
+      assert.equal(usage.turnSummaries[1]?.outputTokens, 500);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
