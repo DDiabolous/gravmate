@@ -20,7 +20,7 @@ const SPEED_BADGE_CLASS = 'ha-composer-speed-badge';
 const REPLY_BADGE_CLASS = 'ha-reply-metrics-badge';
 const POPOVER_ID = 'ha-usage-popover';
 const STYLE_ID = 'ha-composer-context-style';
-const IPC_CHANNEL = 'ha:get-session-usage';
+const IPC_CHANNEL = 'gravmate:get-session-usage';
 const POLL_INTERVAL_MS = 2500;
 const SYNC_DEBOUNCE_MS = 120;
 const HOVER_OPEN_DELAY_MS = 350;
@@ -163,7 +163,7 @@ const BADGE_CSS = `
 }
 #${POPOVER_ID} {
   position: fixed;
-  z-index: 2147483646;
+  z-index: 2147482000;
   min-width: 232px;
   max-width: 292px;
   padding: 12px 14px;
@@ -186,6 +186,13 @@ const BADGE_CSS = `
 #${POPOVER_ID}[data-theme="dark"] {
   border-color: color-mix(in srgb, currentColor 12%, transparent);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #${POPOVER_ID} {
+  background: var(--ha-bubble-bg) !important;
+  border-color: var(--ha-bubble-border);
+  box-shadow: var(--ha-bubble-shadow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 #${POPOVER_ID}[data-placement="bottom"] {
   transform: translateY(-4px) scale(0.97);
@@ -389,7 +396,7 @@ function formatDurationMs(ms: number): string {
 }
 
 function getIpcInvoke(): IpcInvokeFn | null {
-  const fn = (globalThis as unknown as { __HA_IPC_INVOKE__?: unknown }).__HA_IPC_INVOKE__;
+  const fn = (globalThis as unknown as { __GRAVMATE_IPC_INVOKE__?: unknown }).__GRAVMATE_IPC_INVOKE__;
   return typeof fn === 'function' ? (fn as IpcInvokeFn) : null;
 }
 

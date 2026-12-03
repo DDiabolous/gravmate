@@ -62,8 +62,8 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
     const mockAsar = path.join(tmpRoot, 'app.asar');
     const mockRuntime = path.join(tmpRoot, 'runtime.js');
 
-    const prevHome = process.env.HA_HOME_DIR;
-    process.env.HA_HOME_DIR = haHome;
+    const prevHome = process.env.GRAVMATE_HOME_DIR;
+    process.env.GRAVMATE_HOME_DIR = haHome;
 
     try {
       fs.mkdirSync(path.join(mockSrc, 'dist'), { recursive: true });
@@ -90,8 +90,13 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
       const patchedJs = extractFile(mockAsar, 'dist/preload.js').toString('utf8');
       assert.equal(isJsPatched(patchedJs), true);
       const patchedMain = extractFile(mockAsar, 'dist/main.js').toString('utf8');
-      assert.ok(patchedMain.startsWith("const quitDialog = { title: '确认退出', buttons: ['取消', '退出'] };\n"));
-      assert.ok(patchedMain.includes('ha:get-session-usage'));
+      assert.ok(patchedMain.includes('__GRAVMATE_NETWORK_PROXY_BOOTSTRAPPED__'));
+      assert.ok(patchedMain.includes("const quitDialog = { title: '确认退出', buttons: ['取消', '退出'] };\n"));
+      assert.ok(
+        patchedMain.indexOf('__GRAVMATE_NETWORK_PROXY_BOOTSTRAPPED__') <
+          patchedMain.indexOf("const quitDialog = { title: '确认退出'"),
+      );
+      assert.ok(patchedMain.includes('gravmate:get-session-usage'));
       assert.equal(extractFile(mockAsar, 'dist/updater.js').toString('utf8'), '// No recognized update labels');
       assert.equal(extractFile(mockAsar, 'other.txt').toString('utf8'), 'keep me intact');
       const unpackedStat = statFile(mockAsar, 'native/addon.node') as { unpacked?: boolean };
@@ -111,9 +116,9 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
       assert.equal(statusRestored.isPatched, false);
     } finally {
       if (prevHome === undefined) {
-        delete process.env.HA_HOME_DIR;
+        delete process.env.GRAVMATE_HOME_DIR;
       } else {
-        process.env.HA_HOME_DIR = prevHome;
+        process.env.GRAVMATE_HOME_DIR = prevHome;
       }
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
@@ -138,7 +143,7 @@ describe('Desktop shell locale patches', () => {
       ['ko-KR', '파일'],
     ] as const) {
       const patched = localizeDesktopShell('dist/menu.js', menuSource, locale);
-      assert.ok(patched.includes('function haLocalizeMenu(menu)'), locale);
+      assert.ok(patched.includes('function gravmateLocalizeMenu(menu)'), locale);
       assert.ok(patched.includes(label), locale);
     }
   });
@@ -183,8 +188,8 @@ describe('Cross-platform Antigravity locator (macOS / Windows / Linux)', () => {
 
   it('auto-reapplies patch when app.asar changes and skips when up-to-date', async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-autoapply-test-'));
-    const prevHome = process.env.HA_HOME_DIR;
-    process.env.HA_HOME_DIR = path.join(tmpRoot, 'ha-home');
+    const prevHome = process.env.GRAVMATE_HOME_DIR;
+    process.env.GRAVMATE_HOME_DIR = path.join(tmpRoot, 'ha-home');
 
     try {
       const srcDir = path.join(tmpRoot, 'asar-src');
@@ -233,7 +238,7 @@ describe('Cross-platform Antigravity locator (macOS / Windows / Linux)', () => {
         locale: 'zh-CN',
         logPath: '/tmp/autostart.log',
       });
-      assert.ok(plist.includes('<string>com.handsome-antigravity.watch</string>'));
+      assert.ok(plist.includes('<string>com.gravmate.watch</string>'));
       assert.ok(plist.includes('<string>watch</string>'));
 
       const unit = buildLinuxSystemdUnit({
@@ -243,8 +248,8 @@ describe('Cross-platform Antigravity locator (macOS / Windows / Linux)', () => {
       });
       assert.ok(unit.includes('ExecStart=/usr/bin/node /path/to/index.js watch --locale zh-CN'));
     } finally {
-      if (prevHome === undefined) delete process.env.HA_HOME_DIR;
-      else process.env.HA_HOME_DIR = prevHome;
+      if (prevHome === undefined) delete process.env.GRAVMATE_HOME_DIR;
+      else process.env.GRAVMATE_HOME_DIR = prevHome;
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });

@@ -1,6 +1,9 @@
 node_modules/
 dist/
 *.log
+*.tgz
+*.exe
+*.dmg
 .DS_Store
 .tmp/
 .idea/

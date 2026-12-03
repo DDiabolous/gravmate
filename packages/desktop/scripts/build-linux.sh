@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+
+version="$(node -p 'require("./package.json").version')"
+output_dir="$PWD/.tmp/desktop-dist"
+node_release="node-v24.22.0-linux-x64"
+node_sha="cc2f601cee82d9a5a233302fe307abc600727035fd7d2c3a3571755989e95008"
+node_archive="$PWD/.tmp/${node_release}.tar.xz"
+
+mkdir -p "$PWD/.tmp" "$output_dir"
+staging="$(mktemp -d "$PWD/.tmp/linux-build.XXXXXX")"
+trap 'rm -rf "$staging"' EXIT
+
+if [[ ! -f "$node_archive" ]]; then
+  curl --fail --location --silent --show-error --retry 2 \
+    "https://nodejs.org/dist/v24.22.0/${node_release}.tar.xz" -o "$staging/node.tar.xz"
+  printf '%s  %s\n' "$node_sha" "$staging/node.tar.xz" | shasum -a 256 -c -
+  mv "$staging/node.tar.xz" "$node_archive"
+fi
+printf '%s  %s\n' "$node_sha" "$node_archive" | shasum -a 256 -c -
+
+pkg_root="$staging/GravMate-Linux-x64"
+mkdir -p "$pkg_root/runtime" "$pkg_root/resources/licenses"
+
+tar -xJf "$node_archive" -C "$staging" "${node_release}/bin/node" "${node_release}/LICENSE"
+cp "$staging/${node_release}/bin/node" "$pkg_root/runtime/node"
+chmod +x "$pkg_root/runtime/node"
+cp "$staging/${node_release}/LICENSE" "$pkg_root/resources/licenses/Node.js.txt"
+
+npm run build:runtime
+cp packages/runtime/dist/runtime.js "$pkg_root/resources/runtime.js"
+
+./node_modules/.bin/esbuild packages/desktop/src/patch-helper.ts \
+  --bundle --platform=node --target=node22 --format=cjs --external:original-fs \
+  --outfile="$pkg_root/resources/patch-helper.cjs"
+
+./node_modules/.bin/esbuild packages/cli/src/index.ts \
+  --bundle --platform=node --target=node22 --format=esm --external:original-fs \
+  --banner:js="import { createRequire as __haCreateRequire } from 'node:module'; const require = __haCreateRequire(import.meta.url);" \
+  --outfile="$pkg_root/resources/cli.mjs"
+
+cp packages/desktop/scripts/linux/gravmate-gui.sh "$pkg_root/gravmate.sh"
+chmod +x "$pkg_root/gravmate.sh"
+
+cat > "$pkg_root/GravMate.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=GravMate
+Comment=Multilingual localization, themes, pet companion & usage analytics for Antigravity 2.0
+Exec=sh -c '"$(dirname "$1")/gravmate.sh"' _ %k
+Terminal=false
+Categories=Utility;Development;
+EOF
+chmod +x "$pkg_root/GravMate.desktop"
+
+cat > "$pkg_root/README.txt" <<EOF
+GravMate v${version} - Antigravity 伴侣 Linux 便携版（免安装 Node.js）
+
+使用方法：
+1. 解压本压缩包到任意目录（例如 ~/Applications/GravMate-Linux-x64）。
+2. 完全退出 Antigravity。
+3. 运行 ./gravmate.sh（桌面环境安装了 zenity 时自动弹出图形窗口，否则进入交互终端菜单）。
+4. 也可以直接当 CLI 使用：./gravmate.sh apply / ./gravmate.sh status / ./gravmate.sh restore
+EOF
+
+tar_name="GravMate-${version}-Linux-x64.tar.gz"
+tar -czf "$output_dir/$tar_name" -C "$staging" "GravMate-Linux-x64"
+tar -tzf "$output_dir/$tar_name" >/dev/null
+printf 'Linux 安装包 %s\n' "$output_dir/$tar_name"

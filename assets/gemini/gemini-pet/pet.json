@@ -1,0 +1,64 @@
+{
+  "id": "gemini-starlight",
+  "displayName": "Gemini",
+  "description": "Playful nekomimi star idol girl with heterochromia, holographic 4-point stars, and interactive cola/chips/headpat animations.",
+  "spritesheetPath": "spritesheet.webp",
+  "kind": "person",
+  "defaultFacing": "right",
+  "rowFacing": {
+    "idle": "right",
+    "working": "right",
+    "sleep": "right",
+    "pinched": "right"
+  },
+  "actions": [
+    {
+      "id": "drink-cola",
+      "label": "喂可乐",
+      "icon": "🥤",
+      "file": "actions/drink-cola.webp",
+      "frames": 6,
+      "fps": 7,
+      "facing": "right",
+      "durationMs": 4200,
+      "triggers": ["menu", "idle-random", "on-long-done"],
+      "bubbles": [
+        "吨吨吨~ 冰可乐续命成功 ✦",
+        "嗝~ 满血复活，继续写代码！",
+        "冰冰凉凉的气泡最棒啦 ✨"
+      ]
+    },
+    {
+      "id": "eat-chips",
+      "label": "投喂薯片",
+      "icon": "🍟",
+      "file": "actions/eat-chips.webp",
+      "frames": 6,
+      "fps": 7,
+      "facing": "right",
+      "durationMs": 4400,
+      "triggers": ["menu", "idle-random"],
+      "bubbles": [
+        "咔嚓咔嚓~ 停不下来啦 ✨",
+        "写代码配薯片，快乐加倍 ✦",
+        "分你一片~ 啊呜！"
+      ]
+    },
+    {
+      "id": "headpat",
+      "label": "摸摸头",
+      "icon": "🖐️",
+      "file": "actions/headpat.webp",
+      "frames": 6,
+      "fps": 7,
+      "facing": "right",
+      "durationMs": 3600,
+      "triggers": ["menu", "headpat"],
+      "bubbles": [
+        "呼噜噜~ 好舒服呀 ✨",
+        "嘿嘿，再多摸两下嘛 ✦",
+        "被夸奖的感觉最棒了！"
+      ]
+    }
+  ]
+}

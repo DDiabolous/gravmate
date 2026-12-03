@@ -72,6 +72,22 @@ export interface GlobalModelStats {
   costUsd: number;
 }
 
+export interface GlobalUsageDayBucket {
+  date: string;
+  requests: number;
+  uncachedTokens: number;
+  totalTokens: number;
+  costUsd: number;
+}
+
+export interface GlobalUsageHourBucket {
+  hour: number;
+  requests: number;
+  uncachedTokens: number;
+  totalTokens: number;
+  costUsd: number;
+}
+
 export interface GlobalUsagePayload {
   rangeDays: number;
   conversationCount: number;
@@ -87,6 +103,8 @@ export interface GlobalUsagePayload {
   totalCostUsd: number;
   cacheDropCount: number;
   models: GlobalModelStats[];
+  daily?: GlobalUsageDayBucket[];
+  hourly?: GlobalUsageHourBucket[];
   updatedAt: number;
 }
 

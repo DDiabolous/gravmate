@@ -1,21 +1,25 @@
 {
-  "name": "handsome-antigravity",
+  "name": "gravmate-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Lightweight Chinese (zh-CN) localization runtime and patcher for Antigravity 2.0",
+  "description": "GravMate — Multilingual localization, visual themes, interactive pet companion, and usage analytics for Antigravity 2.0",
+  "license": "MIT",
   "type": "module",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "build": "npm run build:cli",
-    "build:runtime": "npm run build -w @handsome-antigravity/runtime && node -e \"const fs = require('node:fs'); fs.mkdirSync('packages/cli/dist', { recursive: true }); fs.copyFileSync('packages/runtime/dist/runtime.js', 'packages/cli/dist/runtime.js');\"",
-    "build:cli": "npm run build -w @handsome-antigravity/cli",
+    "build:runtime": "npm run build -w @gravmate/runtime && node -e \"const fs = require('node:fs'); fs.mkdirSync('packages/cli/dist', { recursive: true }); fs.copyFileSync('packages/runtime/dist/runtime.js', 'packages/cli/dist/runtime.js');\"",
+    "build:cli": "npm run build -w gravmate",
+    "pack:cli": "npm pack -w gravmate --pack-destination .tmp/npm-dist",
     "build:desktop": "bash packages/desktop/scripts/build-macos.sh",
+    "build:desktop:win": "bash packages/desktop/scripts/build-windows.sh",
+    "build:desktop:all": "npm run build:desktop && npm run build:desktop:win",
     "typecheck": "tsc --noEmit",
-    "test": "npm run test -w @handsome-antigravity/runtime && npm run test -w @handsome-antigravity/cli",
+    "test": "npm run test -w @gravmate/runtime && npm run test -w gravmate",
     "sync": "npm run build:runtime && node packages/cli/dist/index.js sync",
-    "ha": "node packages/cli/dist/index.js"
+    "gravmate": "node packages/cli/dist/index.js"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

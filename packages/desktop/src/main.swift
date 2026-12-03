@@ -20,7 +20,7 @@ private struct PatchError: Decodable, LocalizedError {
 }
 
 private final class PatchHelper {
-    private let queue = DispatchQueue(label: "com.handsome-antigravity.patch", qos: .utility)
+    private let queue = DispatchQueue(label: "com.gravmate.patch", qos: .utility)
     private let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
 
     func run(
@@ -61,6 +61,22 @@ private final class PatchHelper {
 }
 
 @MainActor
+private final class PanelIconView: NSImageView {
+    private let lightIcon = Bundle.main.url(forResource: "AppIconLight", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+    private let darkIcon = Bundle.main.url(forResource: "AppIconDark", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateIcon()
+    }
+
+    func updateIcon() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        image = (dark ? darkIcon : lightIcon) ?? NSApp.applicationIconImage
+    }
+}
+
+@MainActor
 private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let helper = PatchHelper()
     private let workspace = NSWorkspace.shared
@@ -74,6 +90,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let applyButton = NSButton(title: "应用插件", target: nil, action: nil)
     private let restartButton = NSButton(title: "打开 Antigravity", target: nil, action: nil)
     private let autoButton = NSButton(checkboxWithTitle: "自动恢复补丁", target: nil, action: nil)
+    private let proxyButton = NSButton(checkboxWithTitle: "自动代理优化（免 TUN）", target: nil, action: nil)
     private let loginButton = NSButton(checkboxWithTitle: "登录时启动", target: nil, action: nil)
     private let errorButton = NSButton(title: "查看详情…", target: nil, action: nil)
     private var window: NSWindow?
@@ -86,7 +103,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var timer: Timer?
     private var fingerprint: String?
     private var autoAttempted = false
-    private let targetOverride = ProcessInfo.processInfo.environment["HA_DESKTOP_APP_PATH"]
+    private let targetOverride = ProcessInfo.processInfo.environment["GRAVMATE_DESKTOP_APP_PATH"]
     private var autoRestore: Bool {
         get { defaults.bool(forKey: "autoRestorePatch") }
         set { defaults.set(newValue, forKey: "autoRestorePatch") }
@@ -95,8 +112,9 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureWindow()
         menu.autoenablesItems = false
-        statusItem.button?.image = NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: "Handsome Antigravity")
-        statusItem.button?.toolTip = "Handsome Antigravity"
+        statusItem.button?.image = makeStatusIcon()
+        statusItem.button?.setAccessibilityLabel("GravMate")
+        statusItem.button?.toolTip = "GravMate"
         statusItem.menu = menu
 
         workspace.notificationCenter.addObserver(self, selector: #selector(workspaceChanged),
@@ -131,18 +149,29 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
+    private func makeStatusIcon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let bounds = rect.insetBy(dx: 1.5, dy: 2.0)
+            context.setFillColor(NSColor.black.cgColor)
+            context.addPath(GravMateMark.templatePath(in: bounds))
+            context.fillPath(using: .evenOdd)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
     private func configureWindow() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 222),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 248),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Handsome Antigravity"
+        window.title = "GravMate"
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
 
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 25, weight: .medium))
-        icon.contentTintColor = .controlAccentColor
+        let icon = PanelIconView()
+        icon.updateIcon()
         icon.widthAnchor.constraint(equalToConstant: 34).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 34).isActive = true
         summary.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -160,13 +189,14 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         applyButton.bezelColor = .controlAccentColor
         configure(restartButton, action: #selector(restart))
         configure(autoButton, action: #selector(toggleAuto))
+        configure(proxyButton, action: #selector(toggleProxy))
         configure(loginButton, action: #selector(toggleLogin))
         configure(errorButton, action: #selector(showError))
         errorButton.controlSize = .small
         errorButton.isHidden = true
         let buttons = NSStackView(views: [applyButton, restartButton])
         buttons.spacing = 8
-        let preferences = NSStackView(views: [autoButton, loginButton])
+        let preferences = NSStackView(views: [autoButton, proxyButton, loginButton])
         preferences.orientation = .vertical
         preferences.alignment = .leading
         preferences.spacing = 8
@@ -241,6 +271,8 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         restartButton.isEnabled = canApply
         autoButton.isEnabled = !locked
         autoButton.state = autoRestore ? .on : .off
+        proxyButton.isEnabled = !locked
+        proxyButton.state = readProxyEnabled() ? .on : .off
         let loginStatus = loginService.status
         loginButton.state = loginStatus == .enabled ? .on : loginStatus == .requiresApproval ? .mixed : .off
         loginButton.toolTip = loginStatus == .requiresApproval ? "等待在系统设置中批准" : nil
@@ -255,6 +287,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         menu.addItem(.separator())
         addMenuItem("自动恢复补丁", action: #selector(toggleAuto), enabled: !locked, state: autoButton.state)
+        addMenuItem("自动代理优化（免 TUN）", action: #selector(toggleProxy), enabled: !locked, state: proxyButton.state)
         addMenuItem("登录时启动", action: #selector(toggleLogin), state: loginButton.state)
         addMenuItem("还原原版…", action: #selector(restore), enabled: canRestore)
         if errorMessage != nil {
@@ -279,7 +312,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "/Applications/Antigravity.app",
             NSHomeDirectory() + "/Applications/Antigravity.app",
         ].compactMap { $0 }
-        let haHome = ProcessInfo.processInfo.environment["HA_HOME_DIR"] ?? NSHomeDirectory() + "/.handsome-antigravity"
+        let haHome = ProcessInfo.processInfo.environment["GRAVMATE_HOME_DIR"] ?? NSHomeDirectory() + "/.gravmate"
         let files = possiblePaths.map { $0 + "/Contents/Resources/app.asar" } + [haHome + "/manifest.json"]
         return files.map { path in
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return "" }
@@ -405,6 +438,47 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         pending = nil
         message = "已取消待执行操作。"
         updateControls()
+    }
+
+    private func proxyConfigURL() -> URL {
+        let haHome = ProcessInfo.processInfo.environment["GRAVMATE_HOME_DIR"] ?? NSHomeDirectory() + "/.gravmate"
+        return URL(fileURLWithPath: haHome, isDirectory: true).appendingPathComponent("network-proxy.json")
+    }
+
+    private func readProxyEnabled() -> Bool {
+        let url = proxyConfigURL()
+        guard let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let mode = json["mode"] as? String else {
+            return true
+        }
+        return mode != "off"
+    }
+
+    private func writeProxyEnabled(_ enabled: Bool) throws {
+        let url = proxyConfigURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var payload: [String: Any] = ["mode": enabled ? "system" : "off", "customUrl": ""]
+        if let data = try? Data(contentsOf: url),
+           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let customUrl = existing["customUrl"] as? String {
+            payload["customUrl"] = customUrl
+        }
+        let encoded = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+        try encoded.write(to: url, options: .atomic)
+    }
+
+    @objc private func toggleProxy() {
+        let next = !readProxyEnabled()
+        do {
+            try writeProxyEnabled(next)
+            message = next
+                ? "已开启自动代理优化（跟随系统代理），重启 Antigravity 后生效。"
+                : "已关闭自动代理优化，重启 Antigravity 后生效。"
+            updateControls()
+        } catch {
+            setError(error, message: "无法保存网络代理设置")
+        }
     }
 
     @objc private func toggleAuto() {

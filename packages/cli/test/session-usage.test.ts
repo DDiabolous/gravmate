@@ -199,7 +199,7 @@ describe('Local SQLite conversation usage reader & main-process IPC', () => {
 
       // Sanity check generated main-process IPC snippet is valid JS
       const snippet = buildMainProcessUsageIpcSnippet();
-      assert.ok(snippet.includes('ha:get-session-usage'));
+      assert.ok(snippet.includes('gravmate:get-session-usage'));
       new Function(snippet);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -1,24 +1,29 @@
 import { getLocaleBundle } from '../locales/index.ts';
-import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
+import { formatPluginText, resolvePluginLocale, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
 import {
   formatTokenCount,
   formatUsd,
   type GlobalModelStats,
+  type GlobalUsageDayBucket,
+  type GlobalUsageHourBucket,
   type GlobalUsagePayload,
 } from './context-usage-parser.ts';
 
 const SECTION_ID = 'ha-settings-usage-section';
 const STYLE_ID = 'ha-settings-usage-style';
-const IPC_CHANNEL = 'ha:get-global-usage';
-const SYNC_DEBOUNCE_MS = 150;
+const IPC_CHANNEL = 'gravmate:get-global-usage';
 
 const MODELS_PAGE_SUBTITLES = [
   'Manage your model quota and credits.',
   '管理模型配额和积分。',
 ];
 
+const PLAN_HEADINGS = ['Plan', '计划', '方案'];
 const MODEL_QUOTA_HEADINGS = ['Model Quota', '模型配额'];
+const GEMINI_QUOTA_HEADINGS = ['Gemini Models', 'Gemini 模型'];
+const CLAUDE_QUOTA_HEADINGS = ['Claude and GPT models', 'Claude 和 GPT 模型'];
+const LAYOUT_ATTR = 'data-ha-usage-layout';
 
 /** Anchor texts for the current locale, so the panel mounts under any translated UI. */
 function withLocaleTexts(config: RuntimeConfig, keys: readonly string[]): Set<string> {
@@ -41,8 +46,18 @@ const RANGES: Array<{ days: number; labelKey: PluginUiKey }> = [
 ];
 
 const SECTION_CSS = `
+[${LAYOUT_ATTR}="true"] {
+  display: flex !important;
+  flex-direction: column !important;
+  row-gap: var(--ha-usage-layout-gap, 24px) !important;
+}
+[${LAYOUT_ATTR}="true"] > * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
 #${SECTION_ID} {
-  margin-top: 28px;
+  margin-top: 0;
+  margin-bottom: 0;
   font-family: inherit;
   color: inherit;
   box-sizing: border-box;
@@ -119,7 +134,7 @@ const SECTION_CSS = `
 #${SECTION_ID} .ha-usage-card {
   border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
   border-radius: 12px;
-  overflow: hidden;
+  overflow: visible;
   box-sizing: border-box;
 }
 #${SECTION_ID} .ha-usage-kpis {
@@ -160,49 +175,362 @@ const SECTION_CSS = `
   color: #d97706;
   opacity: 0.95;
 }
+#${SECTION_ID} .ha-usage-heatmap {
+  position: relative;
+  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+  padding: 13px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#${SECTION_ID} .ha-hm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#${SECTION_ID} .ha-hm-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#${SECTION_ID} .ha-hm-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.86;
+}
+#${SECTION_ID} .ha-hm-pill {
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  opacity: 0.75;
+}
+#${SECTION_ID} .ha-hm-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  opacity: 0.6;
+}
+#${SECTION_ID} .ha-hm-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  display: inline-block;
+}
+#${SECTION_ID} .ha-hm-body {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 6px;
+  row-gap: 4px;
+  align-items: center;
+}
+#${SECTION_ID} .ha-hm-months {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(26, minmax(0, 1fr));
+  gap: 3px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  opacity: 0.54;
+  min-height: 13px;
+}
+#${SECTION_ID} .ha-hm-month-label {
+  white-space: nowrap;
+  overflow: visible;
+}
+#${SECTION_ID} .ha-hm-weekdays {
+  grid-column: 1;
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  align-self: stretch;
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.5;
+  text-align: right;
+}
+#${SECTION_ID} .ha-hm-weekday {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+#${SECTION_ID} .ha-hm-grid {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(26, minmax(0, 1fr));
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  grid-auto-flow: column;
+  gap: 3px;
+}
+#${SECTION_ID} .ha-hm-cell {
+  aspect-ratio: 1 / 1;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  transition: transform 0.12s ease, opacity 0.15s ease, box-shadow 0.12s ease;
+  cursor: pointer;
+  position: relative;
+}
+#${SECTION_ID} .ha-hm-cell[data-future="true"] {
+  visibility: hidden;
+  pointer-events: none;
+}
+#${SECTION_ID} .ha-hm-cell[data-outside="true"] {
+  opacity: 0.42;
+}
+#${SECTION_ID} .ha-hm-cell[data-today="true"],
+#${SECTION_ID} .ha-hm-hour[data-now="true"] {
+  box-shadow: inset 0 0 0 1.25px color-mix(in srgb, currentColor 42%, transparent);
+}
+#${SECTION_ID} .ha-hm-cell:hover,
+#${SECTION_ID} .ha-hm-hour:hover {
+  opacity: 1 !important;
+  transform: scale(1.16);
+  z-index: 3;
+}
+#${SECTION_ID} .ha-hm-swatch[data-level="0"],
+#${SECTION_ID} .ha-hm-cell[data-level="0"],
+#${SECTION_ID} .ha-hm-hour[data-level="0"] {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+#${SECTION_ID} .ha-hm-swatch[data-level="1"],
+#${SECTION_ID} .ha-hm-cell[data-level="1"],
+#${SECTION_ID} .ha-hm-hour[data-level="1"] {
+  background: rgba(16, 185, 129, 0.24);
+}
+#${SECTION_ID} .ha-hm-swatch[data-level="2"],
+#${SECTION_ID} .ha-hm-cell[data-level="2"],
+#${SECTION_ID} .ha-hm-hour[data-level="2"] {
+  background: rgba(16, 185, 129, 0.48);
+}
+#${SECTION_ID} .ha-hm-swatch[data-level="3"],
+#${SECTION_ID} .ha-hm-cell[data-level="3"],
+#${SECTION_ID} .ha-hm-hour[data-level="3"] {
+  background: rgba(16, 185, 129, 0.74);
+}
+#${SECTION_ID} .ha-hm-swatch[data-level="4"],
+#${SECTION_ID} .ha-hm-cell[data-level="4"],
+#${SECTION_ID} .ha-hm-hour[data-level="4"] {
+  background: #059669;
+}
+#${SECTION_ID} .ha-hm-hourly {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#${SECTION_ID} .ha-hm-hour-strip {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+}
+#${SECTION_ID} .ha-hm-hour {
+  height: 24px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+  cursor: pointer;
+}
+#${SECTION_ID} .ha-hm-hour-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  opacity: 0.5;
+  padding: 0 1px;
+}
+#${SECTION_ID} .ha-hm-tip {
+  position: absolute;
+  pointer-events: none;
+  z-index: 20;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  background: rgba(24, 24, 27, 0.94);
+  color: #f4f4f5;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+#${SECTION_ID} .ha-hm-tip[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+#${SECTION_ID} .ha-hm-tip-date {
+  font-weight: 600;
+  margin-bottom: 1px;
+}
+#${SECTION_ID} .ha-hm-tip-stat {
+  opacity: 0.85;
+}
 #${SECTION_ID} .ha-usage-models {
   border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
   display: flex;
   flex-direction: column;
 }
-#${SECTION_ID} .ha-usage-model-row {
+#${SECTION_ID} .ha-models-head {
+  padding: 13px 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 11px 16px;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 6%, transparent);
+  gap: 9px;
 }
-#${SECTION_ID} .ha-usage-model-row:last-child {
-  border-bottom: 0;
-}
-#${SECTION_ID} .ha-usage-model-top {
+#${SECTION_ID} .ha-models-head-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#${SECTION_ID} .ha-models-stack {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  height: 9px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+#${SECTION_ID} .ha-models-seg {
+  height: 100%;
+  min-width: 4px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: opacity 0.16s ease, filter 0.16s ease;
+}
+#${SECTION_ID} .ha-models-seg:first-child {
+  border-top-left-radius: 9999px;
+  border-bottom-left-radius: 9999px;
+}
+#${SECTION_ID} .ha-models-seg:last-child {
+  border-top-right-radius: 9999px;
+  border-bottom-right-radius: 9999px;
+}
+#${SECTION_ID} .ha-usage-models[data-hover-idx] .ha-models-seg {
+  opacity: 0.34;
+}
+#${SECTION_ID} .ha-usage-models[data-hover-idx] .ha-models-seg[data-active="true"] {
+  opacity: 1;
+  filter: brightness(1.08);
+}
+#${SECTION_ID} .ha-models-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px;
+  gap: 2px;
+}
+#${SECTION_ID} .ha-usage-model-row {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  transition: background 0.15s ease, opacity 0.15s ease;
+  cursor: default;
+}
+#${SECTION_ID} .ha-usage-models[data-hover-idx] .ha-usage-model-row {
+  opacity: 0.56;
+}
+#${SECTION_ID} .ha-usage-models[data-hover-idx] .ha-usage-model-row[data-active="true"] {
+  opacity: 1;
+}
+#${SECTION_ID} .ha-model-wash {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 8px;
+  pointer-events: none;
+  opacity: 0.08;
+  transition: opacity 0.16s ease;
+}
+#${SECTION_ID} .ha-usage-model-row[data-active="true"] .ha-model-wash {
+  opacity: 0.15;
+}
+#${SECTION_ID} .ha-usage-model-left {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+#${SECTION_ID} .ha-usage-model-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
 }
 #${SECTION_ID} .ha-usage-model-name {
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#${SECTION_ID} .ha-usage-model-share {
+  font-size: 11px;
+  line-height: 1.25;
+  padding: 1.5px 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+#${SECTION_ID} .ha-usage-model-right {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 12px;
 }
 #${SECTION_ID} .ha-usage-model-meta {
-  font-size: 12px;
-  opacity: 0.65;
+  opacity: 0.62;
   white-space: nowrap;
 }
-#${SECTION_ID} .ha-usage-model-bar {
-  width: 100%;
-  height: 4px;
+#${SECTION_ID} .ha-usage-model-cache {
+  font-size: 11px;
+  line-height: 1.25;
+  padding: 1.5px 6px;
   border-radius: 9999px;
-  background: color-mix(in srgb, currentColor 8%, transparent);
-  overflow: hidden;
-}
-#${SECTION_ID} .ha-usage-model-bar-fill {
-  height: 100%;
-  border-radius: 9999px;
-  background: #3b82f6;
+  white-space: nowrap;
+  background: color-mix(in srgb, currentColor 6%, transparent);
   opacity: 0.78;
+}
+#${SECTION_ID} .ha-usage-model-cache[data-tier="high"] {
+  background: rgba(16, 185, 129, 0.13);
+  color: #059669;
+  opacity: 1;
+}
+#${SECTION_ID} .ha-usage-model-cache[data-tier="low"] {
+  background: rgba(217, 119, 6, 0.13);
+  color: #d97706;
+  opacity: 1;
+}
+#${SECTION_ID} .ha-usage-model-cost {
+  font-weight: 600;
+  min-width: 48px;
+  text-align: right;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  #${SECTION_ID} .ha-usage-model-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  #${SECTION_ID} .ha-usage-model-right {
+    width: 100%;
+    justify-content: space-between;
+  }
 }
 #${SECTION_ID} .ha-usage-empty {
   padding: 20px 16px;
@@ -215,18 +543,19 @@ const SECTION_CSS = `
 type IpcInvokeFn = (channel: string, ...args: unknown[]) => Promise<unknown>;
 
 function getIpcInvoke(): IpcInvokeFn | null {
-  const fn = (globalThis as unknown as { __HA_IPC_INVOKE__?: unknown }).__HA_IPC_INVOKE__;
+  const fn = (globalThis as unknown as { __GRAVMATE_IPC_INVOKE__?: unknown }).__GRAVMATE_IPC_INVOKE__;
   return typeof fn === 'function' ? (fn as IpcInvokeFn) : null;
 }
 
 export class SettingsUsageInjector {
   private config: RuntimeConfig;
   private observer: MutationObserver | null = null;
-  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private rafScheduled = false;
   private rangeDays = 7;
   private payload: GlobalUsagePayload | null = null;
   private loading = false;
   private lastLoadedRange = -1;
+  private lastLoadedAt = 0;
 
   constructor(initialConfig: RuntimeConfig) {
     this.config = { ...initialConfig };
@@ -236,7 +565,14 @@ export class SettingsUsageInjector {
     this.ensureStyle();
     this.observer = new MutationObserver(() => this.scheduleSync());
     this.observeBody();
+    document.addEventListener('click', this.handleUnifiedRefreshClick, { passive: true, capture: true });
     this.scheduleSync();
+    // Pre-warm default 7-day usage payload in the background so opening Models & Usage renders full data on frame 0
+    setTimeout(() => {
+      if (!this.payload && !this.loading) {
+        void this.loadUsage(false);
+      }
+    }, 1200);
   }
 
   public syncConfig(config: RuntimeConfig): void {
@@ -264,11 +600,19 @@ export class SettingsUsageInjector {
   }
 
   private scheduleSync(): void {
-    if (this.syncTimer !== null) return;
-    this.syncTimer = setTimeout(() => {
-      this.syncTimer = null;
+    // Coalesce all DOM mutations within the current frame into a single pre-paint rAF pass.
+    // Unlike a fixed 150ms throttle, this never misses a fast General -> Models tab jump.
+    if (this.rafScheduled) return;
+    this.rafScheduled = true;
+    const run = () => {
+      this.rafScheduled = false;
       this.syncSafely();
-    }, SYNC_DEBOUNCE_MS);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(run);
+    } else {
+      queueMicrotask(run);
+    }
   }
 
   private syncSafely(): void {
@@ -289,82 +633,168 @@ export class SettingsUsageInjector {
     return false;
   }
 
-  private findModelsPageContainer(): HTMLElement | null {
-    // Prefer the top-level page subtitle, fall back to the Model Quota heading
+  private isSettingsShell(text: string): boolean {
+    return (
+      this.includesAnyText(text, ['Appearance', '外观']) &&
+      this.includesAnyText(text, ['Shortcuts', 'Keybindings', '快捷键'])
+    );
+  }
+
+  private findLowestCommonAncestor(a: HTMLElement, b: HTMLElement): HTMLElement | null {
+    const ancestors = new Set<HTMLElement>();
+    let cur: HTMLElement | null = a.parentElement;
+    while (cur && cur !== document.body) {
+      ancestors.add(cur);
+      cur = cur.parentElement;
+    }
+    cur = b.parentElement;
+    while (cur && cur !== document.body) {
+      if (ancestors.has(cur)) {
+        return this.isSettingsShell(cur.textContent ?? '') ? null : cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  private directChildOf(parent: HTMLElement, descendant: HTMLElement | null): HTMLElement | null {
+    if (!descendant || !parent.contains(descendant) || descendant === parent) return null;
+    let cur: HTMLElement | null = descendant;
+    while (cur && cur.parentElement !== parent) {
+      cur = cur.parentElement;
+    }
+    return cur && cur.parentElement === parent ? cur : null;
+  }
+
+  private findModelsPageAnchors(): {
+    container: HTMLElement;
+    headerChild: HTMLElement | null;
+    quotaChildren: Set<HTMLElement>;
+  } | null {
     let subtitleEl: HTMLElement | null = null;
+    let planEl: HTMLElement | null = null;
     let quotaEl: HTMLElement | null = null;
+    let geminiEl: HTMLElement | null = null;
+    let claudeEl: HTMLElement | null = null;
+
     const subtitles = withLocaleTexts(this.config, MODELS_PAGE_SUBTITLES);
+    const planHeadings = withLocaleTexts(this.config, PLAN_HEADINGS);
     const quotaHeadings = withLocaleTexts(this.config, MODEL_QUOTA_HEADINGS);
+    const geminiHeadings = withLocaleTexts(this.config, GEMINI_QUOTA_HEADINGS);
+    const claudeHeadings = withLocaleTexts(this.config, CLAUDE_QUOTA_HEADINGS);
+
     for (const el of document.querySelectorAll<HTMLElement>('h1, h2, h3, p, div, span')) {
       if (el.childElementCount > 0 || el.offsetParent === null) continue;
+      if (el.closest(`#${SECTION_ID}`)) continue;
       const text = el.textContent?.trim() ?? '';
-      if (!subtitleEl && subtitles.has(text)) {
-        subtitleEl = el;
-      } else if (!quotaEl && quotaHeadings.has(text)) {
-        quotaEl = el;
-      }
-      if (subtitleEl && quotaEl) break;
+      if (!text) continue;
+      if (!subtitleEl && subtitles.has(text)) subtitleEl = el;
+      else if (!planEl && planHeadings.has(text)) planEl = el;
+      else if (!quotaEl && quotaHeadings.has(text)) quotaEl = el;
+      else if (!geminiEl && geminiHeadings.has(text)) geminiEl = el;
+      else if (!claudeEl && claudeHeadings.has(text)) claudeEl = el;
     }
 
-    const anchor = subtitleEl ?? quotaEl;
-    if (!anchor) return null;
+    if (!subtitleEl && !quotaEl && !geminiEl && !claudeEl) return null;
 
-    // Walk up to the outermost single-page vertical container for Settings -> Models
-    // (contains both Model Quota & Model Credits / page subtitle, without swallowing the settings sidebar)
-    let node: HTMLElement | null = anchor.parentElement;
-    let best: HTMLElement | null = null;
-    for (let depth = 0; depth < 8 && node && node !== document.body; depth++) {
-      const txt = node.textContent ?? '';
-      // Stop if we reached the whole Settings shell containing sidebar navigation items
-      const looksLikeSettingsShell =
-        this.includesAnyText(txt, ['Appearance', '外观']) &&
-        this.includesAnyText(txt, ['Shortcuts', 'Keybindings', '快捷键']);
-      if (looksLikeSettingsShell) break;
+    const firstQuotaAnchor = geminiEl ?? claudeEl ?? quotaEl;
+    let container: HTMLElement | null = null;
 
-      const cs = getComputedStyle(node);
-      const isVertical =
-        cs.display === 'block' ||
-        (cs.display.includes('flex') && cs.flexDirection.startsWith('column')) ||
-        cs.display.includes('grid');
-      if (isVertical && node.children.length >= 2) {
-        const hasQuota = this.includesAnyText(txt, ['Model Quota', '模型配额']);
-        const hasCreditsOrHeader = this.includesAnyText(txt, [
-          'Model Credits',
-          '模型积分',
-          'AI credits',
-          'AI 积分',
-          'Manage your model quota and credits.',
-          '管理模型配额和积分。',
-        ]);
-        if (hasQuota && hasCreditsOrHeader) {
-          best = node;
-          // Prefer the first container that holds all sections of the Models page
-          if (node.children.length >= 3) {
-            return node;
+    // Prefer the lowest common ancestor of Plan and Quota sections so they are direct sibling blocks
+    if (planEl && firstQuotaAnchor) {
+      container = this.findLowestCommonAncestor(planEl, firstQuotaAnchor);
+    } else if (subtitleEl && (planEl || firstQuotaAnchor)) {
+      container = this.findLowestCommonAncestor(subtitleEl, (planEl ?? firstQuotaAnchor)!);
+    }
+
+    if (!container) {
+      const anchor = subtitleEl ?? firstQuotaAnchor ?? planEl;
+      if (!anchor) return null;
+      let node: HTMLElement | null = anchor.parentElement;
+      for (let depth = 0; depth < 8 && node && node !== document.body; depth++) {
+        const txt = node.textContent ?? '';
+        if (this.isSettingsShell(txt)) break;
+        const cs = getComputedStyle(node);
+        const isVertical =
+          cs.display === 'block' ||
+          (cs.display.includes('flex') && cs.flexDirection.startsWith('column')) ||
+          cs.display.includes('grid');
+        if (isVertical && node.children.length >= 2) {
+          container = node;
+          if (node.children.length >= 3) break;
+        }
+        node = node.parentElement;
+      }
+    }
+
+    if (!container) return null;
+
+    const headerChild = this.directChildOf(container, subtitleEl);
+    const planChild = this.directChildOf(container, planEl);
+    const quotaChildren = new Set<HTMLElement>();
+    for (const qEl of [quotaEl, geminiEl, claudeEl]) {
+      const child = this.directChildOf(container, qEl);
+      if (child && child !== headerChild && child !== planChild) {
+        quotaChildren.add(child);
+      }
+    }
+
+    return { container, headerChild, quotaChildren };
+  }
+
+  private applyModelsPageOrder(
+    container: HTMLElement,
+    section: HTMLElement,
+    headerChild: HTMLElement | null,
+    quotaChildren: Set<HTMLElement>,
+  ): void {
+    if (container.getAttribute(LAYOUT_ATTR) !== 'true') {
+      const cs = getComputedStyle(container);
+      let gapPx = Number.parseFloat(cs.rowGap || '0');
+      if (!Number.isFinite(gapPx) || gapPx < 8) {
+        for (let i = 1; i < container.children.length; i++) {
+          const child = container.children[i];
+          if (!(child instanceof HTMLElement) || child === section) continue;
+          const mt = Number.parseFloat(getComputedStyle(child).marginTop || '0');
+          if (Number.isFinite(mt) && mt >= 8) {
+            gapPx = mt;
+            break;
           }
-        } else if (!best) {
-          best = node;
         }
       }
-      node = node.parentElement;
+      if (!Number.isFinite(gapPx) || gapPx < 8) gapPx = 24;
+      container.style.setProperty('--ha-usage-layout-gap', `${Math.round(gapPx)}px`);
+      container.setAttribute(LAYOUT_ATTR, 'true');
     }
 
-    return best;
+    const children = Array.from(container.children);
+    children.forEach((child, idx) => {
+      if (!(child instanceof HTMLElement)) return;
+      if (child === headerChild) {
+        child.style.order = '0';
+      } else if (child === section) {
+        child.style.order = '1';
+      } else if (quotaChildren.has(child)) {
+        child.style.order = '2';
+      } else {
+        child.style.order = String(10 + idx);
+      }
+    });
   }
 
   private ensureMounted(): void {
-    const container = this.findModelsPageContainer();
+    const found = this.findModelsPageAnchors();
     const existing = document.getElementById(SECTION_ID);
 
-    if (!container) {
+    if (!found) {
       if (existing) existing.remove();
       return;
     }
 
+    const { container, headerChild, quotaChildren } = found;
+
     if (existing && existing.parentElement === container) {
-      if (existing.nextElementSibling !== null) {
-        container.appendChild(existing);
-      }
+      this.applyModelsPageOrder(container, existing, headerChild, quotaChildren);
       return;
     }
 
@@ -374,10 +804,13 @@ export class SettingsUsageInjector {
     section.id = SECTION_ID;
     section.setAttribute('data-ha-ignore', 'true');
     container.appendChild(section);
+    this.applyModelsPageOrder(container, section, headerChild, quotaChildren);
 
     this.renderSection(section);
     if (!this.payload || this.lastLoadedRange !== this.rangeDays) {
       void this.loadUsage(false);
+    } else if (Date.now() - this.lastLoadedAt > 30_000) {
+      void this.loadUsage(true);
     }
   }
 
@@ -400,6 +833,7 @@ export class SettingsUsageInjector {
       if (this.rangeDays !== requestedRange) return;
       this.payload = res;
       this.lastLoadedRange = requestedRange;
+      this.lastLoadedAt = Date.now();
     } catch {
       // Ignore IPC errors
     } finally {
@@ -415,6 +849,29 @@ export class SettingsUsageInjector {
       }
     }
   }
+
+  private readonly handleUnifiedRefreshClick = (event: MouseEvent): void => {
+    const section = document.getElementById(SECTION_ID);
+    if (!section || !section.isConnected) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const btn = target?.closest('button');
+    if (!btn || section.contains(btn)) return;
+    let scope: HTMLElement | null = section.parentElement;
+    for (let depth = 0; depth < 4 && scope && scope !== document.body; depth++) {
+      if (scope.contains(btn)) break;
+      const next = scope.parentElement;
+      if (!next || this.isSettingsShell(next.textContent ?? '')) break;
+      scope = next;
+    }
+    if (!scope || !scope.contains(btn)) return;
+    const label = `${btn.getAttribute('aria-label') ?? ''} ${btn.getAttribute('title') ?? ''} ${btn.textContent ?? ''}`;
+    const isRefresh =
+      /refresh|reload|刷新|重新加載|重新加载|更新|새로고침/i.test(label) ||
+      (Boolean(btn.querySelector('svg')) && (btn.textContent?.trim() ?? '').length === 0);
+    if (isRefresh) {
+      void this.loadUsage(true);
+    }
+  };
 
   private t(key: PluginUiKey, params?: Record<string, string | number>): string {
     return formatPluginText(this.config, key, params);
@@ -450,32 +907,7 @@ export class SettingsUsageInjector {
       seg.appendChild(btn);
     }
 
-    const refreshBtn = document.createElement('button');
-    refreshBtn.type = 'button';
-    refreshBtn.className = 'ha-usage-refresh';
-    refreshBtn.title = this.t('usage.refresh');
-    refreshBtn.setAttribute('aria-label', refreshBtn.title);
-    const svgNS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('width', '14');
-    svg.setAttribute('height', '14');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    const p1 = document.createElementNS(svgNS, 'path');
-    p1.setAttribute('d', 'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8');
-    const p2 = document.createElementNS(svgNS, 'path');
-    p2.setAttribute('d', 'M21 3v5h-5');
-    svg.append(p1, p2);
-    refreshBtn.appendChild(svg);
-    refreshBtn.addEventListener('click', () => {
-      void this.loadUsage(true);
-    });
-
-    controls.append(seg, refreshBtn);
+    controls.append(seg);
     header.append(title, controls);
 
     const card = document.createElement('div');
@@ -491,7 +923,10 @@ export class SettingsUsageInjector {
       return;
     }
 
-    if (data.totalRequests === 0) {
+    const hasDaily = Array.isArray(data.daily) && data.daily.length > 0;
+    const hasHourly = Array.isArray(data.hourly) && data.hourly.some((h) => h.requests > 0);
+
+    if (data.totalRequests === 0 && !hasDaily && !hasHourly) {
       const empty = document.createElement('div');
       empty.className = 'ha-usage-empty';
       empty.textContent = this.t('usage.emptyPeriod');
@@ -531,18 +966,450 @@ export class SettingsUsageInjector {
     );
     card.appendChild(kpis);
 
-    if (data.models.length > 0) {
-      const modelsEl = document.createElement('div');
-      modelsEl.className = 'ha-usage-models';
-      const maxUncached = Math.max(...data.models.map((m) => m.uncachedTokens), 1);
+    const heatmap = this.createHeatmapSection(data);
+    if (heatmap) {
+      card.appendChild(heatmap);
+    }
 
-      for (const m of data.models.slice(0, 8)) {
-        modelsEl.appendChild(this.createModelRow(m, maxUncached));
-      }
-      card.appendChild(modelsEl);
+    if (data.models.length > 0) {
+      card.appendChild(this.createModelsSection(data.models));
+    } else if (data.totalRequests === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'ha-usage-empty';
+      empty.textContent = this.t('usage.emptyPeriod');
+      card.appendChild(empty);
     }
 
     section.append(header, card);
+  }
+
+  private createHeatmapSection(data: GlobalUsagePayload): HTMLDivElement | null {
+    const isToday = this.rangeDays === 1;
+    if (isToday && Array.isArray(data.hourly) && data.hourly.length === 24) {
+      return this.createHourlyHeatmap(data.hourly);
+    }
+    if (Array.isArray(data.daily)) {
+      return this.createDailyHeatmap(data.daily, data.updatedAt || Date.now());
+    }
+    return null;
+  }
+
+  private computeThresholds(values: number[]): [number, number, number] {
+    const nonZero = values.filter((v) => v > 0).sort((a, b) => a - b);
+    if (nonZero.length === 0) return [1, 2, 3];
+    if (nonZero.length >= 4) {
+      return [
+        nonZero[Math.floor(nonZero.length * 0.25)]!,
+        nonZero[Math.floor(nonZero.length * 0.5)]!,
+        nonZero[Math.floor(nonZero.length * 0.75)]!,
+      ];
+    }
+    const max = nonZero[nonZero.length - 1]!;
+    return [max * 0.25, max * 0.5, max * 0.75];
+  }
+
+  private heatLevel(value: number, thresholds: [number, number, number]): 0 | 1 | 2 | 3 | 4 {
+    if (value <= 0) return 0;
+    if (value <= thresholds[0]) return 1;
+    if (value <= thresholds[1]) return 2;
+    if (value <= thresholds[2]) return 3;
+    return 4;
+  }
+
+  private createLegend(): HTMLDivElement {
+    const legend = document.createElement('div');
+    legend.className = 'ha-hm-legend';
+    const less = document.createElement('span');
+    less.textContent = this.t('usage.heatmap.less');
+    legend.appendChild(less);
+    for (let lv = 0; lv <= 4; lv++) {
+      const sw = document.createElement('span');
+      sw.className = 'ha-hm-swatch';
+      sw.dataset.level = String(lv);
+      legend.appendChild(sw);
+    }
+    const more = document.createElement('span');
+    more.textContent = this.t('usage.heatmap.more');
+    legend.appendChild(more);
+    return legend;
+  }
+
+  private createTooltipHelper(wrap: HTMLDivElement): {
+    show: (anchor: HTMLElement, title: string, detail: string) => void;
+    hide: () => void;
+  } {
+    const tip = document.createElement('div');
+    tip.className = 'ha-hm-tip';
+    const tipDate = document.createElement('div');
+    tipDate.className = 'ha-hm-tip-date';
+    const tipStat = document.createElement('div');
+    tipStat.className = 'ha-hm-tip-stat';
+    tip.append(tipDate, tipStat);
+    wrap.appendChild(tip);
+
+    return {
+      show: (anchor, title, detail) => {
+        tipDate.textContent = title;
+        tipStat.textContent = detail;
+        tip.dataset.visible = 'true';
+        const wrapRect = wrap.getBoundingClientRect();
+        const cellRect = anchor.getBoundingClientRect();
+        const tipW = tip.offsetWidth || 140;
+        const tipH = tip.offsetHeight || 40;
+        let left = cellRect.left - wrapRect.left + cellRect.width / 2 - tipW / 2;
+        left = Math.max(8, Math.min(wrapRect.width - tipW - 8, left));
+        let top = cellRect.top - wrapRect.top - tipH - 8;
+        if (top < 4) {
+          top = cellRect.bottom - wrapRect.top + 8;
+        }
+        tip.style.left = `${Math.round(left)}px`;
+        tip.style.top = `${Math.round(top)}px`;
+      },
+      hide: () => {
+        tip.dataset.visible = 'false';
+      },
+    };
+  }
+
+  private formatBucketDetail(
+    requests: number,
+    uncachedTokens: number,
+    costUsd: number,
+  ): string {
+    if (requests <= 0) return this.t('usage.heatmap.emptyDay');
+    const parts: string[] = [
+      this.t('usage.model.reqs', { count: requests }),
+      `${formatTokenCount(uncachedTokens)} token`,
+    ];
+    if (costUsd > 0) parts.push(formatUsd(costUsd));
+    return parts.join(' · ');
+  }
+
+  private createDailyHeatmap(daily: GlobalUsageDayBucket[], nowMs: number): HTMLDivElement {
+    const WEEKS = 26;
+    const wrap = document.createElement('div');
+    wrap.className = 'ha-usage-heatmap';
+
+    const byDate = new Map<string, GlobalUsageDayBucket>();
+    for (const d of daily) byDate.set(d.date, d);
+
+    const today = new Date(nowMs);
+    today.setHours(0, 0, 0, 0);
+    const todayKey = this.toDateKey(today);
+    const todayDow = (today.getDay() + 6) % 7; // Mon=0 .. Sun=6
+    const start = new Date(today);
+    start.setDate(start.getDate() - todayDow - (WEEKS - 1) * 7);
+
+    const cells: Array<{
+      date: Date;
+      key: string;
+      bucket: GlobalUsageDayBucket | null;
+      isFuture: boolean;
+      isToday: boolean;
+      inRange: boolean;
+      col: number;
+    }> = [];
+
+    for (let col = 0; col < WEEKS; col++) {
+      for (let row = 0; row < 7; row++) {
+        const d = new Date(start);
+        d.setDate(start.getDate() + col * 7 + row);
+        const key = this.toDateKey(d);
+        const diffDays = Math.round((today.getTime() - d.getTime()) / 86_400_000);
+        const isFuture = diffDays < 0;
+        const inRange = this.rangeDays <= 0 || (diffDays >= 0 && diffDays < this.rangeDays);
+        cells.push({
+          date: d,
+          key,
+          bucket: byDate.get(key) ?? null,
+          isFuture,
+          isToday: key === todayKey,
+          inRange,
+          col,
+        });
+      }
+    }
+
+    const activeDays = cells.filter((c) => !c.isFuture && c.bucket && c.bucket.requests > 0).length;
+    let streak = 0;
+    const cursor = new Date(today);
+    if (!byDate.get(todayKey)?.requests) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (byDate.get(this.toDateKey(cursor))?.requests) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    const header = document.createElement('div');
+    header.className = 'ha-hm-header';
+    const meta = document.createElement('div');
+    meta.className = 'ha-hm-meta';
+    const title = document.createElement('span');
+    title.className = 'ha-hm-title';
+    title.textContent = this.t('usage.heatmap.title');
+    meta.appendChild(title);
+    if (activeDays > 0) {
+      const p1 = document.createElement('span');
+      p1.className = 'ha-hm-pill';
+      p1.textContent = this.t('usage.heatmap.activeDays', { count: activeDays });
+      meta.appendChild(p1);
+    }
+    if (streak > 1) {
+      const p2 = document.createElement('span');
+      p2.className = 'ha-hm-pill';
+      p2.textContent = this.t('usage.heatmap.streak', { count: streak });
+      meta.appendChild(p2);
+    }
+    header.append(meta, this.createLegend());
+    wrap.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'ha-hm-body';
+
+    const locale = resolvePluginLocale(this.config);
+    const monthFmt = new Intl.DateTimeFormat(locale, { month: 'short' });
+    const monthsRow = document.createElement('div');
+    monthsRow.className = 'ha-hm-months';
+    let lastMonth = -1;
+    let lastLabeledCol = -99;
+    for (let col = 0; col < WEEKS; col++) {
+      const colDate = cells[col * 7]!.date;
+      const month = colDate.getMonth();
+      const span = document.createElement('span');
+      span.className = 'ha-hm-month-label';
+      if (month !== lastMonth && col - lastLabeledCol >= 3) {
+        span.textContent = monthFmt.format(colDate);
+        lastLabeledCol = col;
+      }
+      lastMonth = month;
+      monthsRow.appendChild(span);
+    }
+
+    const weekdaysCol = document.createElement('div');
+    weekdaysCol.className = 'ha-hm-weekdays';
+    const wdLabels = [
+      this.t('usage.heatmap.mon'),
+      '',
+      this.t('usage.heatmap.wed'),
+      '',
+      this.t('usage.heatmap.fri'),
+      '',
+      '',
+    ];
+    for (const label of wdLabels) {
+      const wd = document.createElement('span');
+      wd.className = 'ha-hm-weekday';
+      wd.textContent = label;
+      weekdaysCol.appendChild(wd);
+    }
+
+    const thresholds = this.computeThresholds(
+      cells.map((c) => (c.bucket ? c.bucket.uncachedTokens || c.bucket.requests : 0)),
+    );
+    const tooltip = this.createTooltipHelper(wrap);
+
+    const grid = document.createElement('div');
+    grid.className = 'ha-hm-grid';
+    grid.addEventListener('mouseleave', () => tooltip.hide());
+
+    for (const c of cells) {
+      const cell = document.createElement('div');
+      cell.className = 'ha-hm-cell';
+      if (c.isFuture) {
+        cell.dataset.future = 'true';
+      } else {
+        const val = c.bucket ? c.bucket.uncachedTokens || c.bucket.requests : 0;
+        cell.dataset.level = String(this.heatLevel(val, thresholds));
+        if (c.isToday) cell.dataset.today = 'true';
+        if (!c.inRange) cell.dataset.outside = 'true';
+        const detail = this.formatBucketDetail(
+          c.bucket?.requests ?? 0,
+          c.bucket?.uncachedTokens ?? 0,
+          c.bucket?.costUsd ?? 0,
+        );
+        cell.addEventListener('mouseenter', () => tooltip.show(cell, c.key, detail));
+      }
+      grid.appendChild(cell);
+    }
+
+    body.append(monthsRow, weekdaysCol, grid);
+    wrap.appendChild(body);
+    return wrap;
+  }
+
+  private createHourlyHeatmap(hourly: GlobalUsageHourBucket[]): HTMLDivElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'ha-usage-heatmap';
+
+    let peak: GlobalUsageHourBucket | null = null;
+    for (const h of hourly) {
+      if (h.requests > 0 && (!peak || h.uncachedTokens > peak.uncachedTokens)) {
+        peak = h;
+      }
+    }
+
+    const header = document.createElement('div');
+    header.className = 'ha-hm-header';
+    const meta = document.createElement('div');
+    meta.className = 'ha-hm-meta';
+    const title = document.createElement('span');
+    title.className = 'ha-hm-title';
+    title.textContent = this.t('usage.heatmap.hourlyTitle');
+    meta.appendChild(title);
+    if (peak) {
+      const pill = document.createElement('span');
+      pill.className = 'ha-hm-pill';
+      pill.textContent = this.t('usage.heatmap.peakHour', {
+        hour: String(peak.hour).padStart(2, '0'),
+      });
+      meta.appendChild(pill);
+    }
+    header.append(meta, this.createLegend());
+    wrap.appendChild(header);
+
+    const thresholds = this.computeThresholds(
+      hourly.map((h) => h.uncachedTokens || h.requests),
+    );
+    const tooltip = this.createTooltipHelper(wrap);
+    const currentHour = new Date().getHours();
+
+    const hourlyWrap = document.createElement('div');
+    hourlyWrap.className = 'ha-hm-hourly';
+    const strip = document.createElement('div');
+    strip.className = 'ha-hm-hour-strip';
+    strip.addEventListener('mouseleave', () => tooltip.hide());
+
+    for (const h of hourly) {
+      const tile = document.createElement('div');
+      tile.className = 'ha-hm-hour';
+      tile.dataset.level = String(this.heatLevel(h.uncachedTokens || h.requests, thresholds));
+      if (h.hour === currentHour) tile.dataset.now = 'true';
+      const hh = String(h.hour).padStart(2, '0');
+      const label = `${hh}:00 – ${hh}:59`;
+      const detail = this.formatBucketDetail(h.requests, h.uncachedTokens, h.costUsd);
+      tile.addEventListener('mouseenter', () => tooltip.show(tile, label, detail));
+      strip.appendChild(tile);
+    }
+
+    const axis = document.createElement('div');
+    axis.className = 'ha-hm-hour-axis';
+    for (const tick of ['00:00', '06:00', '12:00', '18:00', '23:00']) {
+      const span = document.createElement('span');
+      span.textContent = tick;
+      axis.appendChild(span);
+    }
+
+    hourlyWrap.append(strip, axis);
+    wrap.appendChild(hourlyWrap);
+    return wrap;
+  }
+
+  private toDateKey(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  private assignModelColors(models: GlobalModelStats[]): string[] {
+    const palettes: Record<string, string[]> = {
+      gemini: ['#3b82f6', '#6366f1', '#0ea5e9', '#06b6d4', '#2563eb', '#38bdf8'],
+      claude: ['#f59e0b', '#ea580c', '#d97706', '#fb923c'],
+      gpt: ['#10b981', '#14b8a6', '#059669', '#34d399'],
+      other: ['#8b5cf6', '#a855f7', '#ec4899', '#64748b'],
+    };
+    const counts: Record<string, number> = { gemini: 0, claude: 0, gpt: 0, other: 0 };
+    return models.map((m) => {
+      const family = /claude/i.test(m.modelName)
+        ? 'claude'
+        : /gpt|openai|\bo[134]\b/i.test(m.modelName)
+          ? 'gpt'
+          : /gemini/i.test(m.modelName)
+            ? 'gemini'
+            : 'other';
+      const list = palettes[family]!;
+      const idx = counts[family]!;
+      counts[family] = idx + 1;
+      return list[idx % list.length]!;
+    });
+  }
+
+  private createModelsSection(allModels: GlobalModelStats[]): HTMLDivElement {
+    const models = allModels.slice(0, 8);
+    const totalWeight = Math.max(
+      models.reduce((sum, m) => sum + (m.uncachedTokens || m.requests), 0),
+      1,
+    );
+    const maxWeight = Math.max(...models.map((m) => m.uncachedTokens || m.requests), 1);
+    const colors = this.assignModelColors(models);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'ha-usage-models';
+
+    const head = document.createElement('div');
+    head.className = 'ha-models-head';
+
+    const headTop = document.createElement('div');
+    headTop.className = 'ha-models-head-top';
+    const meta = document.createElement('div');
+    meta.className = 'ha-hm-meta';
+    const title = document.createElement('span');
+    title.className = 'ha-hm-title';
+    title.textContent = this.t('usage.models.title');
+    const countPill = document.createElement('span');
+    countPill.className = 'ha-hm-pill';
+    countPill.textContent = this.t('usage.models.count', { count: allModels.length });
+    meta.append(title, countPill);
+    headTop.appendChild(meta);
+
+    const stack = document.createElement('div');
+    stack.className = 'ha-models-stack';
+
+    const list = document.createElement('div');
+    list.className = 'ha-models-list';
+
+    const segs: HTMLDivElement[] = [];
+    const rows: HTMLDivElement[] = [];
+
+    const setActive = (idx: number | null) => {
+      if (idx === null) {
+        delete wrap.dataset.hoverIdx;
+      } else {
+        wrap.dataset.hoverIdx = String(idx);
+      }
+      for (let i = 0; i < segs.length; i++) {
+        segs[i]!.dataset.active = String(idx === i);
+        rows[i]!.dataset.active = String(idx === i);
+      }
+    };
+
+    models.forEach((m, idx) => {
+      const color = colors[idx]!;
+      const weight = m.uncachedTokens || m.requests;
+      const sharePct = (weight / totalWeight) * 100;
+      const relPct = (weight / maxWeight) * 100;
+
+      const seg = document.createElement('div');
+      seg.className = 'ha-models-seg';
+      seg.style.flex = `${Math.max(weight, totalWeight * 0.012)} 1 0%`;
+      seg.style.background = color;
+      seg.title = `${m.modelName} · ${sharePct.toFixed(1)}%`;
+      seg.addEventListener('mouseenter', () => setActive(idx));
+      seg.addEventListener('mouseleave', () => setActive(null));
+      stack.appendChild(seg);
+      segs.push(seg);
+
+      const row = this.createModelRow(m, color, sharePct, relPct);
+      row.addEventListener('mouseenter', () => setActive(idx));
+      row.addEventListener('mouseleave', () => setActive(null));
+      list.appendChild(row);
+      rows.push(row);
+    });
+
+    head.append(headTop, stack);
+    wrap.append(head, list);
+    return wrap;
   }
 
   private createKpi(label: string, val: string, sub: string, warn = false): HTMLDivElement {
@@ -562,43 +1429,63 @@ export class SettingsUsageInjector {
     return el;
   }
 
-  private createModelRow(m: GlobalModelStats, maxUncached: number): HTMLDivElement {
+  private createModelRow(
+    m: GlobalModelStats,
+    accent: string,
+    sharePct: number,
+    relPct: number,
+  ): HTMLDivElement {
     const row = document.createElement('div');
     row.className = 'ha-usage-model-row';
 
-    const top = document.createElement('div');
-    top.className = 'ha-usage-model-top';
+    const wash = document.createElement('div');
+    wash.className = 'ha-model-wash';
+    wash.style.background = accent;
+    wash.style.width = `${Math.max(4, Math.min(100, relPct)).toFixed(1)}%`;
 
+    const left = document.createElement('div');
+    left.className = 'ha-usage-model-left';
+    const dot = document.createElement('span');
+    dot.className = 'ha-usage-model-dot';
+    dot.style.background = accent;
     const name = document.createElement('span');
     name.className = 'ha-usage-model-name';
     name.textContent = m.modelName;
+    const share = document.createElement('span');
+    share.className = 'ha-usage-model-share';
+    share.textContent = sharePct < 0.1 ? '<0.1%' : `${sharePct.toFixed(sharePct >= 10 ? 0 : 1)}%`;
+    left.append(dot, name, share);
 
-    const parts: string[] = [
+    const right = document.createElement('div');
+    right.className = 'ha-usage-model-right';
+
+    const metaParts: string[] = [
       this.t('usage.model.reqs', { count: m.requests }),
-      `${formatTokenCount(m.uncachedTokens)} token`,
-      this.t('usage.model.cache', { pct: m.cacheHitRate.toFixed(0) }),
+      `${formatTokenCount(m.uncachedTokens)}`,
     ];
     if (m.avgTps !== null) {
-      parts.push(`${m.avgTps.toFixed(0)} tok/s`);
+      metaParts.push(`${m.avgTps.toFixed(0)} tok/s`);
     }
-    if (m.costUsd > 0) {
-      parts.push(formatUsd(m.costUsd));
-    }
-
     const meta = document.createElement('span');
     meta.className = 'ha-usage-model-meta';
-    meta.textContent = parts.join(' · ');
+    meta.textContent = metaParts.join(' · ');
 
-    top.append(name, meta);
+    const cache = document.createElement('span');
+    cache.className = 'ha-usage-model-cache';
+    if (m.cacheHitRate >= 80) cache.dataset.tier = 'high';
+    else if (m.cacheHitRate < 50 && m.requests > 0) cache.dataset.tier = 'low';
+    cache.textContent = this.t('usage.model.cache', { pct: m.cacheHitRate.toFixed(0) });
 
-    const bar = document.createElement('div');
-    bar.className = 'ha-usage-model-bar';
-    const fill = document.createElement('div');
-    fill.className = 'ha-usage-model-bar-fill';
-    fill.style.width = `${Math.max(2, Math.min(100, (m.uncachedTokens / maxUncached) * 100)).toFixed(1)}%`;
-    bar.appendChild(fill);
+    right.append(meta, cache);
 
-    row.append(top, bar);
+    if (m.costUsd > 0) {
+      const cost = document.createElement('span');
+      cost.className = 'ha-usage-model-cost';
+      cost.textContent = formatUsd(m.costUsd);
+      right.appendChild(cost);
+    }
+
+    row.append(wash, left, right);
     return row;
   }
 }

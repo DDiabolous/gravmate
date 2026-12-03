@@ -8,14 +8,15 @@ import type { RuntimeConfig } from '../types.ts';
 const FOOTER_ID = 'ha-sidebar-footer';
 const STYLE_ID = 'ha-sidebar-footer-style';
 const HTML_ACTIVE_ATTR = 'data-ha-sidebar-footer';
+const HTML_TAB_JUMP_ATTR = 'data-ha-tab-jumping';
 const NATIVE_SETTINGS_SELECTOR = '[data-testid="settings-button"]';
-const QUOTA_STORAGE_KEY = 'handsome-antigravity:quota-cache:v2';
-const ACCOUNT_STORAGE_KEY = 'handsome-antigravity:account-cache:v2';
+const QUOTA_STORAGE_KEY = 'gravmate:quota-cache:v2';
+const ACCOUNT_STORAGE_KEY = 'gravmate:account-cache:v2';
 const SYNC_DEBOUNCE_MS = 150;
 const POLL_INTERVAL_MS = 30_000;
 
-export const EVENT_QUOTA_SCRAPED = 'ha:quota-scraped';
-export const EVENT_PLAN_SCRAPED = 'ha:plan-scraped';
+export const EVENT_QUOTA_SCRAPED = 'gravmate:quota-scraped';
+export const EVENT_PLAN_SCRAPED = 'gravmate:plan-scraped';
 
 export interface QuotaLimitItem {
   pctLeft: number;
@@ -177,6 +178,11 @@ const FOOTER_CSS = `
 html[${HTML_ACTIVE_ATTR}="true"] ${NATIVE_SETTINGS_SELECTOR} {
   display: none !important;
 }
+html[${HTML_TAB_JUMP_ATTR}="true"] [role="dialog"],
+html[${HTML_TAB_JUMP_ATTR}="true"] [aria-modal="true"] {
+  opacity: 0 !important;
+  transition: none !important;
+}
 #${FOOTER_ID} {
   width: 100%;
   margin-top: auto;
@@ -192,7 +198,9 @@ html[${HTML_ACTIVE_ATTR}="true"] ${NATIVE_SETTINGS_SELECTOR} {
   user-select: none;
 }
 #${FOOTER_ID} .ha-sb-quota-card {
-  padding: 10px 12px 10px;
+  margin: 4px 6px;
+  padding: 8px 8px;
+  border-radius: 10px;
   background: transparent;
   display: flex;
   flex-direction: column;
@@ -480,7 +488,8 @@ function convertMainWorldGroups(groups: readonly MainWorldQuotaGroup[]): QuotaGr
 export class SidebarFooterInjector {
   private config: RuntimeConfig;
   private observer: MutationObserver | null = null;
-  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private throttleTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingSync = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private refreshing = false;
   private quotaCache: QuotaCacheSnapshot | null = null;
@@ -503,10 +512,21 @@ export class SidebarFooterInjector {
     });
     this.observeBody();
 
-    // Warmup fetches right as Antigravity's React tree & Redux store finish mounting
+    // Warmup fetches right as Antigravity's React tree & Redux store finish mounting,
+    // and keep fast-retrying every 1.5s (up to 15s) while account profile is still empty.
     setTimeout(() => void this.refreshFromMainWorld(false), 200);
     setTimeout(() => void this.refreshFromMainWorld(false), 1200);
-    setTimeout(() => void this.refreshFromMainWorld(false), 3500);
+    let fastRetries = 0;
+    const fastRetryTimer = setInterval(() => {
+      fastRetries += 1;
+      if ((this.accountCache?.name || this.accountCache?.email) || fastRetries >= 10) {
+        clearInterval(fastRetryTimer);
+        return;
+      }
+      if (document.visibilityState !== 'hidden') {
+        void this.refreshFromMainWorld(false);
+      }
+    }, 1500);
 
     this.pollTimer = setInterval(() => {
       if (document.visibilityState !== 'hidden') {
@@ -637,11 +657,18 @@ export class SidebarFooterInjector {
   }
 
   private scheduleSync(): void {
-    if (this.syncTimer !== null) return;
-    this.syncTimer = setTimeout(() => {
-      this.syncTimer = null;
+    if (this.throttleTimer === null) {
       this.runSafely(() => this.syncDom());
-    }, SYNC_DEBOUNCE_MS);
+      this.throttleTimer = setTimeout(() => {
+        this.throttleTimer = null;
+        if (this.pendingSync) {
+          this.pendingSync = false;
+          this.scheduleSync();
+        }
+      }, SYNC_DEBOUNCE_MS);
+    } else {
+      this.pendingSync = true;
+    }
   }
 
   private runSafely(fn: () => void): void {
@@ -716,11 +743,11 @@ export class SidebarFooterInjector {
       }) ??
       null;
 
-    if (nativeBtn) {
-      nativeBtn.click();
+    if (!section) {
+      nativeBtn?.click();
+      return;
     }
 
-    if (!section) return;
     const targets =
       section === 'models'
         ? new Set(['Models', '模型', 'モデル', '모델'])
@@ -729,43 +756,95 @@ export class SidebarFooterInjector {
     const accountPrefix = accountEmail ? accountEmail.split('@')[0] ?? '' : '';
     const accountName = this.accountCache?.name?.toLowerCase() ?? '';
 
-    let attempts = 0;
-    const trySelectTab = () => {
-      attempts++;
+    const findTab = (): HTMLElement | null => {
       const candidates = Array.from(
         document.querySelectorAll<HTMLElement>(
           '[role="dialog"] button, [role="dialog"] [role="button"], nav button, nav a, [role="tab"], aside button, button',
         ),
       ).filter((el) => !el.closest(`#${FOOTER_ID}`));
 
-      const tab = candidates.find((el) => {
-        const text = el.textContent?.trim() ?? '';
-        if (targets.has(text)) return true;
-        if (section === 'account') {
-          const lower = text.toLowerCase();
-          if (accountEmail && lower.includes(accountEmail)) return true;
-          if (accountPrefix && lower.includes(accountPrefix) && lower.includes('@')) return true;
-          if (accountName && lower.includes(accountName) && el.querySelector('img')) return true;
-          // Fallback: Settings dialog sidebar bottom profile button containing avatar img and "@"
-          if (
-            el.closest('[role="dialog"]') &&
-            lower.includes('@') &&
-            el.querySelector('img, svg, span')
-          ) {
-            return true;
+      return (
+        candidates.find((el) => {
+          const text = el.textContent?.trim() ?? '';
+          if (targets.has(text)) return true;
+          if (section === 'account') {
+            const lower = text.toLowerCase();
+            if (accountEmail && lower.includes(accountEmail)) return true;
+            if (accountPrefix && lower.includes(accountPrefix) && lower.includes('@')) return true;
+            if (accountName && lower.includes(accountName) && el.querySelector('img')) return true;
+            if (
+              el.closest('[role="dialog"]') &&
+              lower.includes('@') &&
+              el.querySelector('img, svg, span')
+            ) {
+              return true;
+            }
           }
-        }
-        return false;
-      });
-      if (tab) {
-        tab.click();
-        return;
-      }
-      if (attempts < 15) {
-        setTimeout(trySelectTab, 70);
-      }
+          return false;
+        }) ?? null
+      );
     };
-    setTimeout(trySelectTab, 80);
+
+    // If Settings is already open, jump directly without hiding anything
+    const existingTab = findTab();
+    if (existingTab) {
+      existingTab.click();
+      return;
+    }
+
+    // Shield the brief 1-frame General -> target tab switch so the default tab never flashes
+    document.documentElement.setAttribute(HTML_TAB_JUMP_ATTR, 'true');
+    let settled = false;
+    let jumpObserver: MutationObserver | null = null;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      jumpObserver?.disconnect();
+      jumpObserver = null;
+      document.documentElement.removeAttribute(HTML_TAB_JUMP_ATTR);
+    };
+
+    const safetyTimer = setTimeout(cleanup, 260);
+    const trySelectTab = (): boolean => {
+      const tab = findTab();
+      if (!tab) return false;
+      tab.click();
+      jumpObserver?.disconnect();
+      jumpObserver = null;
+      if (section === 'models') {
+        // Wait up to a few frames for SettingsUsageInjector to mount & apply order before revealing
+        let frames = 0;
+        const waitUsageMount = () => {
+          frames += 1;
+          if (document.getElementById('ha-settings-usage-section') || frames >= 8) {
+            clearTimeout(safetyTimer);
+            cleanup();
+            return;
+          }
+          requestAnimationFrame(waitUsageMount);
+        };
+        requestAnimationFrame(waitUsageMount);
+      } else {
+        // Reveal right after React commits the target tab on the next animation frame
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            clearTimeout(safetyTimer);
+            cleanup();
+          });
+        });
+      }
+      return true;
+    };
+
+    if (document.body) {
+      jumpObserver = new MutationObserver(() => {
+        trySelectTab();
+      });
+      jumpObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    nativeBtn?.click();
+    trySelectTab();
   }
 
   private resolveGroupTitle(g: QuotaGroupSnapshot): string {

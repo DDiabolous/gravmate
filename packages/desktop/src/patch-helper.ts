@@ -1,21 +1,55 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { readManifest } from '../../cli/src/backup.ts';
-import { LAUNCHD_LABEL } from '../../cli/src/autostart.ts';
+import {
+  getAutostartStatus,
+  installAutostart,
+  LAUNCHD_LABEL,
+  uninstallAutostart,
+} from '../../cli/src/autostart.ts';
 import { locateAntigravityApp } from '../../cli/src/locator.ts';
 import { applyPatch, getStatus, restorePatch } from '../../cli/src/patcher.ts';
 
 async function main() {
-  const [operation, appPath] = process.argv.slice(2);
-  if (operation !== 'status' && operation !== 'apply' && operation !== 'restore') {
+  const [operation, appPath, extraArg] = process.argv.slice(2);
+  const validOps = new Set([
+    'status',
+    'apply',
+    'restore',
+    'autostart-status',
+    'autostart-install',
+    'autostart-uninstall',
+  ]);
+  if (!operation || !validOps.has(operation)) {
     throw new Error('未知的补丁操作。');
   }
 
-  const target = locateAntigravityApp(appPath);
-  if (operation !== 'status') {
+  if (operation === 'autostart-status') {
+    console.log(JSON.stringify(getAutostartStatus()));
+    return;
+  }
+
+  if (operation === 'autostart-install') {
+    const cliEntry = extraArg || path.join(__dirname, 'cli.mjs');
+    const result = installAutostart({
+      appPath: appPath || undefined,
+      cliEntryPath: cliEntry,
+      runtimeSourcePath: path.join(__dirname, 'runtime.js'),
+    });
+    console.log(JSON.stringify(result));
+    return;
+  }
+
+  if (operation === 'autostart-uninstall') {
+    console.log(JSON.stringify(uninstallAutostart()));
+    return;
+  }
+
+  const target = locateAntigravityApp(appPath || undefined);
+  if (operation !== 'status' && process.platform === 'darwin') {
     const watcher = spawnSync('/bin/launchctl', ['print', `gui/${process.getuid?.()}/${LAUNCHD_LABEL}`]);
     if (watcher.status === 0) {
-      throw new Error('CLI 的自动修复仍在运行。请先运行 handsome-antigravity autostart uninstall，再使用管理器修改补丁。');
+      throw new Error('CLI 的自动修复仍在运行。请先运行 gravmate autostart uninstall，再使用管理器修改补丁。');
     }
   }
 
@@ -41,11 +75,17 @@ async function main() {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  const permissionDenied = /\b(?:EPERM|EACCES)\b/.test(message);
-  console.log(JSON.stringify({
-    error: permissionDenied
-      ? `macOS 拒绝写入。请把管理器移到「应用程序」，再到「系统设置 → 隐私与安全性 → App 管理」允许它更新其他应用。\n\n${message.replace(/请先退出.*$/, '')}`
-      : message,
-  }));
+  const permissionDenied = /\b(?:EPERM|EACCES|EBUSY)\b/i.test(message);
+  let friendly = message;
+  if (permissionDenied) {
+    if (process.platform === 'darwin') {
+      friendly = `macOS 拒绝写入。请把管理器移到「应用程序」，再到「系统设置 → 隐私与安全性 → App 管理」允许它更新其他应用。\n\n${message.replace(/请先退出.*$/, '')}`;
+    } else if (process.platform === 'win32') {
+      friendly = `Windows 拒绝写入或文件被占用。请先完全退出 Antigravity，然后右键「以管理员身份运行」本程序。\n\n${message}`;
+    } else {
+      friendly = `无权写入 Antigravity 安装目录。请先退出 Antigravity，并使用具备写入权限的用户（或 sudo）重新执行。\n\n${message}`;
+    }
+  }
+  console.log(JSON.stringify({ error: friendly }));
   process.exitCode = 1;
 });

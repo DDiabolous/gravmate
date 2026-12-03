@@ -125,6 +125,31 @@ function installFakeDomGlobals() {
 }
 
 describe('I18nEngine composite text & standalone guard', () => {
+  it('translates execution errors and preserves the full ID across text nodes', () => {
+    const cleanup = installFakeDomGlobals();
+    try {
+      const message = 'Agent execution terminated due to error.';
+      const id = 'A1234567-1234-4abc-8def-123456789abc-2934';
+      const title = new FakeElement('BUTTON').append(new FakeText('Error'), new FakeText(` ${message}`));
+      const detail = new FakeElement('DIV').append(new FakeText(message));
+      const reference = new FakeElement('DIV').append(new FakeText('Error ID: '), new FakeText(id));
+      const separateReference = new FakeElement('DIV').append(
+        new FakeElement('SPAN').append(new FakeText('Error ID:')),
+        new FakeElement('SPAN').append(new FakeText(` ${id}`)),
+      );
+      const root = new FakeElement('DIV').append(title, detail, reference, separateReference);
+      const engine = new I18nEngine(new TextMatcher(zhCN));
+      engine.rescan(root as unknown as Node);
+
+      assert.equal(title.textContent, '错误：智能体执行出错，已停止。');
+      assert.equal(detail.textContent, '智能体执行出错，已停止。');
+      assert.equal(reference.textContent, `错误 ID：${id}`);
+      assert.equal(separateReference.textContent, `错误 ID： ${id}`);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('translates React-split "No automations yet" as a whole sentence and restores cleanly', () => {
     const cleanup = installFakeDomGlobals();
     try {

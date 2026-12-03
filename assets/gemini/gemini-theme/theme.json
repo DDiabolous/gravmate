@@ -1,0 +1,40 @@
+{
+  "id": "gemini-starlight",
+  "displayName": "Gemini 星耀",
+  "description": "Gemini 星耀完整标准主题包：含全屏星环银河启动图、浅/深双色星辰背景、流光星芒输入框与四角贴片、星耀气泡角标。",
+  "swatch": "linear-gradient(135deg, #14153d, #7c8cff 48%, #f472d0 80%, #f5b951)",
+  "splash": {
+    "type": "media",
+    "file": "splash.jpg",
+    "playMode": "until-ready"
+  },
+  "background": {
+    "type": "image",
+    "lightFile": "bg-light.jpg",
+    "darkFile": "bg-dark.jpg",
+    "opacity": 0.78,
+    "blur": 0
+  },
+  "composer": {
+    "style": "starlight",
+    "colors": ["#7C8CFF", "#C47DFF", "#F472D0", "#F5B951"],
+    "sparkle": true,
+    "corners": {
+      "tr": "composer-tr.png",
+      "bl": "composer-bl.png",
+      "size": 28
+    }
+  },
+  "bubble": {
+    "lightBg": "rgba(252, 248, 255, 0.93)",
+    "lightText": "#1e1b4b",
+    "lightBorder": "rgba(167, 139, 250, 0.48)",
+    "lightShadow": "0 4px 18px rgba(139, 92, 246, 0.20), 0 0 0 1px rgba(244, 114, 208, 0.10)",
+    "darkBg": "rgba(22, 18, 52, 0.93)",
+    "darkText": "#f5f0ff",
+    "darkBorder": "rgba(244, 114, 208, 0.50)",
+    "darkShadow": "0 6px 24px rgba(12, 8, 40, 0.56), 0 0 14px rgba(196, 125, 255, 0.16)",
+    "badgeImage": "bubble-badge.png",
+    "badgeSize": 18
+  }
+}

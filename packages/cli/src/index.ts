@@ -17,8 +17,8 @@ const DEFAULT_RUNTIME_SOURCE = path.join(__dirname, 'runtime.js');
 const program = new Command();
 
 program
-  .name('ha')
-  .description('Handsome Antigravity — Antigravity 2.0 轻量中文界面补丁管理工具')
+  .name('gravmate')
+  .description('GravMate — Antigravity 2.0 多语言、视觉主题、互动宠物与本地用量增强伴侣')
   .version(cliPackage.version);
 
 program
@@ -48,7 +48,7 @@ program
   .action((opts: { appPath?: string }) => {
     try {
       const s = getStatus({ appPath: opts.appPath });
-      console.log('=== Handsome Antigravity 状态 ===');
+      console.log('=== GravMate 状态 ===');
       console.log(`应用路径:   ${s.appPath}`);
       console.log(`ASAR 路径:  ${s.asarPath}`);
       console.log(`应用版本:   ${s.version}`);
@@ -66,7 +66,7 @@ program
 
 program
   .command('sync')
-  .description('仅同步最新编译的中文运行时到 ~/.handsome-antigravity/dist/（无需重打 asar 补丁）')
+  .description('仅同步最新编译的中文运行时到 ~/.gravmate/dist/（无需重打 asar 补丁）')
   .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
   .action((opts: { runtime: string }) => {
     try {
@@ -134,7 +134,7 @@ program
   .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
   .option('--locale <id>', '桌面菜单与弹窗语言：zh-CN / zh-TW / ja-JP / ko-KR')
   .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
-    console.log('Handsome Antigravity 自动监听已启动（Ctrl+C 退出）...');
+    console.log('GravMate 自动监听已启动（Ctrl+C 退出）...');
     const stop = startWatchLoop({
       appPath: opts.appPath,
       runtimeSourcePath: opts.runtime,

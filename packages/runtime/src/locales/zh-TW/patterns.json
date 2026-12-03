@@ -1,5 +1,11 @@
 [
   {
+    "pattern": "^No settings match\\s+[\"“](.+?)[\"”]\\.?$",
+    "flags": "i",
+    "replace": "沒有與「$1」相符的設定",
+    "description": "Empty settings search result"
+  },
+  {
     "pattern": "^(\\d+)\\s+files?\\s+changed$",
     "flags": "i",
     "replace": "已修改 $1 個文件",
@@ -34,6 +40,12 @@
     "flags": "i",
     "replace": "$1 個錯誤",
     "description": "Error count"
+  },
+  {
+    "pattern": "^Error ID:\\s*([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:-\\d+)?)$",
+    "flags": "i",
+    "replace": "錯誤 ID：$1",
+    "description": "Execution error ID"
   },
   {
     "pattern": "^(\\d+)\\s+warnings?$",

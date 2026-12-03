@@ -1,19 +1,33 @@
 {
-  "name": "@handsome-antigravity/cli",
+  "name": "gravmate",
   "version": "0.1.0",
-  "description": "Multilingual localization and local usage tools for Antigravity 2.0",
+  "description": "GravMate — Multilingual localization, themes, interactive pet companion, and usage analytics for Antigravity 2.0",
+  "license": "MIT",
+  "keywords": [
+    "gravmate",
+    "antigravity",
+    "localization",
+    "i18n",
+    "zh-cn",
+    "theme",
+    "desktop-pet",
+    "usage-analytics"
+  ],
+  "homepage": "https://github.com/DDiabolous/gravmate#readme",
+  "bugs": {
+    "url": "https://github.com/DDiabolous/gravmate/issues"
+  },
   "type": "module",
-  "files": ["dist/index.js", "dist/runtime.js"],
+  "files": ["dist/index.js", "dist/runtime.js", "README.md", "LICENSE"],
   "bin": {
-    "ha": "./dist/index.js",
-    "handsome-antigravity": "./dist/index.js"
+    "gravmate": "./dist/index.js"
   },
   "engines": {
     "node": ">=22"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DDiabolous/handsome-antigravity.git",
+    "url": "git+https://github.com/DDiabolous/gravmate.git",
     "directory": "packages/cli"
   },
   "publishConfig": {

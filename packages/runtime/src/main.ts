@@ -8,13 +8,16 @@ import {
   normalizeLocale,
 } from './locales/index.ts';
 import type { RuntimeConfig } from './types.ts';
+import { AppearanceManager } from './ui/appearance-manager.ts';
 import { ComposerContextIndicator } from './ui/composer-context.ts';
+import { GeminiPetCompanion } from './ui/gemini-pet.ts';
 import { ModelSelectorEnhancer } from './ui/model-selector.ts';
+import { SettingsAppearanceInjector } from './ui/settings-appearance.ts';
 import { SettingsLanguageInjector } from './ui/settings-language.ts';
 import { SettingsUsageInjector } from './ui/settings-usage.ts';
 import { SidebarFooterInjector } from './ui/sidebar-footer.ts';
 
-const STORAGE_KEY = 'handsome-antigravity:config:v1';
+const STORAGE_KEY = 'gravmate:config:v1';
 
 const DEFAULT_CONFIG: RuntimeConfig = {
   enabled: true,
@@ -60,10 +63,10 @@ function bootstrap(): void {
   }
 
   const globalWindow = window as unknown as Record<string, unknown>;
-  if (globalWindow.__HA_I18N_LOADED__) {
+  if (globalWindow.__GRAVMATE_I18N_LOADED__) {
     return;
   }
-  globalWindow.__HA_I18N_LOADED__ = true;
+  globalWindow.__GRAVMATE_I18N_LOADED__ = true;
 
   let config = loadConfig();
   const matcher = new TextMatcher(getMatcherBundle(config.locale));
@@ -78,12 +81,17 @@ function bootstrap(): void {
     engine.setLocale(getMatcherBundle(config.locale));
     engine.setEnabled(config.enabled);
     settingsLanguage.syncConfig(config);
+    settingsAppearance.syncConfig(config);
+    geminiPet.syncConfig(config);
     composerContext.syncConfig(config);
     settingsUsage.syncConfig(config);
     sidebarFooter.syncConfig(config);
     modelSelector.syncConfig(config);
   };
 
+  const appearanceManager = new AppearanceManager();
+  const settingsAppearance = new SettingsAppearanceInjector(config, appearanceManager);
+  const geminiPet = new GeminiPetCompanion(config, appearanceManager);
   const settingsLanguage = new SettingsLanguageInjector(config, {
     onSelectLocale(locale) {
       applyConfig({ ...config, locale });
@@ -103,8 +111,11 @@ function bootstrap(): void {
       return;
     }
     mounted = true;
+    appearanceManager.start();
     engine.start(document.body);
     settingsLanguage.start();
+    settingsAppearance.start();
+    geminiPet.start();
     composerContext.start();
     settingsUsage.start();
     sidebarFooter.start();
@@ -118,7 +129,7 @@ function bootstrap(): void {
     mountAll();
   }
 
-  globalWindow.__HA_I18N__ = {
+  globalWindow.__GRAVMATE_I18N__ = {
     version: '0.1.0',
     engine,
     setEnabled: (enabled: boolean) =>

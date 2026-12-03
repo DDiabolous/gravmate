@@ -1,12 +1,12 @@
 import os from 'node:os';
 import path from 'node:path';
 
-export function getHaHomeDir(): string {
-  return process.env.HA_HOME_DIR || path.join(os.homedir(), '.handsome-antigravity');
+export function getGravMateHomeDir(): string {
+  return process.env.GRAVMATE_HOME_DIR || path.join(os.homedir(), '.gravmate');
 }
 
 export function getHaDistDir(): string {
-  return path.join(getHaHomeDir(), 'dist');
+  return path.join(getGravMateHomeDir(), 'dist');
 }
 
 export function getHaRuntimePath(): string {
@@ -14,9 +14,9 @@ export function getHaRuntimePath(): string {
 }
 
 export function getHaBackupsDir(): string {
-  return path.join(getHaHomeDir(), 'backups');
+  return path.join(getGravMateHomeDir(), 'backups');
 }
 
 export function getHaManifestPath(): string {
-  return path.join(getHaHomeDir(), 'manifest.json');
+  return path.join(getGravMateHomeDir(), 'manifest.json');
 }

@@ -1,15 +1,17 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readManifest, sha256File } from './backup.ts';
 import { locateAntigravityApp } from './locator.ts';
 import { applyPatch } from './patcher.ts';
-import { getHaHomeDir } from './paths.ts';
+import { getGravMateHomeDir } from './paths.ts';
 
-export const LAUNCHD_LABEL = 'com.handsome-antigravity.watch';
-export const WIN_TASK_NAME = 'HandsomeAntigravityWatch';
-export const SYSTEMD_UNIT_NAME = 'handsome-antigravity-watch.service';
+export const LAUNCHD_LABEL = 'com.gravmate.watch';
+export const WIN_TASK_NAME = 'GravMateWatch';
+export const WIN_RUN_REG_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+export const WIN_RUN_VALUE_NAME = 'GravMateWatch';
+export const SYSTEMD_UNIT_NAME = 'gravmate-watch.service';
 
 export interface AutoApplyOptions {
   appPath?: string;
@@ -25,7 +27,7 @@ export interface AutoApplyResult {
 }
 
 export function getAutostartLogPath(): string {
-  return path.join(getHaHomeDir(), 'autostart.log');
+  return path.join(getGravMateHomeDir(), 'autostart.log');
 }
 
 function appendLog(message: string): void {
@@ -182,7 +184,7 @@ export function buildLinuxSystemdUnit(opts: {
 
   return [
     '[Unit]',
-    'Description=Handsome Antigravity Auto-Reapply Watcher',
+    'Description=GravMate Auto-Reapply Watcher',
     'After=default.target',
     '',
     '[Service]',
@@ -202,6 +204,38 @@ export function getMacLaunchAgentPath(homeDir: string = os.homedir()): string {
 
 export function getLinuxSystemdUnitPath(homeDir: string = os.homedir()): string {
   return path.join(homeDir, '.config', 'systemd', 'user', SYSTEMD_UNIT_NAME);
+}
+
+export function getWindowsAutostartVbsPath(): string {
+  return path.join(getGravMateHomeDir(), 'autostart-watch.vbs');
+}
+
+function vbsQuote(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`;
+}
+
+export function buildWindowsAutostartVbs(opts: {
+  nodePath: string;
+  cliEntryPath: string;
+  locale: string;
+  appPath?: string;
+  runtimeSourcePath?: string;
+}): string {
+  const parts = [
+    `"${opts.nodePath}"`,
+    `"${opts.cliEntryPath}"`,
+    'watch',
+    '--locale',
+    opts.locale,
+    ...(opts.appPath ? ['--app-path', `"${opts.appPath}"`] : []),
+    ...(opts.runtimeSourcePath ? ['--runtime', `"${opts.runtimeSourcePath}"`] : []),
+  ];
+  const cmdLine = parts.join(' ');
+  return [
+    'Set sh = CreateObject("WScript.Shell")',
+    `sh.Run ${vbsQuote(cmdLine)}, 0, False`,
+    '',
+  ].join('\r\n');
 }
 
 export function installAutostart(opts: {
@@ -243,26 +277,45 @@ export function installAutostart(opts: {
   }
 
   if (process.platform === 'win32') {
-    const args = [
-      `"${opts.cliEntryPath}"`,
-      'watch',
-      '--locale',
+    const vbsPath = getWindowsAutostartVbsPath();
+    fs.mkdirSync(path.dirname(vbsPath), { recursive: true });
+    const vbs = buildWindowsAutostartVbs({
+      nodePath,
+      cliEntryPath: opts.cliEntryPath,
       locale,
-      ...(opts.appPath ? ['--app-path', `"${opts.appPath}"`] : []),
-      ...(opts.runtimeSourcePath ? ['--runtime', `"${opts.runtimeSourcePath}"`] : []),
-    ];
-    const cmd = `"${nodePath}" ${args.join(' ')}`;
+      appPath: opts.appPath,
+      runtimeSourcePath: opts.runtimeSourcePath,
+    });
+    fs.writeFileSync(vbsPath, vbs, 'utf8');
+
+    const regValue = `wscript.exe //B "${vbsPath}"`;
     execFileSync(
-      'schtasks',
-      ['/Create', '/TN', WIN_TASK_NAME, '/TR', cmd, '/SC', 'ONLOGON', '/F'],
+      'reg',
+      ['add', WIN_RUN_REG_KEY, '/v', WIN_RUN_VALUE_NAME, '/t', 'REG_SZ', '/d', regValue, '/f'],
       { stdio: 'ignore' },
     );
+
+    // Launch the watcher immediately in the background (no console window)
     try {
-      execFileSync('schtasks', ['/Run', '/TN', WIN_TASK_NAME], { stdio: 'ignore' });
+      const watchArgs = [
+        opts.cliEntryPath,
+        'watch',
+        '--locale',
+        locale,
+        ...(opts.appPath ? ['--app-path', opts.appPath] : []),
+        ...(opts.runtimeSourcePath ? ['--runtime', opts.runtimeSourcePath] : []),
+      ];
+      const child = spawn(nodePath, watchArgs, {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.unref();
     } catch {
-      // Task will run on next logon
+      // Watcher will still launch automatically on next logon
     }
-    return { platform: 'win32', target: WIN_TASK_NAME };
+
+    return { platform: 'win32', target: `${WIN_RUN_REG_KEY}\\${WIN_RUN_VALUE_NAME}` };
   }
 
   if (process.platform === 'linux') {
@@ -303,17 +356,33 @@ export function uninstallAutostart(): { platform: NodeJS.Platform; removed: bool
   }
 
   if (process.platform === 'win32') {
+    let removed = false;
+    try {
+      execFileSync('reg', ['delete', WIN_RUN_REG_KEY, '/v', WIN_RUN_VALUE_NAME, '/f'], {
+        stdio: 'ignore',
+      });
+      removed = true;
+    } catch {
+      // Ignore if registry value does not exist
+    }
+    const vbsPath = getWindowsAutostartVbsPath();
+    if (fs.existsSync(vbsPath)) {
+      fs.rmSync(vbsPath, { force: true });
+      removed = true;
+    }
+    // Also clean up any legacy scheduled task from earlier versions
     try {
       execFileSync('schtasks', ['/End', '/TN', WIN_TASK_NAME], { stdio: 'ignore' });
     } catch {
-      // Ignore if not running
+      // Ignore
     }
     try {
       execFileSync('schtasks', ['/Delete', '/TN', WIN_TASK_NAME, '/F'], { stdio: 'ignore' });
-      return { platform: 'win32', removed: true };
+      removed = true;
     } catch {
-      return { platform: 'win32', removed: false };
+      // Ignore
     }
+    return { platform: 'win32', removed };
   }
 
   if (process.platform === 'linux') {
@@ -354,12 +423,24 @@ export function getAutostartStatus(): {
   if (process.platform === 'win32') {
     let installed = false;
     try {
-      execFileSync('schtasks', ['/Query', '/TN', WIN_TASK_NAME], { stdio: 'ignore' });
+      execFileSync('reg', ['query', WIN_RUN_REG_KEY, '/v', WIN_RUN_VALUE_NAME], {
+        stdio: 'ignore',
+      });
       installed = true;
     } catch {
-      installed = false;
+      try {
+        execFileSync('schtasks', ['/Query', '/TN', WIN_TASK_NAME], { stdio: 'ignore' });
+        installed = true;
+      } catch {
+        installed = false;
+      }
     }
-    return { platform: 'win32', installed, target: WIN_TASK_NAME, logPath };
+    return {
+      platform: 'win32',
+      installed,
+      target: `${WIN_RUN_REG_KEY}\\${WIN_RUN_VALUE_NAME}`,
+      logPath,
+    };
   }
 
   if (process.platform === 'linux') {

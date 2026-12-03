@@ -43,7 +43,7 @@ export interface MainWorldSnapshot {
 type ExecMainWorldFn = (code: string) => Promise<unknown>;
 
 function getExecMainWorld(): ExecMainWorldFn | null {
-  const fn = (globalThis as unknown as { __HA_EXEC_MAIN_WORLD__?: unknown }).__HA_EXEC_MAIN_WORLD__;
+  const fn = (globalThis as unknown as { __GRAVMATE_EXEC_MAIN_WORLD__?: unknown }).__GRAVMATE_EXEC_MAIN_WORLD__;
   return typeof fn === 'function' ? (fn as ExecMainWorldFn) : null;
 }
 

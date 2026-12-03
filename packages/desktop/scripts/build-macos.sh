@@ -25,12 +25,42 @@ fi
 printf '%s  %s\n' "$node_sha" "$node_archive" | shasum -a 256 -c -
 tar -xzf "$node_archive" -C "$staging" "${node_release}/bin/node" "${node_release}/LICENSE"
 
-bundle_path="$staging/image/Handsome Antigravity.app"
+bundle_path="$staging/image/GravMate.app"
 contents="$bundle_path/Contents"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources/Licenses" "$output_dir"
 cp packages/desktop/Info.plist "$contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$contents/Info.plist"
 plutil -lint "$contents/Info.plist"
+
+desktop=packages/desktop
+swiftc -O "$desktop/src/GravMateMark.swift" "$desktop/scripts/render-icons.swift" -o "$staging/render-icons"
+"$staging/render-icons" "$staging"
+for appearance in Light Dark; do
+  sips -z 128 128 "$staging/AppIcon${appearance}.png" --out "$contents/Resources/AppIcon${appearance}.png" >/dev/null
+done
+
+macos_sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+if [[ "${macos_sdk_version%%.*}" -ge 26 ]] && xcrun --find actool >/dev/null 2>&1; then
+  composer="$staging/AppIcon.icon"
+  mkdir -p "$composer/Assets"
+  cp "$desktop/assets/icon.json" "$composer/"
+  cp "$staging/MarkLight.png" "$staging/MarkDark.png" "$composer/Assets/"
+  xcrun actool "$composer" --compile "$contents/Resources" --platform macosx \
+    --minimum-deployment-target 13.0 --app-icon AppIcon --target-device mac \
+    --output-partial-info-plist "$staging/IconInfo.plist" --output-format human-readable-text
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleIconName string AppIcon' "$contents/Info.plist"
+fi
+
+icon_source="$staging/AppIconLight.png"
+iconset="$staging/AppIcon.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+  retina_size=$((size * 2))
+  sips -z "$size" "$size" "$icon_source" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z "$retina_size" "$retina_size" "$icon_source" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
+
 cp "$staging/$node_release/bin/node" "$contents/Helpers/node"
 cp "$staging/$node_release/LICENSE" "$contents/Resources/Licenses/Node.js.txt"
 
@@ -61,14 +91,14 @@ for (const directory of packageDirs) {
 }
 NODE
 
-swiftc -O -parse-as-library -target arm64-apple-macos13.0 packages/desktop/src/main.swift -o "$contents/MacOS/HandsomeAntigravity"
+swiftc -O -parse-as-library -target arm64-apple-macos13.0 "$desktop/src/main.swift" "$desktop/src/GravMateMark.swift" -o "$contents/MacOS/GravMate"
 codesign --force --sign - "$contents/Helpers/node"
 codesign --force --sign - "$bundle_path"
 codesign --verify --deep --strict "$bundle_path"
 
 ln -s /Applications "$staging/image/Applications"
-dmg="Handsome-Antigravity-${version}-macOS-arm64.dmg"
-hdiutil create -quiet -volname "Handsome Antigravity" -srcfolder "$staging/image" -format UDZO "$staging/$dmg"
+dmg="GravMate-${version}-macOS-arm64.dmg"
+hdiutil create -volname "GravMate" -srcfolder "$staging/image" -format UDZO "$staging/$dmg"
 hdiutil verify "$staging/$dmg"
 mv -f "$staging/$dmg" "$output_dir/$dmg"
 printf '安装包 %s\n' "$output_dir/$dmg"

@@ -1,10 +1,10 @@
 import { pathToFileURL } from 'node:url';
 
-export const MARKER_START = '<!-- handsome-antigravity:start -->';
-export const MARKER_END = '<!-- handsome-antigravity:end -->';
+export const MARKER_START = '<!-- gravmate:start -->';
+export const MARKER_END = '<!-- gravmate:end -->';
 
-export const JS_MARKER_START = '/* handsome-antigravity:start */';
-export const JS_MARKER_END = '/* handsome-antigravity:end */';
+export const JS_MARKER_START = '/* gravmate:start */';
+export const JS_MARKER_END = '/* gravmate:end */';
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -65,10 +65,17 @@ export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string
     `    if (typeof require === 'function') {`,
     `      var __haElectron = require('electron');`,
     `      if (__haElectron && __haElectron.ipcRenderer && typeof __haElectron.ipcRenderer.invoke === 'function') {`,
-    `        globalThis.__HA_IPC_INVOKE__ = __haElectron.ipcRenderer.invoke.bind(__haElectron.ipcRenderer);`,
+    `        globalThis.__GRAVMATE_IPC_INVOKE__ = __haElectron.ipcRenderer.invoke.bind(__haElectron.ipcRenderer);`,
+    `      }`,
+    `      if (__haElectron && __haElectron.ipcRenderer && typeof __haElectron.ipcRenderer.on === 'function') {`,
+    `        globalThis.__GRAVMATE_IPC_ON__ = function(channel, listener) {`,
+    `          var wrapped = function(_e, payload) { listener(payload); };`,
+    `          __haElectron.ipcRenderer.on(channel, wrapped);`,
+    `          return function() { __haElectron.ipcRenderer.removeListener(channel, wrapped); };`,
+    `        };`,
     `      }`,
     `      if (__haElectron && __haElectron.webFrame && typeof __haElectron.webFrame.executeJavaScript === 'function') {`,
-    `        globalThis.__HA_EXEC_MAIN_WORLD__ = function(code) {`,
+    `        globalThis.__GRAVMATE_EXEC_MAIN_WORLD__ = function(code) {`,
     `          return __haElectron.webFrame.executeJavaScript(code, true);`,
     `        };`,
     `      }`,
@@ -85,7 +92,7 @@ export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string
     `  try {`,
     runtimeCode,
     `  } catch (err) {`,
-    `    console.error('[handsome-antigravity] runtime error:', err);`,
+    `    console.error('[gravmate] runtime error:', err);`,
     `  }`,
     `})();`,
     JS_MARKER_END,

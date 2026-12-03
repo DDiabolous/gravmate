@@ -72,7 +72,7 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
 
   const runtimeCode = fs.readFileSync(runtimePath, 'utf8');
   const manifest = ensureBackup(loc.asarPath, loc.version);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'handsome-antigravity-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-'));
   const tmpAsar = path.join(tmpDir, 'app.asar');
 
   try {

@@ -1,5 +1,11 @@
 [
   {
+    "pattern": "^No settings match\\s+[\"“](.+?)[\"”]\\.?$",
+    "flags": "i",
+    "replace": "\"$1\"과(와) 일치하는 설정이 없습니다",
+    "description": "Empty settings search result"
+  },
+  {
     "pattern": "^(\\d+)\\s+files?\\s+changed$",
     "flags": "i",
     "replace": "$1개 파일 수정됨",
@@ -34,6 +40,12 @@
     "flags": "i",
     "replace": "$1개 오류",
     "description": "Error count"
+  },
+  {
+    "pattern": "^Error ID:\\s*([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:-\\d+)?)$",
+    "flags": "i",
+    "replace": "오류 ID: $1",
+    "description": "Execution error ID"
   },
   {
     "pattern": "^(\\d+)\\s+warnings?$",

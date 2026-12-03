@@ -1,3 +1,9 @@
+import {
+  APPEARANCE_IPC_MARKER,
+  buildMainProcessAppearanceIpcSnippet,
+  patchLoadingOverlaySource,
+} from './appearance-ipc.ts';
+import { prependProxyBootstrapToMain } from './network-proxy-ipc.ts';
 import { buildMainProcessUsageIpcSnippet } from './session-usage-ipc.ts';
 import { DESKTOP_SHELL_DATA } from './desktop-shell-data.ts';
 
@@ -32,7 +38,7 @@ function buildMenuHelper(locale: string): string {
   const hidePrefix = `${f.hide ?? '隐藏'} `;
   const quitPrefix = `${f.quit ?? data.menuLabels.Quit ?? '退出'} `;
   return `
-function haLocalizeMenu(menu) {
+function gravmateLocalizeMenu(menu) {
     const name = electron_1.app.name;
     const labels = new Map(Object.entries(${JSON.stringify(data.menuLabels)}));
     labels.set('About ' + name, '${aboutPrefix}' + name);
@@ -69,21 +75,29 @@ function haLocalizeMenu(menu) {
 }
 
 export function isDesktopShellFile(file: string): boolean {
-  return file === 'dist/menu.js' || Object.keys(DESKTOP_SHELL_DATA).some((locale) =>
-    Object.hasOwn(DESKTOP_SHELL_DATA[locale]!.fragments, file),
+  return (
+    file === 'dist/menu.js' ||
+    file === 'dist/loadingOverlay.js' ||
+    Object.keys(DESKTOP_SHELL_DATA).some((locale) =>
+      Object.hasOwn(DESKTOP_SHELL_DATA[locale]!.fragments, file),
+    )
   );
 }
 
 export function localizeDesktopShell(file: string, source: string, locale?: string): string {
+  if (file === 'dist/loadingOverlay.js') {
+    return patchLoadingOverlaySource(source);
+  }
+
   const resolved = resolveShellLocale(locale);
   const data = DESKTOP_SHELL_DATA[resolved]!;
 
   if (file === 'dist/menu.js') {
     const publish = 'electron_1.Menu.setApplicationMenu(menu);';
-    if (!source.includes(publish) || source.includes('function haLocalizeMenu(menu)')) return source;
+    if (!source.includes(publish) || source.includes('function gravmateLocalizeMenu(menu)')) return source;
     const markers = menuLocaleFragments(resolved);
     return source
-      .replace(publish, `haLocalizeMenu(menu);\n    ${publish}`)
+      .replace(publish, `gravmateLocalizeMenu(menu);\n    ${publish}`)
       .replace("item.label === 'View'", `item.label === 'View' || item.label === '${markers.view}'`)
       .replace(
         'item.label === submenuLabel',
@@ -97,8 +111,14 @@ export function localizeDesktopShell(file: string, source: string, locale?: stri
   for (const [english, localized] of Object.entries(data.fragments[file] ?? {})) {
     source = source.replaceAll(english, () => localized);
   }
-  if (file === 'dist/main.js' && !source.includes('__HA_USAGE_IPC_INSTALLED__')) {
-    source += buildMainProcessUsageIpcSnippet();
+  if (file === 'dist/main.js') {
+    source = prependProxyBootstrapToMain(source);
+    if (!source.includes('__GRAVMATE_USAGE_IPC_INSTALLED__')) {
+      source += buildMainProcessUsageIpcSnippet();
+    }
+    if (!source.includes(APPEARANCE_IPC_MARKER)) {
+      source += buildMainProcessAppearanceIpcSnippet();
+    }
   }
   return source;
 }

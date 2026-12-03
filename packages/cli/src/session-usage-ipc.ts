@@ -1221,10 +1221,10 @@ export function readGlobalUsage(
  */
 export function buildMainProcessUsageIpcSnippet(): string {
   return `
-/* handsome-antigravity:usage-ipc:start */
+/* gravmate:usage-ipc:start */
 ;(function __haInstallUsageIpc__() {
-  if (globalThis.__HA_USAGE_IPC_INSTALLED__) return;
-  globalThis.__HA_USAGE_IPC_INSTALLED__ = true;
+  if (globalThis.__GRAVMATE_USAGE_IPC_INSTALLED__) return;
+  globalThis.__GRAVMATE_USAGE_IPC_INSTALLED__ = true;
   try {
     const electronMod = require('electron');
     const fsMod = require('fs');
@@ -1806,6 +1806,21 @@ export function buildMainProcessUsageIpcSnippet(): string {
       return nowMs - rangeDays * 24 * 60 * 60 * 1000;
     }
 
+    function toLocalDateKey(tsMs) {
+      const d = new Date(tsMs);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return y + '-' + m + '-' + day;
+    }
+
+    function getHeatmapCutoffMs(nowMs, totalDays) {
+      const d = new Date(nowMs);
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - (totalDays - 1));
+      return d.getTime();
+    }
+
     function readDbGlobalRecords(dbPath, fallbackMtimeMs) {
       const stamp = [dbPath, dbPath + '-wal'].map((p) => {
         try { const s = fsMod.statSync(p); return s.mtimeMs + ':' + s.size; } catch (_) { return ''; }
@@ -1869,15 +1884,19 @@ export function buildMainProcessUsageIpcSnippet(): string {
       const days = typeof rangeDays === 'number' && Number.isFinite(rangeDays) ? rangeDays : 7;
       const nowMs = Date.now();
       const cutoffMs = getRangeCutoffMs(days, nowMs);
+      const heatmapCutoffMs = getHeatmapCutoffMs(nowMs, 189);
+      const scanCutoffMs = cutoffMs > 0 ? Math.min(cutoffMs, heatmapCutoffMs) : 0;
       const appDataDir = process.env.ANTIGRAVITY_APP_DATA_DIR || pathMod.join(osMod.homedir(), '.gemini', 'antigravity');
       const convDir = pathMod.join(appDataDir, 'conversations');
       if (!DatabaseSync || !fsMod.existsSync(convDir)) {
-        return { rangeDays: days, conversationCount: 0, totalRequests: 0, uncachedTokens: 0, totalTokens: 0, inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, cacheHitRate: 0, avgTps: null, totalCostUsd: 0, cacheDropCount: 0, models: [], updatedAt: nowMs };
+        return { rangeDays: days, conversationCount: 0, totalRequests: 0, uncachedTokens: 0, totalTokens: 0, inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, cacheHitRate: 0, avgTps: null, totalCostUsd: 0, cacheDropCount: 0, models: [], daily: [], hourly: days === 1 ? [] : undefined, updatedAt: nowMs };
       }
       let files = [];
       try { files = fsMod.readdirSync(convDir).filter((f) => f.endsWith('.db')); } catch (_) {}
       let conversationCount = 0, totalRequests = 0, inputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, outputTokens = 0, totalSpeedTokens = 0, totalSpeedMs = 0, totalCostUsd = 0, cacheDropCount = 0;
       const byModel = new Map();
+      const byDay = new Map();
+      const hourly = days === 1 ? Array.from({ length: 24 }, (_, hour) => ({ hour, requests: 0, uncachedTokens: 0, totalTokens: 0, costUsd: 0 })) : null;
       for (const file of files) {
         const dbPath = pathMod.join(convDir, file);
         let mtimeMs = 0;
@@ -1885,12 +1904,32 @@ export function buildMainProcessUsageIpcSnippet(): string {
           mtimeMs = fsMod.statSync(dbPath).mtimeMs;
           try { const w = fsMod.statSync(dbPath + '-wal'); if (w.mtimeMs > mtimeMs) mtimeMs = w.mtimeMs; } catch (_) {}
         } catch (_) { continue; }
-        if (cutoffMs > 0 && mtimeMs < cutoffMs) continue;
+        if (scanCutoffMs > 0 && mtimeMs < scanCutoffMs) continue;
         const records = readDbGlobalRecords(dbPath, mtimeMs);
         let matched = false;
         for (const r of records) {
+          const rUncached = r.inputTokens + r.cacheWriteTokens + r.outputTokens;
+          const rTotal = r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens;
+          if (r.timestampMs >= heatmapCutoffMs) {
+            const dk = toLocalDateKey(r.timestampMs);
+            let dayBucket = byDay.get(dk);
+            if (!dayBucket) { dayBucket = { date: dk, requests: 0, uncachedTokens: 0, totalTokens: 0, costUsd: 0 }; byDay.set(dk, dayBucket); }
+            dayBucket.requests += 1;
+            dayBucket.uncachedTokens += rUncached;
+            dayBucket.totalTokens += rTotal;
+            dayBucket.costUsd += r.costUsd;
+          }
           if (cutoffMs > 0 && r.timestampMs < cutoffMs) continue;
           matched = true;
+          if (hourly) {
+            const hr = new Date(r.timestampMs).getHours();
+            if (hr >= 0 && hr < 24) {
+              hourly[hr].requests += 1;
+              hourly[hr].uncachedTokens += rUncached;
+              hourly[hr].totalTokens += rTotal;
+              hourly[hr].costUsd += r.costUsd;
+            }
+          }
           totalRequests += 1;
           inputTokens += r.inputTokens;
           cacheReadTokens += r.cacheReadTokens;
@@ -1931,13 +1970,14 @@ export function buildMainProcessUsageIpcSnippet(): string {
           costUsd: m.costUsd
         };
       }).sort((a, b) => b.uncachedTokens - a.uncachedTokens || b.requests - a.requests);
-      return { rangeDays: days, conversationCount, totalRequests, uncachedTokens, totalTokens, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, cacheHitRate, avgTps, totalCostUsd, cacheDropCount, models, updatedAt: nowMs };
+      const daily = [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+      return { rangeDays: days, conversationCount, totalRequests, uncachedTokens, totalTokens, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, cacheHitRate, avgTps, totalCostUsd, cacheDropCount, models, daily, hourly: hourly || undefined, updatedAt: nowMs };
     }
 
-    electronMod.ipcMain.handle('ha:get-session-usage', (_event, conversationId) => readUsage(conversationId));
-    electronMod.ipcMain.handle('ha:get-global-usage', (_event, rangeDays) => readGlobalUsage(rangeDays));
+    electronMod.ipcMain.handle('gravmate:get-session-usage', (_event, conversationId) => readUsage(conversationId));
+    electronMod.ipcMain.handle('gravmate:get-global-usage', (_event, rangeDays) => readGlobalUsage(rangeDays));
   } catch (_) {}
 })();
-/* handsome-antigravity:usage-ipc:end */
+/* gravmate:usage-ipc:end */
 `;
 }
