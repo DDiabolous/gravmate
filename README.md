@@ -7,7 +7,7 @@
 
   <h1>GravMate</h1>
 
-  <p><strong>面向 Antigravity 2.0 的多语言本地化、动态视觉主题、互动宠物伴侣与本地遥测增强套件</strong></p>
+  <p><strong>让 Antigravity 2.0 更顺手。切换界面语言和主题、养一只互动桌宠，也能随时查看上下文与用量。</strong></p>
 
   <p>
     <strong>简体中文</strong> &nbsp;|&nbsp; <a href="README.en.md">English</a>
@@ -15,7 +15,7 @@
 
   <p>
     <a href="https://www.npmjs.com/package/gravmate"><img src="https://img.shields.io/npm/v/gravmate?color=7C8CFF&label=npm" alt="npm version" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-A86BFF.svg" alt="License: MIT" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A86BFF.svg" alt="License: Apache 2.0" /></a>
     <a href="https://github.com/DDiabolous/gravmate/releases"><img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-6D7BFF" alt="支持平台" /></a>
     <a href="#核心功能"><img src="https://img.shields.io/badge/Antigravity-2.0%2B-EC6AC8" alt="Antigravity 2.0+" /></a>
     <a href="#核心功能"><img src="https://img.shields.io/badge/Locales-zh--CN%20%7C%20zh--TW%20%7C%20en%20%7C%20ja%20%7C%20ko-F5B951" alt="支持语言" /></a>
@@ -40,7 +40,7 @@
     <td colspan="2" align="center">
       <img src="docs/images/hero-workspace.png" alt="GravMate 深色模式完整工作区：Gemini 星耀主题、多语言本地化、侧边栏配额底栏与互动宠物" width="840" />
       <br />
-      <sub><strong>深色模式 · Gemini 星耀主题工作区</strong> — 动态星海与漫游光晕、全界面本地化、侧边栏配额底栏与 Gemini 互动宠物</sub>
+      <sub><strong>深色模式 · Gemini 星耀主题工作区</strong> — 星海背景、流光输入框、侧边栏配额与 Gemini 互动宠物</sub>
     </td>
   </tr>
   <tr>
@@ -68,39 +68,48 @@
 
 ## 核心功能
 
-### 1. 全界面与桌面原生本地化
-- 通过预加载脚本注入轻量运行时，结合 `MutationObserver` 实时翻译侧边栏、对话区、设置页、模型提示及动态步骤文案。
-- 同步本地化原生系统菜单、更新提示、安装向导与退出确认弹窗。
-- 可在 **设置 → 外观（Settings → Appearance）** 中即时切换 **简体中文 / 繁體中文 / English / 日本語 / 한국어**；桌面原生菜单与弹窗语言由 `apply --locale` 决定。
+### 五种界面语言
 
-### 2. 动态视觉主题与互动宠物伴侣
-- **5 套内置浅/深双色主题**（独立漫游动态光晕 + 启动动画 + 输入框装饰 + 宠物气泡，支持导入标准 `.zip` 主题包）：
-  | 主题 | 视觉风格 |
-  | --- | --- |
-  | **Gemini 星耀** (`gemini`) | 旗舰深空星海、漫游星辉光晕、棱镜流光输入框与顶部星耀微光丝带 |
-  | **柔光极光** (`aurora`) | 天青、靛蓝、紫罗兰与柔粉四色独立轨道缓慢交错流转 |
-  | **星轨网格** (`orbit`) | 中心柔化点阵蓝图配合轻盈漫游的角落微光 |
-  | **静谧森雾** (`forest`) | 翡翠、薄荷与晨光斑驳的森林薄雾氛围 |
-  | **琥珀流光** (`amber`) | 琥珀、蜜金、暖橘与香槟色温润流光 |
-- **Gemini 互动宠物伴侣**：内置喝可乐、吃薯片、摸摸头等自定义动作与个性化思考/工具状态气泡，支持 **应用内（输入框上沿）** 与 **系统级桌面悬浮** 双向状态同步，支持导入标准 `.zip` 宠物包。
-- **原生级设置控件融合**：外观页分段按钮、开关与下拉菜单按 Antigravity 原生浅/深色采样参数像素级对齐。
+在 **设置 → 外观** 即时切换简体中文、繁體中文、English、日本語和 한국어。侧边栏、对话区、设置、模型选择和任务步骤会随之更新。桌面原生菜单、更新提示和退出确认等弹窗使用应用补丁时指定的语言，修改后重新应用补丁即可。
 
-### 3. 本地 SQLite 会话遥测与用量统计
-> 纯本地只读读取 `~/.gemini/antigravity/conversations/*.db`，不上传任何数据。
+### 动态主题与自定义外观
 
-- **输入框上下文指示器**：环形占比与剩余空间、分类明细（对话历史 / 工具定义 / 系统提示 / 技能 / 子智能体 / 插件）、压缩次数与会话参考费用。
-- **输出吞吐速度**：实时展示最近一次模型调用速度、会话平均 `tok/s` 与首字延迟（TTFT）。
-- **每轮回复统计徽章**：展示本轮净消耗 token 与 TTFT，悬浮展开输入 / 输出（含思考）/ 缓存命中率 / 生成耗时 / 工具耗时 / 平均速度 / 参考费用 / 重试次数；**掉缓存重传时自动剔除重传的历史上下文**，仅统计本轮净新增消耗。
-- **设置 → 模型本地用量看板**：支持今日 / 7 天 / 30 天 / 全部周期汇总、26 周每日热力图、24 小时分时活跃条与分模型占比明细。
+在 **设置 → 外观 → 主题** 切换预设或预览启动动画。五套主题均适配浅色和深色模式，也可以随时切回「原生默认」。
 
-### 4. 侧边栏配额底栏与模型弹窗净化
-- 侧边栏底部实时展示 `Gemini` 与 `Claude / GPT` 的 **5 小时 / 每周剩余配额**进度条与重置倒计时，集成真实账号头像、套餐徽章及设置直达入口。
-- 隐藏模型选择弹窗底部低频的「查看用量」与升级横幅，保留原生模型列表与思考强度选择体验。
+| 主题 | 视觉风格 |
+| --- | --- |
+| **Gemini 星耀** | 星海背景、流光输入框和顶部星辉丝带 |
+| **柔光极光** | 青蓝、靛紫和柔粉色光晕缓慢漫游 |
+| **星轨网格** | 点阵网格与柔和的角落光影 |
+| **静谧森雾** | 翡翠、薄荷与晨光色的动态薄雾 |
+| **琥珀流光** | 暖金、蜜橙与香槟色的流动光晕 |
 
-### 5. 自动探测、无损还原与更新自愈
-- 支持 **macOS / Windows / Linux** 自动路径探测与版本读取；首次 `apply` 自动备份原始 `app.asar` 并记录 SHA-256 校验值，支持一键 `restore` 无损还原。
-- 提供 `watch` 与 `autostart`（macOS `LaunchAgent` / Windows 计划任务 / Linux `systemd --user`），Antigravity 更新覆盖补丁后自动在应用退出时重新应用。
-- 提供免 Node.js 的桌面客户端（macOS 原生 Swift 菜单栏应用、Windows 原生图形安装包）；Linux 平台通过 npm 或源码方式使用。
+自定义主题包可以组合启动图或视频、独立的浅色／深色背景、输入框边框和宠物气泡。可用示例包试装，也可以用仓库内的 Agent Skill 制作自己的主题包。见[自定义主题与宠物包](#自定义主题与宠物包)。
+
+### 互动宠物与 Codex 宠物同步
+
+- **陪你等任务完成**。内置 Gemini 会随 AI 思考、工具调用和任务完成切换动作或状态气泡。右键点击可喂可乐、喂薯片或摸摸头。
+- **应用内与桌面两种模式**。宠物可以待在输入框上沿，也可以切换到可拖动的桌面悬浮窗。可调节活跃度、关闭气泡或暂时隐藏宠物。
+- **把已有宠物带过来**。在 **设置 → 外观 → 宠物伴侣** 点击「同步 Codex 宠物」，从 `~/.codex/pets`、设定后的 `$CODEX_HOME/pets` 和检测到的全局 npm 宠物包导入兼容的本地宠物。也可以手动选取宠物 ZIP，或使用 CLI 导入指定目录。
+
+### 上下文、用量与配额
+
+| 在哪里看 | 可以看到什么 |
+| --- | --- |
+| **输入框** | 上下文占比与剩余空间、历史消息和工具等分类占用、压缩次数、会话参考费用，以及实时输出速度和首字延迟（TTFT） |
+| **每轮回复** | 本轮净消耗 token、缓存命中率、生成与工具耗时、参考费用和重试次数。掉缓存后的历史上下文重传会从本轮净新增用量中剔除 |
+| **设置 → 模型与用量** | 今日、7 天、30 天与全部用量汇总，26 周活跃热力图、24 小时分时活跃和分模型占比 |
+| **侧边栏底部** | Gemini 与 Claude / GPT 的 5 小时和每周剩余配额、重置倒计时，以及账号与设置入口 |
+
+用量统计只读本地 SQLite 会话数据库 `~/.gemini/antigravity/conversations/*.db`，统计数据保留在本机。模型选择器保留原生模型与思考强度选项，并隐藏底部的用量和升级横幅。
+
+### 代理、备份与更新自动恢复
+
+- **自动代理优化**。在 macOS 和 Windows 读取系统代理，Linux 可通过代理环境变量提供配置。GravMate 会把代理传给 Antigravity 的语言服务子进程，无需为此启用系统级 TUN。切换设置后需重启 Antigravity。
+- **备份与无损还原**。自动探测安装位置。首次应用时备份原始 `app.asar`，还原前校验 SHA-256，并兼容旧版备份清单。
+- **更新后自动恢复**。启用 `autostart` 后，监听器等 Antigravity 退出再重新应用被更新覆盖的补丁。支持 macOS LaunchAgent、Windows 计划任务和 Linux 用户级 systemd。
+
+Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。安装在 Program Files 时，请以管理员身份手动应用补丁。
 
 ---
 
@@ -110,14 +119,17 @@
 
 | 方式 | 适用平台 | 使用场景 |
 | --- | --- | --- |
-| **桌面客户端**（免 Node.js） | macOS (DMG) / Windows (EXE) | 开箱即用，内置 Node.js 与图形界面 |
+| **独立客户端**（免装 Node.js） | macOS Apple 芯片 / Windows x64 / Linux x64 | 图形管理器或 Linux 便携脚本 |
 | **npm 包**（`gravmate`） | macOS / Windows / Linux | 终端一键管理（Linux 推荐），需 Node.js 22+ |
 | **从源码运行** | macOS / Windows / Linux | 修改词典、二次开发或本地启动，需 Node.js 22+ |
 
 ### 方式一：桌面客户端（GravMate）
-- **macOS**：打开 `GravMate-0.1.0-macOS-arm64.dmg`，将 **GravMate** 拖入「应用程序」，点击菜单栏猫耳星标图标即可一键应用、还原、重启、开启更新自愈与登录自启。
-- **Windows**：直接运行 **`GravMate-0.1.0-Windows-x64-Setup.exe`** 安装使用，免安装 Node.js。
-- **Linux**：不提供独立桌面安装包，请使用下方的 **npm 包** 或 **从源码运行** 方式。
+
+在 [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) 查看已发布的安装包，也可以按[开发与打包](#开发与打包)自行构建。
+
+- **macOS（Apple 芯片，macOS 13+）**：打开 DMG，将 **GravMate** 拖入「应用程序」，从菜单栏打开管理器，可应用补丁、还原原版、重启 Antigravity 与开启更新自动恢复。
+- **Windows（x64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。左键打开面板，右键可应用或还原补丁、刷新状态、切换自动恢复与代理优化，或退出管理器。
+- **Linux（x64）**：便携包可从源码构建。解压后运行 `./gravmate.sh`。已安装 `zenity` 时显示图形菜单，否则使用终端菜单。
 
 > 从 CLI 切换过来时，如已启用后台监听，请先执行 `gravmate autostart uninstall`。
 
@@ -129,6 +141,8 @@ gravmate apply --locale zh-CN
 ```
 - 还原原始应用：`gravmate restore`
 - 卸载 CLI：`gravmate autostart uninstall && npm uninstall -g gravmate`
+
+更新 GravMate 后，完全退出 Antigravity，再执行 `gravmate apply` 并重新打开应用，让新运行时生效。若要切回官方原版，先关闭自动恢复服务，再还原补丁。
 
 ### 方式三：从源码运行
 ```bash
@@ -142,7 +156,7 @@ npm run build
 # 2. 查看检测到的 Antigravity 路径、版本与补丁状态
 npm run gravmate -- status
 
-# 3. 备份并应用补丁（默认 zh-CN；可选 zh-TW / ja-JP / ko-KR）
+# 3. 备份并应用补丁（这里选用简体中文）
 npm run gravmate -- apply --locale zh-CN
 
 # 4. 修改词典或代码后，同步运行时并重新应用补丁
@@ -183,9 +197,19 @@ npm run gravmate -- watch
 
 ## 自定义主题与宠物包
 
-支持在 **设置 → 外观** 中直接导入 `.zip` 主题包与宠物包：
-- 格式规范与开发指南：[docs/theme-spec.md](docs/theme-spec.md) · [English Spec](docs/theme-spec.en.md)
-- 官方标准示例包：[assets/gemini/](assets/gemini/)（含 `gemini-theme.zip`、`gemini-pet.zip` 及完整源码）
+| 你想做什么 | 操作 |
+| --- | --- |
+| 试用现成主题 | 下载 [Gemini 主题 ZIP](assets/gemini/gemini-theme.zip)，在 **设置 → 外观 → 主题** 点击导入 |
+| 试用现成宠物 | 下载 [Gemini 宠物 ZIP](assets/gemini/gemini-pet.zip)，在 **设置 → 外观 → 宠物伴侣** 点击导入 |
+| 导入已安装的 Codex 宠物 | 点击 **同步 Codex 宠物**，或执行 `gravmate pet sync-codex`，再在「当前宠物」中选择 |
+| 导入本地宠物目录 | 执行 `gravmate pet sync-codex --from "/path/to/pet"`。用 `gravmate pet list` 查看已安装的自定义宠物 |
+
+仓库提供两个 Agent Skills。把想要的外观或角色告诉你的 Agent，再将它生成的 ZIP 导回 GravMate。
+
+- [gravmate-theme-creator](.agents/skills/gravmate-theme-creator/SKILL.md) 根据配色和风格构建主题素材，校验并打包。
+- [gravmate-pet-creator](.agents/skills/gravmate-pet-creator/SKILL.md) 根据角色设定制作动画，组装 8×9 精灵图和可选互动动作，再校验并打包。
+
+在支持项目级 Skills 的 Agent 中打开仓库即可使用。也可以按所用 Agent 的方式安装这两个 Skill。手动制作资源包时参阅 [中文格式规范](docs/theme-spec.md) · [English spec](docs/theme-spec.en.md)。
 
 ## 目录结构
 
@@ -211,12 +235,12 @@ packages/
 │       ├── locator.ts              # macOS / Windows / Linux 安装路径与版本自动探测
 │       ├── patcher.ts / backup.ts  # app.asar 备份、注入、校验与无损还原
 │       ├── desktop-shell.ts        # 原生桌面菜单、启动页与弹窗补丁
-│       ├── appearance-ipc.ts       # 主进程主题/宠物包导入、桌面悬浮宠物窗口与状态同步 IPC
+│       ├── appearance-ipc.ts       # 主题与宠物包导入、Codex 宠物导入、桌宠窗口与状态 IPC
 │       ├── session-usage-ipc.ts    # 主进程 node:sqlite 只读遥测 IPC
 │       └── autostart.ts            # 跨平台更新监听与自启管理（watch / autostart）
 └── desktop/                        # 免 Node.js 独立客户端（GravMate）
     ├── src/                        # macOS 原生 Swift 菜单栏客户端 + 跨平台 patch-helper.ts
-    └── scripts/                    # macOS (.dmg) / Windows (.exe) 打包脚本
+    └── scripts/                    # macOS、Windows 和 Linux 打包脚本
 ```
 
 </details>
@@ -227,7 +251,7 @@ packages/
 # 类型检查、构建、单元测试与同步运行时
 npm run typecheck && npm run build && npm test && npm run sync
 
-# 打包 npm 包到 .tmp/npm-dist/gravmate-0.1.0.tgz
+# 打包 npm 包到 .tmp/npm-dist/gravmate-1.0.0.tgz
 npm run pack:cli
 
 # 分别构建 macOS / Windows 客户端到 .tmp/desktop-dist/
@@ -236,10 +260,17 @@ npm run build:desktop:win
 
 # 或一次性构建 macOS + Windows 安装包
 npm run build:desktop:all
+
+# 构建 Linux x64 便携包
+bash packages/desktop/scripts/build-linux.sh
 ```
 
-产物位于 `.tmp/desktop-dist/`：`GravMate-0.1.0-macOS-arm64.dmg`、`GravMate-0.1.0-Windows-x64-Setup.exe`（均内置校验后的 Node.js 运行时与最新 `runtime.js`）。
+桌面产物位于 `.tmp/desktop-dist/`，均包含 Node.js 运行时和构建好的补丁。
+
+- macOS：`GravMate-1.0.0-macOS-arm64.dmg`
+- Windows：`GravMate-1.0.0-Windows-x64-Setup.exe`
+- Linux：`GravMate-1.0.0-Linux-x64.tar.gz`
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目采用 [Apache License 2.0](LICENSE) 开源。

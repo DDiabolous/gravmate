@@ -104,6 +104,17 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
     );
 
     if (patchedFiles.length === 0) {
+      // If backup itself already contains the exact latest patch markers, treat as already up-to-date
+      const currentSha = sha256File(loc.asarPath);
+      if (manifest.patchedSha256 && currentSha === manifest.patchedSha256) {
+        return {
+          asarPath: loc.asarPath,
+          version: loc.version,
+          runtimePath,
+          patchedFiles: manifest.patchedHtmlFiles ?? [],
+          backupPath: manifest.backupPath,
+        };
+      }
       throw new Error('没有生成可应用的补丁。');
     }
 
@@ -236,8 +247,8 @@ export function getStatus(options: { appPath?: string } = {}): StatusResult {
   const loc = locateAntigravityApp(options.appPath);
   const runtimePath = getHaRuntimePath();
   const runtimeSynced = fs.existsSync(runtimePath);
-  const manifest = readManifest();
   const currentHash = sha256File(loc.asarPath);
+  const manifest = readManifest(loc.asarPath, currentHash);
 
   const hasBackup = Boolean(manifest && fs.existsSync(manifest.backupPath));
   const isPatched = Boolean(

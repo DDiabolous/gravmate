@@ -7,7 +7,7 @@
 
   <h1>GravMate</h1>
 
-  <p><strong>All-in-one localization, animated visual themes, interactive pet companion &amp; local usage analytics for Antigravity 2.0</strong></p>
+  <p><strong>Make Antigravity 2.0 yours with a localized interface, animated themes, an interactive desktop pet, and local usage stats.</strong></p>
 
   <p>
     <a href="README.md">简体中文</a> &nbsp;|&nbsp; <strong>English</strong>
@@ -15,7 +15,7 @@
 
   <p>
     <a href="https://www.npmjs.com/package/gravmate"><img src="https://img.shields.io/npm/v/gravmate?color=7C8CFF&label=npm" alt="npm version" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-A86BFF.svg" alt="License: MIT" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A86BFF.svg" alt="License: Apache 2.0" /></a>
     <a href="https://github.com/DDiabolous/gravmate/releases"><img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-6D7BFF" alt="Platforms" /></a>
     <a href="#key-features"><img src="https://img.shields.io/badge/Antigravity-2.0%2B-EC6AC8" alt="Antigravity 2.0+" /></a>
     <a href="#key-features"><img src="https://img.shields.io/badge/Locales-zh--CN%20%7C%20zh--TW%20%7C%20en%20%7C%20ja%20%7C%20ko-F5B951" alt="Supported Locales" /></a>
@@ -40,7 +40,7 @@
     <td colspan="2" align="center">
       <img src="docs/images/hero-workspace.png" alt="GravMate Dark Mode Workspace with Gemini Starlight Theme & Pet Companion" width="840" />
       <br />
-      <sub><strong>Dark Mode · Gemini Starlight Workspace</strong> — Animated starfield &amp; drifting aura orbs, localized UI, sidebar quota footer &amp; interactive pet companion</sub>
+      <sub><strong>Dark Mode · Gemini Starlight Workspace</strong> — Starfield backdrop, glowing composer, sidebar quotas, and the Gemini pet</sub>
     </td>
   </tr>
   <tr>
@@ -68,39 +68,48 @@
 
 ## Key Features
 
-### 1. Full UI & Native Desktop Localization
-- Injects a lightweight runtime via preload script and translates the sidebar, chat area, settings, model prompts, and dynamic step labels in real time using `MutationObserver`.
-- Localizes native OS menus, update prompts, installer dialogs, and quit confirmations.
-- Switch window UI language instantly in **Settings → Appearance** (`zh-CN` / `zh-TW` / `en` / `ja-JP` / `ko-KR`); native menus follow `apply --locale`.
+### Five interface languages
 
-### 2. Animated Visual Themes & Interactive Pet Companion
-- **5 Built-in Light/Dark Themes** (each with independent drifting ambient aura orbs, startup splash, composer frame, and pet bubble, plus custom `.zip` theme pack import):
-  | Theme | Visual Style |
-  | --- | --- |
-  | **Gemini Starlight** (`gemini`) | Flagship animated starfield, drifting starlight aura, prismatic composer ring &amp; top ribbon |
-  | **Soft Aurora** (`aurora`) | Sky-cyan, indigo, violet &amp; rose orbs drifting smoothly on independent orbits |
-  | **Stellar Orbit** (`orbit`) | Center-softened dot-matrix blueprint with gently wandering corner glows |
-  | **Sage Mist** (`forest`) | Lush emerald, mint &amp; dappled morning sunbeam atmosphere |
-  | **Amber Glow** (`amber`) | Warm amber, honey-gold, apricot &amp; champagne drifting aura |
-- **Gemini Interactive Pet Companion**: Includes custom cola, chips, and headpat actions plus context-aware thinking/tool/completion bubbles, with bidirectional state sync between **In-App (composer top)** and **Floating Desktop Window** modes, plus custom `.zip` pet pack import.
-- **Native-Matched Settings UI**: Segmented controls, switches, and dropdowns match native Antigravity Light/Dark metrics down to the pixel.
+Switch live between Simplified Chinese, Traditional Chinese, English, Japanese, and Korean in **Settings → Appearance**. The sidebar, chat, settings, model picker, and task steps update in place. Native desktop menus and dialogs use the language selected when applying the patch. Reapply the patch to change their language.
 
-### 3. Local SQLite Telemetry & Usage Analytics
-> Strictly read-only against local `~/.gemini/antigravity/conversations/*.db` — zero data ever leaves your machine.
+### Animated themes and custom appearance
 
-- **Composer Context Indicator**: Ring gauge, remaining window, category breakdown (history / tools / system / skills / subagents / plugins), compaction count, and estimated session cost.
-- **Throughput & Latency**: Live generation speed (`tok/s`), session average, and Time to First Token (TTFT).
-- **Per-Turn Reply Badge**: Net token consumption and TTFT with hover details (input / output / cache hit rate / generation &amp; tool time / speed / estimated cost / retries), automatically excluding re-sent historical context on cache misses.
-- **Settings → Models &amp; Usage Dashboard**: Today / 7d / 30d / All-time totals, 26-week daily heatmap, 24-hour today strip, and stacked per-model share breakdown.
+Choose a theme or preview its startup animation in **Settings → Appearance → Theme**. The five themes adapt to light and dark mode, and the **Default** option restores Antigravity’s original appearance.
 
-### 4. Sidebar Quota Footer & Model Picker Cleanup
-- Displays live **5-hour and weekly remaining quota** bars with reset countdowns for Gemini and Claude/GPT alongside your account avatar, plan badge, and quick Settings link.
-- Hides low-frequency upsell banners inside the model selector while keeping native model &amp; reasoning effort controls intact.
+| Theme | Visual style |
+| --- | --- |
+| **Gemini Starlight** | Starfield backdrop, glowing composer outline, and starlight ribbon |
+| **Soft Aurora** | Slowly drifting cyan, violet, and rose glows |
+| **Stellar Orbit** | Dot-matrix grid with soft corner lighting |
+| **Sage Mist** | Drifting emerald and mint with hints of morning light |
+| **Amber Glow** | Warm amber, honey, and champagne glows |
 
-### 5. Auto-Detection, Lossless Backup & Post-Update Auto-Heal
-- Automatically locates Antigravity across **macOS / Windows / Linux**, backs up the original `app.asar` with SHA-256 verification on first `apply`, and restores losslessly via `restore`.
-- Includes `watch` and `autostart` (`LaunchAgent` on macOS, Task Scheduler on Windows, `systemd --user` on Linux) to automatically re-apply after Antigravity updates.
-- Standalone Node.js-free desktop managers for macOS (native Swift menu bar app) and Windows (native WinForms EXE installer); Linux is supported via npm or running from source.
+A custom ZIP theme can bundle a startup image or video, separate light and dark backgrounds, a composer frame, and pet bubble styling. Try the examples or make your own with an agent skill. See [Custom Theme & Pet Packs](#custom-theme--pet-packs).
+
+### Interactive pets and Codex pet import
+
+- **A companion that reacts to your work.** Gemini changes animations and status bubbles when the AI is thinking, using tools, or finishing a task. Right-click to offer cola, share chips, or give it a head pat.
+- **App and Desktop modes.** Keep the pet above the composer or move it to a draggable floating desktop window. Adjust its activity level, hide its speech bubbles, or turn it off.
+- **Bring over pets you already have.** In **Settings → Appearance → Pet Companion**, select **Sync Codex Pets** to import compatible pets from `~/.codex/pets`, `$CODEX_HOME/pets` when configured, and detected global npm pet packages. You can also select a pet ZIP or import a local directory with the CLI.
+
+### Context, usage, and quotas
+
+| Where to look | What it shows |
+| --- | --- |
+| **Composer** | Context used and remaining, a breakdown by category, compactions, estimated session cost, live output speed, and time to first token (TTFT) |
+| **Per-turn reply badge** | Net tokens, cache hits, generation and tool time, estimated cost, and retries. When a cache miss causes history to be resent, those historical tokens are excluded from the turn’s net usage |
+| **Settings → Models & Usage** | Usage for today, 7 days, 30 days, or all time, plus a 26-week activity heatmap, hourly activity, and per-model shares |
+| **Sidebar footer** | Gemini and Claude/GPT 5-hour and weekly remaining quotas, reset countdowns, the account badge, and a shortcut to Settings |
+
+Usage analytics read the local SQLite conversation database at `~/.gemini/antigravity/conversations/*.db`. Usage data stays on the device. The model picker keeps its native model and reasoning controls while hiding the footer’s usage and upgrade banners.
+
+### Proxy, backups, and recovery after updates
+
+- **Automatic proxy forwarding.** GravMate reads system proxy settings on macOS and Windows, or proxy environment variables on Linux. It passes the proxy to Antigravity’s language service without requiring system-wide TUN. Restart Antigravity after changing the setting.
+- **Backup and restore.** GravMate locates Antigravity automatically, backs up the original `app.asar` the first time you apply the patch, and verifies its SHA-256 before restoring. It also recognizes backup manifests from older releases.
+- **Reapply after updates.** With `autostart` enabled, the watcher reapplies a patch replaced by an Antigravity update once the app exits. It uses LaunchAgent on macOS, Task Scheduler on Windows, and user-level systemd on Linux.
+
+On Windows, the watcher requires an installation directory writable by the current user. For Antigravity installations in Program Files, apply the patch manually as an administrator.
 
 ---
 
@@ -110,14 +119,17 @@ Choose any of the three entry points below. They manage the same Antigravity ins
 
 | Method | Platform | Best For |
 | --- | --- | --- |
-| **Desktop Client** (No Node.js needed) | macOS (DMG) / Windows (EXE) | Out-of-the-box GUI with bundled Node.js |
+| **Standalone Client** (bundled Node.js) | macOS Apple silicon / Windows x64 / Linux x64 | Desktop manager or portable Linux launcher |
 | **npm Package** (`gravmate`) | macOS / Windows / Linux | Terminal workflow (recommended for Linux, requires Node.js 22+) |
 | **From Source** | macOS / Windows / Linux | Customizing dictionaries, development &amp; local runs |
 
 ### Option 1: Desktop Clients (GravMate)
-- **macOS**: Open `GravMate-0.1.0-macOS-arm64.dmg`, drag **GravMate** to Applications, and click the cat-ear star icon in the menu bar for one-click apply, restore, restart, auto-heal, and launch-at-login.
-- **Windows**: Run **`GravMate-0.1.0-Windows-x64-Setup.exe`** to install. No Node.js installation required.
-- **Linux**: No standalone desktop package is provided — use the **npm package** or **From Source** option below.
+
+Check [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) for published installers, or [build a package from source](#development--packaging).
+
+- **macOS (Apple silicon, macOS 13+)**. Open the DMG and drag **GravMate** to Applications. Use the menu bar manager to apply or restore the patch, restart Antigravity, or enable automatic re-patching.
+- **Windows (x64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Left-click to reopen it, or right-click to apply or restore a patch, refresh status, toggle recovery or proxy forwarding, or quit.
+- **Linux (x64)**. Build and unpack the portable archive, then run `./gravmate.sh`. It opens a graphical menu if `zenity` is available, or a terminal menu otherwise.
 
 ### Option 2: npm Package
 ```bash
@@ -127,6 +139,8 @@ gravmate apply --locale zh-CN
 ```
 - Restore original app: `gravmate restore`
 - Uninstall CLI: `gravmate autostart uninstall && npm uninstall -g gravmate`
+
+After upgrading GravMate, quit Antigravity, run `gravmate apply`, and reopen the app to load the new runtime. Stop the watcher before restoring the original application.
 
 ### Option 3: From Source
 ```bash
@@ -140,7 +154,7 @@ npm run build
 # 2. Check detected Antigravity installation and patch status
 npm run gravmate -- status
 
-# 3. Backup and apply patch (locales: zh-CN / zh-TW / ja-JP / ko-KR)
+# 3. Back up and apply the patch (using Simplified Chinese here)
 npm run gravmate -- apply --locale zh-CN
 
 # 4. Sync runtime after local changes and re-apply
@@ -179,9 +193,19 @@ npm run gravmate -- watch
 
 ## Custom Theme & Pet Packs
 
-Import custom `.zip` theme or pet packs directly from **Settings → Appearance**:
-- Format specification: [docs/theme-spec.en.md](docs/theme-spec.en.md) · [中文规范](docs/theme-spec.md)
-- Official reference packs: [assets/gemini/](assets/gemini/) (`gemini-theme.zip`, `gemini-pet.zip`, and sources)
+| What you want to do | How |
+| --- | --- |
+| Try a theme | Download the [Gemini theme ZIP](assets/gemini/gemini-theme.zip) and import it in **Settings → Appearance → Theme** |
+| Try a pet | Download the [Gemini pet ZIP](assets/gemini/gemini-pet.zip) and import it in **Settings → Appearance → Pet Companion** |
+| Bring over installed Codex pets | Select **Sync Codex Pets**, or run `gravmate pet sync-codex`, then choose the pet in **Active Pet** |
+| Import a local pet directory | Run `gravmate pet sync-codex --from "/path/to/pet"`. Use `gravmate pet list` to see installed custom pets |
+
+The repository includes two agent skills. Describe what you want to your agent, then import the ZIP it creates.
+
+- [gravmate-theme-creator](.agents/skills/gravmate-theme-creator/SKILL.md) builds, validates, and packages a theme from a style and palette.
+- [gravmate-pet-creator](.agents/skills/gravmate-pet-creator/SKILL.md) creates and assembles an 8×9 spritesheet and optional interactive actions, then validates and packages the pet.
+
+Open this repository in an agent that supports project-level skills, or install the skills using your agent’s instructions. To build a pack by hand, see the [English format specification](docs/theme-spec.en.md) · [中文规范](docs/theme-spec.md).
 
 ## Project Structure
 
@@ -207,12 +231,12 @@ packages/
 │       ├── locator.ts              # macOS / Windows / Linux installation & version auto-detection
 │       ├── patcher.ts / backup.ts  # app.asar backup, injection, verification, and lossless restore
 │       ├── desktop-shell.ts        # Native desktop menu, splash overlay, and dialog patches
-│       ├── appearance-ipc.ts       # Main-process theme/pet import, floating desktop pet & state sync IPC
+│       ├── appearance-ipc.ts       # Theme and pet imports, Codex pet discovery, and floating pet IPC
 │       ├── session-usage-ipc.ts    # Main-process read-only node:sqlite telemetry IPC
 │       └── autostart.ts            # Cross-platform watcher & login auto-heal (watch / autostart)
 └── desktop/                        # Node.js-free standalone clients (GravMate)
     ├── src/                        # macOS native Swift menu bar app + cross-platform patch-helper.ts
-    └── scripts/                    # macOS (.dmg) / Windows (.exe) packaging scripts
+    └── scripts/                    # macOS, Windows, and Linux packaging scripts
 ```
 
 </details>
@@ -223,7 +247,7 @@ packages/
 # Typecheck, build, test, and sync runtime
 npm run typecheck && npm run build && npm test && npm run sync
 
-# Pack npm tarball to .tmp/npm-dist/gravmate-0.1.0.tgz
+# Pack npm tarball to .tmp/npm-dist/gravmate-1.0.0.tgz
 npm run pack:cli
 
 # Build macOS / Windows standalone clients to .tmp/desktop-dist/
@@ -232,10 +256,17 @@ npm run build:desktop:win
 
 # Or build both macOS & Windows installers at once
 npm run build:desktop:all
+
+# Build the portable Linux x64 package
+bash packages/desktop/scripts/build-linux.sh
 ```
 
-Outputs in `.tmp/desktop-dist/`: `GravMate-0.1.0-macOS-arm64.dmg` and `GravMate-0.1.0-Windows-x64-Setup.exe`.
+Desktop packages are written to `.tmp/desktop-dist/` and include Node.js and the built patch.
+
+- macOS: `GravMate-1.0.0-macOS-arm64.dmg`
+- Windows: `GravMate-1.0.0-Windows-x64-Setup.exe`
+- Linux: `GravMate-1.0.0-Linux-x64.tar.gz`
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE).

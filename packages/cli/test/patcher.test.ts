@@ -19,6 +19,7 @@ import {
   checkAndAutoApply,
 } from '../src/autostart.ts';
 import { getPlatformAppCandidates, locateAntigravityApp } from '../src/locator.ts';
+import { sha256File } from '../src/backup.ts';
 import { applyPatch, getStatus, restorePatch } from '../src/patcher.ts';
 import { localizeDesktopShell } from '../src/desktop-shell.ts';
 
@@ -55,6 +56,68 @@ describe('HTML & Preload JS injectors', () => {
 });
 
 describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js + unpacked)', () => {
+  it('restores and reapplies using the original backup from HA_HOME_DIR', async (t) => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-legacy-test-'));
+    t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+    const currentHome = path.join(tmpRoot, 'gravmate');
+    const legacyHome = path.join(tmpRoot, 'legacy');
+    const previousHomes = {
+      GRAVMATE_HOME_DIR: process.env.GRAVMATE_HOME_DIR,
+      HA_HOME_DIR: process.env.HA_HOME_DIR,
+    };
+    t.after(() => {
+      for (const [name, value] of Object.entries(previousHomes)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+    process.env.GRAVMATE_HOME_DIR = currentHome;
+    process.env.HA_HOME_DIR = legacyHome;
+
+    const srcDir = path.join(tmpRoot, 'app');
+    const asarPath = path.join(tmpRoot, 'app.asar');
+    const backupPath = path.join(legacyHome, 'original.asar');
+    const runtime = path.join(tmpRoot, 'runtime.js');
+    const preload = path.join(srcDir, 'dist', 'preload.js');
+    const appVersion = '2.37.0';
+    fs.mkdirSync(path.dirname(preload), { recursive: true });
+    fs.mkdirSync(legacyHome);
+    fs.writeFileSync(path.join(srcDir, 'package.json'), JSON.stringify({ version: appVersion }));
+    fs.writeFileSync(runtime, '// GravMate runtime');
+    fs.writeFileSync(preload, '// Original preload');
+    await createPackage(srcDir, backupPath);
+    fs.writeFileSync(preload, '// Original preload\n/* handsome-antigravity:start */\n// Old runtime\n/* handsome-antigravity:end */');
+    await createPackage(srcDir, asarPath);
+
+    const originalSha256 = sha256File(backupPath);
+    const patchedSha256 = sha256File(asarPath);
+    fs.writeFileSync(path.join(legacyHome, 'manifest.json'), JSON.stringify({
+      asarPath, appVersion, backupPath, originalSha256, patchedSha256,
+    }));
+    const legacyPatched = fs.readFileSync(asarPath);
+
+    assert.equal(getStatus({ appPath: asarPath }).isPatched, true);
+    restorePatch();
+    assert.equal(sha256File(asarPath), originalSha256);
+
+    fs.rmSync(currentHome, { recursive: true });
+    fs.writeFileSync(asarPath, legacyPatched);
+    await applyPatch({ appPath: asarPath, runtimeSourcePath: runtime });
+    const newPreload = extractFile(asarPath, 'dist/preload.js').toString('utf8');
+    assert.ok(isJsPatched(newPreload));
+    assert.ok(!newPreload.includes('handsome-antigravity:start'));
+
+    // Simulate a previous upgrade that used the old patched archive as its backup.
+    fs.writeFileSync(path.join(currentHome, 'manifest.json'), JSON.stringify({
+      asarPath, appVersion,
+      originalSha256: patchedSha256,
+      patchedSha256: sha256File(asarPath),
+      backupPath: path.join(currentHome, 'incorrect.asar'),
+    }));
+    restorePatch({ appPath: asarPath });
+    assert.equal(sha256File(asarPath), originalSha256);
+  });
+
   it('backs up, patches dist/preload.js without touching app.asar.unpacked, and restores cleanly', async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-cli-test-'));
     const haHome = path.join(tmpRoot, 'ha-home');

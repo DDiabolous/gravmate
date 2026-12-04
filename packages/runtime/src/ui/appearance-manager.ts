@@ -56,6 +56,7 @@ export interface BuiltinThemeDefinition {
   swatch: string;
   splash: StartupAnimationId;
   background: VisualThemeId;
+  ambientOrbs: boolean;
   composer: ComposerEffectId;
   bubble: ThemeBubbleStyle;
 }
@@ -87,6 +88,7 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
     swatch: 'linear-gradient(135deg, rgba(128,128,128,0.18), rgba(128,128,128,0.06))',
     splash: 'default',
     background: 'default',
+    ambientOrbs: false,
     composer: 'default',
     bubble: {
       lightBg: 'rgba(255, 255, 255, 0.94)',
@@ -104,6 +106,7 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
     swatch: 'linear-gradient(135deg, #14153d, #7c8cff 48%, #f472d0 80%, #f5b951)',
     splash: 'gemini',
     background: 'gemini',
+    ambientOrbs: false,
     composer: 'starlight',
     bubble: {
       lightBg: 'rgba(252, 248, 255, 0.93)',
@@ -123,6 +126,7 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
     swatch: 'linear-gradient(135deg, #38bdf8, #6366f1 50%, #c084fc 80%, #f472b6)',
     splash: 'aurora',
     background: 'aurora',
+    ambientOrbs: true,
     composer: 'aurora',
     bubble: {
       lightBg: 'rgba(244, 249, 255, 0.93)',
@@ -140,6 +144,7 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
     swatch: 'radial-gradient(circle at 2px 2px, rgba(59,130,246,0.72) 1.1px, transparent 0), linear-gradient(135deg, rgba(59,130,246,0.16), rgba(99,102,241,0.14))',
     splash: 'orbit',
     background: 'orbit',
+    ambientOrbs: false,
     composer: 'orbit',
     bubble: {
       lightBg: 'rgba(249, 251, 254, 0.95)',
@@ -157,6 +162,7 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
     swatch: 'linear-gradient(135deg, #059669, #10b981 45%, #34d399 78%, #a3e635)',
     splash: 'forest',
     background: 'forest',
+    ambientOrbs: true,
     composer: 'forest',
     bubble: {
       lightBg: 'rgba(243, 252, 247, 0.94)',
@@ -174,6 +180,7 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
     swatch: 'linear-gradient(135deg, #d97706, #f59e0b 45%, #fbbf24 78%, #fb923c)',
     splash: 'amber',
     background: 'amber',
+    ambientOrbs: true,
     composer: 'amber',
     bubble: {
       lightBg: 'rgba(255, 251, 242, 0.94)',
@@ -216,6 +223,7 @@ export interface ThemeBundle {
       darkFile?: string;
       opacity?: number;
       blur?: number;
+      ambientOrbs?: boolean;
     };
     composer?: {
       style?: ComposerEffectId;
@@ -458,186 +466,195 @@ html[data-ha-color-scheme="dark"] #${BACKDROP_ID} {
 }
 #${BACKDROP_ID} .ha-bg-orb {
   position: absolute;
-  top: -12%;
-  left: -12%;
-  width: 58%;
-  height: 56%;
+  top: -28%;
+  left: -28%;
+  width: 86%;
+  height: 84%;
   border-radius: 50%;
   pointer-events: none;
   display: none;
   will-change: transform, opacity;
 }
 #${BACKDROP_ID} .ha-bg-orb-2 {
-  width: 54%;
-  height: 52%;
+  width: 82%;
+  height: 80%;
 }
 #${BACKDROP_ID} .ha-bg-orb-3 {
-  width: 56%;
-  height: 54%;
+  width: 90%;
+  height: 86%;
 }
 #${BACKDROP_ID} .ha-bg-orb-4 {
-  width: 50%;
-  height: 48%;
+  width: 78%;
+  height: 76%;
+}
+html[data-ha-ambient-orbs="false"] #${BACKDROP_ID} .ha-bg-orb {
+  display: none !important;
 }
 
-/* Preset 1: Soft Aurora (4 independent wandering orbs: sky-cyan, indigo, violet & rose) */
+/* Preset 1: Soft Aurora (large, ultra-soft, slow irregular drifting color clouds) */
 html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(160deg, rgba(238, 247, 255, 0.40), rgba(246, 242, 255, 0.32) 55%, rgba(253, 242, 248, 0.24));
+  background: linear-gradient(160deg, rgba(238, 247, 255, 0.34), rgba(246, 242, 255, 0.26) 55%, rgba(253, 242, 248, 0.20));
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(56, 189, 248, 0.28) 0%, rgba(56, 189, 248, 0.10) 48%, transparent 74%);
-  animation: ha-orb-wander-1 23s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0.05) 45%, transparent 74%);
+  animation: ha-orb-wander-1 53s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.24) 0%, rgba(99, 102, 241, 0.08) 48%, transparent 74%);
-  animation: ha-orb-wander-2 29s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.12) 0%, rgba(99, 102, 241, 0.04) 45%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(168, 85, 247, 0.22) 0%, rgba(168, 85, 247, 0.07) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(168, 85, 247, 0.11) 0%, rgba(168, 85, 247, 0.035) 48%, transparent 74%);
+  animation: ha-orb-wander-3 79s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(244, 114, 182, 0.19) 0%, rgba(244, 114, 182, 0.06) 50%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(244, 114, 182, 0.10) 0%, rgba(244, 114, 182, 0.03) 48%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(160deg, rgba(12, 22, 48, 0.28), rgba(22, 16, 48, 0.22));
+  background: linear-gradient(160deg, rgba(12, 22, 48, 0.24), rgba(22, 16, 48, 0.18));
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(56, 189, 248, 0.34) 0%, rgba(56, 189, 248, 0.12) 48%, transparent 74%);
-  animation: ha-orb-wander-1 23s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(56, 189, 248, 0.18) 0%, rgba(56, 189, 248, 0.06) 45%, transparent 74%);
+  animation: ha-orb-wander-1 53s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.36) 0%, rgba(99, 102, 241, 0.12) 48%, transparent 74%);
-  animation: ha-orb-wander-2 29s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.19) 0%, rgba(99, 102, 241, 0.06) 45%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(168, 85, 247, 0.30) 0%, rgba(168, 85, 247, 0.10) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(168, 85, 247, 0.16) 0%, rgba(168, 85, 247, 0.05) 48%, transparent 74%);
+  animation: ha-orb-wander-3 79s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(244, 114, 182, 0.22) 0%, rgba(244, 114, 182, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(244, 114, 182, 0.12) 0%, rgba(244, 114, 182, 0.04) 48%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 
-/* Preset 2: Stellar Orbit (crisp dot matrix blueprint + gently wandering corner glows) */
+/* Preset 2: Stellar Orbit (crisp dot matrix blueprint; ambientOrbs disabled by default) */
 html[data-ha-theme="orbit"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background-image: radial-gradient(circle at 1px 1px, rgba(15, 23, 42, 0.11) 1px, transparent 0);
-  background-size: 22px 22px;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(15, 23, 42, 0.11) 1px, transparent 0),
+    radial-gradient(56% 48% at 88% 8%, rgba(59, 130, 246, 0.075), transparent 72%),
+    radial-gradient(44% 40% at 12% 92%, rgba(99, 102, 241, 0.055), transparent 72%);
+  background-size: 22px 22px, 100% 100%, 100% 100%;
   -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.62) 58%, rgba(0, 0, 0, 1) 100%);
   mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.62) 58%, rgba(0, 0, 0, 1) 100%);
 }
 html[data-ha-theme="orbit"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.13) 0%, transparent 74%);
-  animation: ha-orb-wander-2 31s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.09) 0%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="orbit"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.11) 0%, transparent 74%);
-  animation: ha-orb-wander-4 41s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.08) 0%, transparent 74%);
+  animation: ha-orb-wander-4 89s ease-in-out infinite alternate;
 }
 html[data-ha-theme="orbit"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background-image: radial-gradient(circle at 1px 1px, rgba(226, 232, 240, 0.12) 1px, transparent 0);
-  background-size: 22px 22px;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(226, 232, 240, 0.12) 1px, transparent 0),
+    radial-gradient(56% 48% at 88% 8%, rgba(96, 165, 250, 0.12), transparent 72%),
+    radial-gradient(44% 40% at 12% 92%, rgba(129, 140, 248, 0.09), transparent 72%);
+  background-size: 22px 22px, 100% 100%, 100% 100%;
   -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0.66) 58%, rgba(0, 0, 0, 1) 100%);
   mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0.66) 58%, rgba(0, 0, 0, 1) 100%);
 }
 html[data-ha-theme="orbit"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(96, 165, 250, 0.18) 0%, transparent 74%);
-  animation: ha-orb-wander-2 31s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(96, 165, 250, 0.12) 0%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="orbit"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(129, 140, 248, 0.14) 0%, transparent 74%);
-  animation: ha-orb-wander-4 41s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(129, 140, 248, 0.10) 0%, transparent 74%);
+  animation: ha-orb-wander-4 89s ease-in-out infinite alternate;
 }
 
-/* Preset 3: Sage Mist (4 independent wandering forest mist & sunbeam orbs) */
+/* Preset 3: Sage Mist (large, ultra-soft drifting forest mist & sunbeam clouds) */
 html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(232, 248, 240, 0.48), rgba(241, 250, 244, 0.34) 54%, rgba(246, 251, 236, 0.28));
+  background: linear-gradient(155deg, rgba(232, 248, 240, 0.38), rgba(241, 250, 244, 0.28) 54%, rgba(246, 251, 236, 0.22));
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(16, 185, 129, 0.25) 0%, rgba(16, 185, 129, 0.08) 48%, transparent 74%);
-  animation: ha-orb-wander-1 26s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(16, 185, 129, 0.13) 0%, rgba(16, 185, 129, 0.045) 46%, transparent 74%);
+  animation: ha-orb-wander-1 59s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(163, 230, 53, 0.20) 0%, rgba(163, 230, 53, 0.06) 50%, transparent 74%);
-  animation: ha-orb-wander-2 31s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(163, 230, 53, 0.11) 0%, rgba(163, 230, 53, 0.035) 48%, transparent 74%);
+  animation: ha-orb-wander-2 71s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(52, 211, 153, 0.23) 0%, rgba(20, 184, 166, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(52, 211, 153, 0.12) 0%, rgba(20, 184, 166, 0.04) 48%, transparent 74%);
+  animation: ha-orb-wander-3 83s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(253, 230, 138, 0.20) 0%, rgba(20, 184, 166, 0.07) 52%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(253, 230, 138, 0.11) 0%, rgba(20, 184, 166, 0.035) 50%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(6, 28, 22, 0.34), rgba(8, 24, 24, 0.24));
+  background: linear-gradient(155deg, rgba(6, 28, 22, 0.28), rgba(8, 24, 24, 0.20));
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(16, 185, 129, 0.32) 0%, rgba(16, 185, 129, 0.10) 48%, transparent 74%);
-  animation: ha-orb-wander-1 26s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(16, 185, 129, 0.17) 0%, rgba(16, 185, 129, 0.055) 46%, transparent 74%);
+  animation: ha-orb-wander-1 59s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(52, 211, 153, 0.24) 0%, rgba(52, 211, 153, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-2 31s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(52, 211, 153, 0.14) 0%, rgba(52, 211, 153, 0.045) 48%, transparent 74%);
+  animation: ha-orb-wander-2 71s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(20, 184, 166, 0.28) 0%, rgba(20, 184, 166, 0.09) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(20, 184, 166, 0.15) 0%, rgba(20, 184, 166, 0.05) 48%, transparent 74%);
+  animation: ha-orb-wander-3 83s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(5, 150, 105, 0.26) 0%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(5, 150, 105, 0.14) 0%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 
-/* Smooth coprime-period orbital paths so color blobs wander continuously without repeating */
+/* Irregular, non-circular slow drift trajectories spanning the full viewport */
 @keyframes ha-orb-wander-1 {
-  0%   { transform: translate3d(2%, 4%, 0) scale(0.94); opacity: 0.84; }
-  25%  { transform: translate3d(96%, 14%, 0) scale(1.12); opacity: 1; }
-  50%  { transform: translate3d(78%, 104%, 0) scale(0.92); opacity: 0.78; }
-  75%  { transform: translate3d(12%, 82%, 0) scale(1.10); opacity: 0.96; }
-  100% { transform: translate3d(2%, 4%, 0) scale(0.94); opacity: 0.84; }
+  0%   { transform: translate3d(-12%, -8%, 0) scale(1.00); opacity: 0.78; }
+  22%  { transform: translate3d(58%, 4%, 0) scale(1.12); opacity: 0.94; }
+  47%  { transform: translate3d(26%, 64%, 0) scale(0.95); opacity: 0.74; }
+  74%  { transform: translate3d(78%, 48%, 0) scale(1.08); opacity: 0.90; }
+  100% { transform: translate3d(6%, 72%, 0) scale(1.02); opacity: 0.80; }
 }
 @keyframes ha-orb-wander-2 {
-  0%   { transform: translate3d(108%, 8%, 0) scale(1.06); opacity: 0.90; }
-  25%  { transform: translate3d(92%, 108%, 0) scale(0.90); opacity: 0.76; }
-  50%  { transform: translate3d(8%, 92%, 0) scale(1.14); opacity: 1; }
-  75%  { transform: translate3d(32%, 12%, 0) scale(0.96); opacity: 0.86; }
-  100% { transform: translate3d(108%, 8%, 0) scale(1.06); opacity: 0.90; }
+  0%   { transform: translate3d(76%, -6%, 0) scale(1.06); opacity: 0.84; }
+  28%  { transform: translate3d(18%, 42%, 0) scale(0.94); opacity: 0.72; }
+  53%  { transform: translate3d(68%, 74%, 0) scale(1.14); opacity: 0.92; }
+  79%  { transform: translate3d(-8%, 58%, 0) scale(1.00); opacity: 0.80; }
+  100% { transform: translate3d(44%, -10%, 0) scale(1.08); opacity: 0.88; }
 }
 @keyframes ha-orb-wander-3 {
-  0%   { transform: translate3d(92%, 106%, 0) scale(0.96); opacity: 0.86; }
-  25%  { transform: translate3d(10%, 96%, 0) scale(1.12); opacity: 0.98; }
-  50%  { transform: translate3d(18%, 6%, 0) scale(0.92); opacity: 0.76; }
-  75%  { transform: translate3d(104%, 44%, 0) scale(1.10); opacity: 1; }
-  100% { transform: translate3d(92%, 106%, 0) scale(0.96); opacity: 0.86; }
+  0%   { transform: translate3d(66%, 70%, 0) scale(0.96); opacity: 0.80; }
+  24%  { transform: translate3d(-6%, 24%, 0) scale(1.10); opacity: 0.92; }
+  56%  { transform: translate3d(48%, -12%, 0) scale(0.94); opacity: 0.74; }
+  81%  { transform: translate3d(82%, 34%, 0) scale(1.12); opacity: 0.90; }
+  100% { transform: translate3d(12%, 78%, 0) scale(1.02); opacity: 0.82; }
 }
 @keyframes ha-orb-wander-4 {
-  0%   { transform: translate3d(16%, 108%, 0) scale(1.08); opacity: 0.82; }
-  25%  { transform: translate3d(54%, 36%, 0) scale(0.92); opacity: 0.96; }
-  50%  { transform: translate3d(114%, 18%, 0) scale(1.14); opacity: 0.88; }
-  75%  { transform: translate3d(74%, 112%, 0) scale(0.94); opacity: 1; }
-  100% { transform: translate3d(16%, 108%, 0) scale(1.08); opacity: 0.82; }
+  0%   { transform: translate3d(4%, 74%, 0) scale(1.04); opacity: 0.76; }
+  31%  { transform: translate3d(72%, 18%, 0) scale(0.96); opacity: 0.90; }
+  58%  { transform: translate3d(34%, 78%, 0) scale(1.12); opacity: 0.82; }
+  83%  { transform: translate3d(-10%, -4%, 0) scale(0.98); opacity: 0.94; }
+  100% { transform: translate3d(64%, 64%, 0) scale(1.06); opacity: 0.78; }
 }
 @media (prefers-reduced-motion: reduce) {
   #${BACKDROP_ID} .ha-bg-preset::before,
@@ -647,52 +664,52 @@ html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg
   }
 }
 
-/* Preset 4: Amber Glow (4 independent wandering warm-gold, honey, apricot & champagne orbs) */
+/* Preset 4: Amber Glow (large, ultra-soft drifting warm-gold, honey, apricot & champagne clouds) */
 html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(255, 249, 236, 0.46), rgba(254, 244, 224, 0.34) 54%, rgba(255, 242, 230, 0.26));
+  background: linear-gradient(155deg, rgba(255, 249, 236, 0.38), rgba(254, 244, 224, 0.28) 54%, rgba(255, 242, 230, 0.22));
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(245, 158, 11, 0.24) 0%, rgba(245, 158, 11, 0.08) 48%, transparent 74%);
-  animation: ha-orb-wander-1 23s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(245, 158, 11, 0.13) 0%, rgba(245, 158, 11, 0.045) 46%, transparent 74%);
+  animation: ha-orb-wander-1 53s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(251, 191, 36, 0.22) 0%, rgba(251, 191, 36, 0.07) 50%, transparent 74%);
-  animation: ha-orb-wander-2 29s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(251, 191, 36, 0.12) 0%, rgba(251, 191, 36, 0.04) 48%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(251, 146, 60, 0.19) 0%, rgba(251, 146, 60, 0.06) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(251, 146, 60, 0.10) 0%, rgba(251, 146, 60, 0.035) 48%, transparent 74%);
+  animation: ha-orb-wander-3 79s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(253, 224, 71, 0.17) 0%, rgba(245, 158, 11, 0.05) 52%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(253, 224, 71, 0.095) 0%, rgba(245, 158, 11, 0.03) 50%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(34, 20, 8, 0.34), rgba(28, 16, 10, 0.24));
+  background: linear-gradient(155deg, rgba(34, 20, 8, 0.28), rgba(28, 16, 10, 0.20));
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(245, 158, 11, 0.30) 0%, rgba(245, 158, 11, 0.10) 48%, transparent 74%);
-  animation: ha-orb-wander-1 23s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(245, 158, 11, 0.17) 0%, rgba(245, 158, 11, 0.055) 46%, transparent 74%);
+  animation: ha-orb-wander-1 53s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(251, 191, 36, 0.24) 0%, rgba(251, 191, 36, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-2 29s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(251, 191, 36, 0.14) 0%, rgba(251, 191, 36, 0.045) 48%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(234, 88, 12, 0.22) 0%, rgba(217, 119, 6, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(234, 88, 12, 0.13) 0%, rgba(217, 119, 6, 0.045) 48%, transparent 74%);
+  animation: ha-orb-wander-3 79s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(217, 119, 6, 0.22) 0%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(217, 119, 6, 0.13) 0%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 
 /* Custom Wallpaper & Gemini Starlight Theme Image */
@@ -706,32 +723,51 @@ html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-
   filter: blur(var(--ha-wallpaper-blur, 0px));
   transition: opacity 180ms ease, filter 180ms ease;
 }
+html[data-ha-theme="image"][data-ha-ambient-orbs="true"] #${BACKDROP_ID} .ha-bg-preset {
+  display: block;
+  z-index: 2;
+}
+html[data-ha-theme="image"][data-ha-ambient-orbs="true"] #${BACKDROP_ID} .ha-bg-orb-1 {
+  display: block;
+  background: radial-gradient(closest-side, rgba(124, 140, 255, 0.13) 0%, transparent 74%);
+  animation: ha-orb-wander-1 59s ease-in-out infinite alternate;
+}
+html[data-ha-theme="image"][data-ha-ambient-orbs="true"] #${BACKDROP_ID} .ha-bg-orb-2 {
+  display: block;
+  background: radial-gradient(closest-side, rgba(196, 125, 255, 0.11) 0%, transparent 74%);
+  animation: ha-orb-wander-2 73s ease-in-out infinite alternate;
+}
+html[data-ha-theme="image"][data-ha-ambient-orbs="true"] #${BACKDROP_ID} .ha-bg-orb-3 {
+  display: block;
+  background: radial-gradient(closest-side, rgba(56, 189, 248, 0.10) 0%, transparent 74%);
+  animation: ha-orb-wander-3 89s ease-in-out infinite alternate;
+}
 html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-preset {
   display: block;
   z-index: 2;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(243, 238, 255, 0.34), rgba(253, 244, 255, 0.18) 50%, rgba(255, 248, 238, 0.26));
+  background: linear-gradient(155deg, rgba(243, 238, 255, 0.30), rgba(253, 244, 255, 0.16) 50%, rgba(255, 248, 238, 0.24));
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(124, 140, 255, 0.26) 0%, rgba(124, 140, 255, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-1 23s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(124, 140, 255, 0.14) 0%, rgba(124, 140, 255, 0.045) 48%, transparent 74%);
+  animation: ha-orb-wander-1 53s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(244, 114, 208, 0.24) 0%, rgba(244, 114, 208, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-2 29s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(244, 114, 208, 0.12) 0%, rgba(244, 114, 208, 0.04) 48%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(196, 125, 255, 0.22) 0%, rgba(196, 125, 255, 0.07) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(196, 125, 255, 0.11) 0%, rgba(196, 125, 255, 0.035) 48%, transparent 74%);
+  animation: ha-orb-wander-3 79s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(245, 185, 81, 0.20) 0%, rgba(245, 185, 81, 0.06) 50%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(245, 185, 81, 0.10) 0%, rgba(245, 185, 81, 0.03) 48%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset::after {
   display: block;
@@ -746,27 +782,27 @@ html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-b
   animation: ha-bg-star-twinkle 4.8s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(20, 18, 56, 0.30), rgba(32, 16, 58, 0.18) 52%, rgba(16, 20, 48, 0.26));
+  background: linear-gradient(155deg, rgba(20, 18, 56, 0.26), rgba(32, 16, 58, 0.16) 52%, rgba(16, 20, 48, 0.22));
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(124, 140, 255, 0.36) 0%, rgba(124, 140, 255, 0.12) 50%, transparent 74%);
-  animation: ha-orb-wander-1 23s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(124, 140, 255, 0.18) 0%, rgba(124, 140, 255, 0.06) 48%, transparent 74%);
+  animation: ha-orb-wander-1 53s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(244, 114, 208, 0.30) 0%, rgba(244, 114, 208, 0.10) 50%, transparent 74%);
-  animation: ha-orb-wander-2 29s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(244, 114, 208, 0.16) 0%, rgba(244, 114, 208, 0.05) 48%, transparent 74%);
+  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(196, 125, 255, 0.30) 0%, rgba(196, 125, 255, 0.10) 50%, transparent 74%);
-  animation: ha-orb-wander-3 37s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(196, 125, 255, 0.16) 0%, rgba(196, 125, 255, 0.05) 48%, transparent 74%);
+  animation: ha-orb-wander-3 79s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(245, 185, 81, 0.22) 0%, rgba(245, 185, 81, 0.08) 50%, transparent 74%);
-  animation: ha-orb-wander-4 43s ease-in-out infinite;
+  background: radial-gradient(closest-side, rgba(245, 185, 81, 0.12) 0%, rgba(245, 185, 81, 0.04) 48%, transparent 74%);
+  animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset::after {
   display: block;
@@ -1172,6 +1208,17 @@ html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-spark.s2 {
 #${PREVIEW_ID}.ha-preview-leaving::after {
   animation: ha-pv-reveal-bloom 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+#${PREVIEW_ID}.ha-preview-static-media {
+  transition: opacity 240ms ease-out;
+}
+#${PREVIEW_ID}.ha-preview-static-media::after {
+  display: none;
+}
+#${PREVIEW_ID}.ha-preview-static-media.ha-preview-leaving {
+  opacity: 0;
+  transform: none;
+  filter: none;
+}
 @keyframes ha-pv-reveal-bloom {
   0% { opacity: 0; transform: scale(0.84); }
   30% { opacity: 0.72; transform: scale(1.06); }
@@ -1259,7 +1306,27 @@ html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-spark.s2 {
   0%, 100% { opacity: 0.35; transform: scale(0.85); }
   50% { opacity: 1; transform: scale(1.18); }
 }
+
+[data-ha-hide-seasonal-pill="1"] {
+  display: none !important;
+}
 `;
+
+const SEASONAL_HIDE_LABELS = new Set([
+  'hide snow',
+  '隐藏飘雪',
+  '隱藏飄雪',
+  '雪を非表示',
+  '눈 숨기기',
+]);
+
+const SEASONAL_HIDE_ARIA = new Set([
+  'hide seasonal touches',
+  '隐藏节日氛围点缀',
+  '隱藏節日氛圍點綴',
+  '季節の演出を非表示',
+  '시즌 효과 숨기기',
+]);
 
 export class AppearanceManager {
   private prefs: AppearancePreferences;
@@ -1275,6 +1342,7 @@ export class AppearanceManager {
   private composerResizeObserver: ResizeObserver | null = null;
   private observedComposerEl: HTMLElement | null = null;
   private composerRafId: number | null = null;
+  private seasonalPillRafId: number | null = null;
   private composerBurstUntil = 0;
   private lastComposerDecoKey = '';
   private composerDecoEl: HTMLDivElement | null = null;
@@ -1485,6 +1553,49 @@ export class AppearanceManager {
     }
   }
 
+  async syncCodexPets(): Promise<{
+    ok: boolean;
+    imported: { id: string; displayName: string }[];
+    skipped: { id: string; displayName: string }[];
+    totalFound: number;
+    error?: string;
+  }> {
+    const invoke = getIpcInvoke();
+    if (!invoke) return { ok: false, imported: [], skipped: [], totalFound: 0, error: 'no-ipc' };
+    try {
+      const res = (await invoke('gravmate:sync-codex-pets')) as
+        | {
+            ok?: boolean;
+            imported?: { id: string; displayName: string }[];
+            skipped?: { id: string; displayName: string }[];
+            totalFound?: number;
+            pets?: InstalledPetMeta[];
+            prefs?: unknown;
+            error?: string;
+          }
+        | null;
+      if (!res || !res.ok) {
+        return { ok: false, imported: [], skipped: [], totalFound: 0, error: res?.error ?? 'sync-failed' };
+      }
+      if (Array.isArray(res.pets)) {
+        this.installedPets = res.pets;
+      }
+      if (res.prefs) {
+        this.prefs = sanitizeAppearancePrefs(res.prefs);
+        this.saveLocalPrefs(this.prefs);
+      }
+      this.notify();
+      return {
+        ok: true,
+        imported: Array.isArray(res.imported) ? res.imported : [],
+        skipped: Array.isArray(res.skipped) ? res.skipped : [],
+        totalFound: typeof res.totalFound === 'number' ? res.totalFound : 0,
+      };
+    } catch (err) {
+      return { ok: false, imported: [], skipped: [], totalFound: 0, error: String(err) };
+    }
+  }
+
   syncDesktopPetState(payload: {
     state: string;
     bubbleText: string;
@@ -1565,7 +1676,10 @@ export class AppearanceManager {
     }
     const bundle = await this.ensureActiveThemeBundleLoaded();
     if (bundle?.meta.splash?.type === 'media' && bundle.assets.splashMediaDataUrl) {
-      this.previewMediaSplash(bundle.assets.splashMediaDataUrl, bundle.assets.splashIsVideo, hintText);
+      const barColors = Array.isArray(bundle.meta.composer?.colors)
+        ? bundle.meta.composer.colors.filter((c) => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.trim())).slice(0, 4)
+        : undefined;
+      this.previewMediaSplash(bundle.assets.splashMediaDataUrl, bundle.assets.splashIsVideo, hintText, barColors);
       return;
     }
     const preset = bundle?.meta.splash?.preset;
@@ -1735,7 +1849,7 @@ export class AppearanceManager {
     this.previewTimer = setTimeout(() => this.dismissPreview(false), 1800);
   }
 
-  private previewMediaSplash(dataUrl: string, isVideo: boolean, hintText?: string): void {
+  private previewMediaSplash(dataUrl: string, isVideo: boolean, hintText?: string, barColors?: string[]): void {
     this.dismissPreview(true);
     if (!document.body) return;
 
@@ -1744,8 +1858,12 @@ export class AppearanceManager {
     overlay.setAttribute('data-ha-ignore', 'true');
     overlay.style.background = '#0c0d24';
     overlay.style.color = '#ffffff';
-    overlay.style.transition =
-      'opacity 680ms cubic-bezier(0.22,1,0.36,1), transform 680ms cubic-bezier(0.22,1,0.36,1), filter 680ms cubic-bezier(0.22,1,0.36,1)';
+    if (isVideo) {
+      overlay.style.transition =
+        'opacity 680ms cubic-bezier(0.22,1,0.36,1), transform 680ms cubic-bezier(0.22,1,0.36,1), filter 680ms cubic-bezier(0.22,1,0.36,1)';
+    } else {
+      overlay.classList.add('ha-preview-static-media');
+    }
 
     if (isVideo) {
       const video = document.createElement('video');
@@ -1776,8 +1894,31 @@ export class AppearanceManager {
       img.style.width = '100%';
       img.style.height = '100%';
       img.style.objectFit = 'cover';
-      img.style.animation = 'ha-pv-aurora-drift 4.5s cubic-bezier(0.16,1,0.3,1) forwards';
       overlay.appendChild(img);
+
+      const colors = barColors && barColors.length >= 2 ? barColors : ['#7C8CFF', '#F472D0', '#F5B951'];
+      const bar = document.createElement('div');
+      bar.style.position = 'fixed';
+      bar.style.left = '50%';
+      bar.style.bottom = '54px';
+      bar.style.transform = 'translateX(-50%)';
+      bar.style.zIndex = '2';
+      bar.style.width = '180px';
+      bar.style.height = '3px';
+      bar.style.borderRadius = '999px';
+      bar.style.overflow = 'hidden';
+      bar.style.background = 'rgba(255, 255, 255, 0.22)';
+      bar.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.28)';
+      bar.style.pointerEvents = 'none';
+
+      const fill = document.createElement('div');
+      fill.style.width = '44%';
+      fill.style.height = '100%';
+      fill.style.borderRadius = '999px';
+      fill.style.background = `linear-gradient(90deg, ${colors.join(', ')})`;
+      fill.style.animation = 'ha-pv-slide 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite';
+      bar.appendChild(fill);
+      overlay.appendChild(bar);
     }
 
     if (hintText) {
@@ -2253,9 +2394,47 @@ export class AppearanceManager {
     }
   }
 
+  private scheduleSeasonalPillHide(): void {
+    if (this.seasonalPillRafId !== null) return;
+    const run = () => {
+      this.seasonalPillRafId = null;
+      this.hideSeasonalSnowToggle();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      this.seasonalPillRafId = requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  }
+
+  private hideSeasonalSnowToggle(): void {
+    if (typeof document === 'undefined' || !document.body) return;
+    const candidates = document.querySelectorAll<HTMLElement>('button, [role="button"]');
+    for (const el of candidates) {
+      if (el.getAttribute('data-ha-hide-seasonal-pill') === '1') continue;
+      const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+      const title = (el.getAttribute('title') || '').trim().toLowerCase();
+      const text = (el.textContent || '')
+        .replace(/[×✕✖]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+      if (
+        SEASONAL_HIDE_LABELS.has(text) ||
+        SEASONAL_HIDE_ARIA.has(aria) ||
+        SEASONAL_HIDE_ARIA.has(title)
+      ) {
+        el.setAttribute('data-ha-hide-seasonal-pill', '1');
+      }
+    }
+  }
+
   private watchComposerDeco(): void {
     if (typeof document === 'undefined' || !document.body) return;
-    const onBurst = () => this.startComposerDecoBurst(480);
+    const onBurst = () => {
+      this.startComposerDecoBurst(480);
+      this.scheduleSeasonalPillHide();
+    };
     const onImmediate = () => this.scheduleComposerDecoSync();
     this.composerObserver?.disconnect();
     this.composerObserver = new MutationObserver(onBurst);
@@ -2275,6 +2454,7 @@ export class AppearanceManager {
       { passive: true },
     );
     this.scheduleComposerDecoSync();
+    this.scheduleSeasonalPillHide();
   }
 
   private applyToDom(): void {
@@ -2289,6 +2469,7 @@ export class AppearanceManager {
 
     // 1. Background
     let bgMode: VisualThemeId = builtin ? builtin.background : 'default';
+    let ambientOrbs = builtin ? builtin.ambientOrbs : false;
     let bgSrc: string | null = null;
     let bgOpacity = 0.24;
     let bgBlur = 0;
@@ -2304,15 +2485,22 @@ export class AppearanceManager {
         bgMode = bgSrc ? 'image' : 'default';
         bgOpacity = typeof b.opacity === 'number' ? Math.min(0.85, Math.max(0.05, b.opacity)) : 0.26;
         bgBlur = typeof b.blur === 'number' ? Math.min(24, Math.max(0, Math.round(b.blur))) : 0;
+        ambientOrbs = b.ambientOrbs === true;
       } else if (b.type === 'builtin' && b.preset) {
         bgMode = b.preset;
         if (b.preset === 'gemini') {
           bgSrc = isDark ? GEMINI_THEME_BG_DARK_DATA_URL : GEMINI_THEME_BG_LIGHT_DATA_URL;
         }
+        if (typeof b.ambientOrbs === 'boolean') {
+          ambientOrbs = b.ambientOrbs;
+        } else if (isBuiltinThemeId(b.preset)) {
+          ambientOrbs = BUILTIN_THEMES[b.preset].ambientOrbs;
+        }
       }
     }
 
     root.setAttribute('data-ha-theme', bgMode);
+    root.setAttribute('data-ha-ambient-orbs', String(ambientOrbs));
     root.style.setProperty('--ha-wallpaper-opacity', String(bgOpacity));
     root.style.setProperty('--ha-wallpaper-blur', `${bgBlur}px`);
 

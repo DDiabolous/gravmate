@@ -228,6 +228,36 @@ html[data-ha-color-scheme="dark"] #${SECTION_ID} .ha-ap-switch[aria-checked="tru
   opacity: 1;
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
+#ha-ap-tooltip {
+  position: fixed;
+  z-index: 2147482600;
+  padding: var(--ha-ntip-pad, 5px 11px);
+  border-radius: var(--ha-ntip-radius, 9999px);
+  font-size: var(--ha-ntip-size, 12px);
+  font-weight: var(--ha-ntip-weight, 400);
+  line-height: var(--ha-ntip-line, 16px);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--ha-ntip-bg, rgb(255, 255, 255));
+  -webkit-backdrop-filter: var(--ha-ntip-blur, blur(16px));
+  backdrop-filter: var(--ha-ntip-blur, blur(16px));
+  color: var(--ha-ntip-color, rgb(10, 10, 12));
+  border: var(--ha-ntip-border, 1px solid rgba(10, 10, 12, 0.08));
+  box-shadow: var(--ha-ntip-shadow, rgba(10, 10, 12, 0.08) 0px 6px 18px -4px, rgba(10, 10, 12, 0.04) 0px 2px 6px -1px);
+  opacity: 0;
+  transform: translate(-50%, 3px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+#ha-ap-tooltip[data-visible="true"] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+html[data-ha-color-scheme="dark"] #ha-ap-tooltip {
+  background: var(--ha-ntip-bg, rgb(36, 37, 42));
+  color: var(--ha-ntip-color, rgb(244, 245, 250));
+  border: var(--ha-ntip-border, 1px solid rgba(255, 255, 255, 0.10));
+  box-shadow: var(--ha-ntip-shadow, rgba(0, 0, 0, 0.42) 0px 8px 22px -4px, rgba(0, 0, 0, 0.24) 0px 2px 6px -1px);
+}
 `;
 
 export class SettingsAppearanceInjector {
@@ -240,6 +270,7 @@ export class SettingsAppearanceInjector {
   private placement: ReturnType<typeof findAppearancePlacement> = null;
 
   private retryTimers: ReturnType<typeof setTimeout>[] = [];
+  private tooltipTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(config: RuntimeConfig, manager: AppearanceManager) {
     this.config = { ...config };
@@ -587,6 +618,26 @@ export class SettingsAppearanceInjector {
       const petControls = document.createElement('div');
       petControls.className = 'ha-ap-controls';
 
+      const syncCodexBtn = this.buildIconButton(
+        this.t('appearance.pet.syncCodex'),
+        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 0 1-9.39 3.89M2.5 8a5.5 5.5 0 0 1 9.39-3.89"/><path d="M11.9 2.5v2.2h-2.2M4.1 13.5v-2.2h2.2"/></svg>',
+        () => {
+          void this.manager.syncCodexPets().then((res) => {
+            if (!res.ok) return;
+            const msg =
+              res.imported.length > 0
+                ? formatPluginText(this.config, 'appearance.pet.syncCodexDone', {
+                    count: String(res.imported.length),
+                    names: res.imported.map((p) => p.displayName).join(', '),
+                  })
+                : res.skipped.length > 0
+                  ? this.t('appearance.pet.syncCodexUpToDate')
+                  : this.t('appearance.pet.syncCodexEmpty');
+            this.showInlineToast(msg);
+          });
+        },
+      );
+
       const importPetBtn = this.buildIconButton(
         this.t('appearance.pet.importCodex'),
         '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5m0 0-2.8-2.8M8 10l2.8-2.8M3 11.5v1a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5v-1"/></svg>',
@@ -617,7 +668,7 @@ export class SettingsAppearanceInjector {
         },
       );
 
-      petControls.append(importPetBtn, petSelect);
+      petControls.append(syncCodexBtn, importPetBtn, petSelect);
       petRow.append(petLabel, petControls);
       petCard.appendChild(petRow);
 
@@ -668,14 +719,94 @@ export class SettingsAppearanceInjector {
     root.append(petGroup);
   }
 
+  private showInlineToast(message: string): void {
+    const toastId = 'ha-ap-sync-toast';
+    document.getElementById(toastId)?.remove();
+    const toast = document.createElement('div');
+    toast.id = toastId;
+    toast.setAttribute('data-ha-ignore', 'true');
+    toast.textContent = message;
+    Object.assign(toast.style, {
+      position: 'fixed',
+      bottom: '22px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      zIndex: '2147482500',
+      padding: '7px 14px',
+      borderRadius: '9999px',
+      fontSize: '13px',
+      lineHeight: '1.35',
+      background: 'rgba(24, 24, 30, 0.92)',
+      color: '#f4f4f8',
+      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
+      border: '1px solid rgba(255, 255, 255, 0.10)',
+      pointerEvents: 'none',
+      opacity: '1',
+      transition: 'opacity 220ms ease',
+    });
+    document.body.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      setTimeout(() => toast.remove(), 240);
+    }, 2800);
+  }
+
+  private scheduleButtonTooltip(anchor: HTMLElement, text: string, delayMs = 380): void {
+    this.hideButtonTooltip();
+    this.tooltipTimer = setTimeout(() => {
+      this.tooltipTimer = null;
+      if (!anchor.isConnected) return;
+      this.showButtonTooltip(anchor, text);
+    }, delayMs);
+  }
+
+  private showButtonTooltip(anchor: HTMLElement, text: string): void {
+    let tip = document.getElementById('ha-ap-tooltip') as HTMLDivElement | null;
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'ha-ap-tooltip';
+      tip.setAttribute('role', 'tooltip');
+      tip.setAttribute('data-ha-ignore', 'true');
+      document.body.appendChild(tip);
+    }
+    nativeStyleSampler.applyTooltipMetrics(tip);
+    tip.textContent = text;
+    tip.setAttribute('data-visible', 'false');
+    const rect = anchor.getBoundingClientRect();
+    const tipW = tip.offsetWidth || 100;
+    const tipH = tip.offsetHeight || 26;
+    const centerX = Math.max(tipW / 2 + 8, Math.min(window.innerWidth - tipW / 2 - 8, rect.left + rect.width / 2));
+    const top = rect.top - tipH - 7 >= 8 ? rect.top - tipH - 7 : rect.bottom + 7;
+    tip.style.left = `${Math.round(centerX)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+    requestAnimationFrame(() => {
+      if (tip?.isConnected) tip.setAttribute('data-visible', 'true');
+    });
+  }
+
+  private hideButtonTooltip(): void {
+    if (this.tooltipTimer) {
+      clearTimeout(this.tooltipTimer);
+      this.tooltipTimer = null;
+    }
+    const tip = document.getElementById('ha-ap-tooltip');
+    if (tip) tip.setAttribute('data-visible', 'false');
+  }
+
   private buildIconButton(title: string, svgMarkup: string, onClick: () => void): HTMLButtonElement {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ha-ap-icon-btn';
-    btn.title = title;
     btn.setAttribute('aria-label', title);
     btn.innerHTML = svgMarkup;
-    btn.addEventListener('click', onClick);
+    btn.addEventListener('pointerenter', () => this.scheduleButtonTooltip(btn, title));
+    btn.addEventListener('pointerleave', () => this.hideButtonTooltip());
+    btn.addEventListener('focus', () => this.scheduleButtonTooltip(btn, title, 220));
+    btn.addEventListener('blur', () => this.hideButtonTooltip());
+    btn.addEventListener('click', () => {
+      this.hideButtonTooltip();
+      onClick();
+    });
     return btn;
   }
 

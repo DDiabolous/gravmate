@@ -28,6 +28,8 @@ tar -xJf "$node_archive" -C "$staging" "${node_release}/bin/node" "${node_releas
 cp "$staging/${node_release}/bin/node" "$pkg_root/runtime/node"
 chmod +x "$pkg_root/runtime/node"
 cp "$staging/${node_release}/LICENSE" "$pkg_root/resources/licenses/Node.js.txt"
+cp LICENSE "$pkg_root/resources/licenses/GravMate-LICENSE.txt"
+cp NOTICE "$pkg_root/resources/licenses/GravMate-NOTICE.txt"
 
 npm run build:runtime
 cp packages/runtime/dist/runtime.js "$pkg_root/resources/runtime.js"

@@ -84,6 +84,9 @@ export function isDesktopShellFile(file: string): boolean {
   );
 }
 
+const USAGE_IPC_BLOCK_RE = /\n?\/\* (?:gravmate|handsome-antigravity):usage-ipc:start \*\/[\s\S]*?\/\* (?:gravmate|handsome-antigravity):usage-ipc:end \*\/\n?/g;
+const APPEARANCE_IPC_BLOCK_RE = /\n?\/\* (?:gravmate|handsome-antigravity):appearance-ipc:start \*\/[\s\S]*?\/\* (?:gravmate|handsome-antigravity):appearance-ipc:end \*\/\n?/g;
+
 export function localizeDesktopShell(file: string, source: string, locale?: string): string {
   if (file === 'dist/loadingOverlay.js') {
     return patchLoadingOverlaySource(source);
@@ -113,9 +116,11 @@ export function localizeDesktopShell(file: string, source: string, locale?: stri
   }
   if (file === 'dist/main.js') {
     source = prependProxyBootstrapToMain(source);
+    source = source.replace(USAGE_IPC_BLOCK_RE, '');
     if (!source.includes('__GRAVMATE_USAGE_IPC_INSTALLED__')) {
       source += buildMainProcessUsageIpcSnippet();
     }
+    source = source.replace(APPEARANCE_IPC_BLOCK_RE, '');
     if (!source.includes(APPEARANCE_IPC_MARKER)) {
       source += buildMainProcessAppearanceIpcSnippet();
     }

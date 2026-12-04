@@ -63,6 +63,8 @@ iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 
 cp "$staging/$node_release/bin/node" "$contents/Helpers/node"
 cp "$staging/$node_release/LICENSE" "$contents/Resources/Licenses/Node.js.txt"
+cp LICENSE "$contents/Resources/Licenses/GravMate-LICENSE.txt"
+cp NOTICE "$contents/Resources/Licenses/GravMate-NOTICE.txt"
 
 npm run build:runtime
 cp packages/runtime/dist/runtime.js "$contents/Resources/runtime.js"

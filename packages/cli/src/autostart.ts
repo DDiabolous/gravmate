@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,12 +6,17 @@ import { readManifest, sha256File } from './backup.ts';
 import { locateAntigravityApp } from './locator.ts';
 import { applyPatch } from './patcher.ts';
 import { getGravMateHomeDir } from './paths.ts';
+import {
+  getWindowsAutostartTarget,
+  installWindowsAutostart,
+  isWindowsProgramFilesPath,
+  uninstallWindowsAutostart,
+} from './windows-autostart.ts';
 
 export const LAUNCHD_LABEL = 'com.gravmate.watch';
-export const WIN_TASK_NAME = 'GravMateWatch';
-export const WIN_RUN_REG_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-export const WIN_RUN_VALUE_NAME = 'GravMateWatch';
 export const SYSTEMD_UNIT_NAME = 'gravmate-watch.service';
+const LEGACY_LAUNCHD_LABEL = 'com.handsome-antigravity.watch';
+const LEGACY_SYSTEMD_UNIT_NAME = 'handsome-antigravity-watch.service';
 
 export interface AutoApplyOptions {
   appPath?: string;
@@ -66,8 +71,8 @@ export function isAntigravityRunning(platform: NodeJS.Platform = process.platfor
 
 export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise<AutoApplyResult> {
   const loc = locateAntigravityApp(options.appPath);
-  const manifest = readManifest();
   const currentSha256 = sha256File(loc.asarPath);
+  const manifest = readManifest(loc.asarPath, currentSha256);
 
   if (manifest && manifest.asarPath === loc.asarPath && manifest.patchedSha256 === currentSha256) {
     return { status: 'up-to-date', asarPath: loc.asarPath, version: loc.version };
@@ -198,44 +203,65 @@ export function buildLinuxSystemdUnit(opts: {
   ].join('\n');
 }
 
-export function getMacLaunchAgentPath(homeDir: string = os.homedir()): string {
-  return path.join(homeDir, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
+export function getMacLaunchAgentPath(homeDir: string = os.homedir(), label = LAUNCHD_LABEL): string {
+  return path.join(homeDir, 'Library', 'LaunchAgents', `${label}.plist`);
 }
 
-export function getLinuxSystemdUnitPath(homeDir: string = os.homedir()): string {
-  return path.join(homeDir, '.config', 'systemd', 'user', SYSTEMD_UNIT_NAME);
+export function getLinuxSystemdUnitPath(homeDir: string = os.homedir(), name = SYSTEMD_UNIT_NAME): string {
+  return path.join(homeDir, '.config', 'systemd', 'user', name);
 }
 
-export function getWindowsAutostartVbsPath(): string {
-  return path.join(getGravMateHomeDir(), 'autostart-watch.vbs');
+function commandSucceeded(file: string, args: string[]): boolean {
+  try {
+    execFileSync(file, args, { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-function vbsQuote(value: string): string {
-  return `"${value.replaceAll('"', '""')}"`;
+function macLaunchDomain(): string {
+  return `gui/${process.getuid?.() ?? 501}`;
 }
 
-export function buildWindowsAutostartVbs(opts: {
-  nodePath: string;
-  cliEntryPath: string;
-  locale: string;
-  appPath?: string;
-  runtimeSourcePath?: string;
-}): string {
-  const parts = [
-    `"${opts.nodePath}"`,
-    `"${opts.cliEntryPath}"`,
-    'watch',
-    '--locale',
-    opts.locale,
-    ...(opts.appPath ? ['--app-path', `"${opts.appPath}"`] : []),
-    ...(opts.runtimeSourcePath ? ['--runtime', `"${opts.runtimeSourcePath}"`] : []),
-  ];
-  const cmdLine = parts.join(' ');
-  return [
-    'Set sh = CreateObject("WScript.Shell")',
-    `sh.Run ${vbsQuote(cmdLine)}, 0, False`,
-    '',
-  ].join('\r\n');
+function macAgentIsLoaded(label: string): boolean {
+  return commandSucceeded('launchctl', ['print', `${macLaunchDomain()}/${label}`]);
+}
+
+export function isMacAutostartRunning(): boolean {
+  return [LAUNCHD_LABEL, LEGACY_LAUNCHD_LABEL].some(macAgentIsLoaded);
+}
+
+function removeMacAgent(label: string): boolean {
+  const plist = getMacLaunchAgentPath(os.homedir(), label);
+  const loaded = macAgentIsLoaded(label);
+  const exists = fs.existsSync(plist);
+  if (loaded && !commandSucceeded('launchctl', ['bootout', `${macLaunchDomain()}/${label}`])) {
+    if (exists) commandSucceeded('launchctl', ['unload', '-w', plist]);
+    if (macAgentIsLoaded(label)) throw new Error(`无法停止自动恢复服务: ${label}`);
+  }
+  if (exists) fs.rmSync(plist, { force: true });
+  return loaded || exists;
+}
+
+function systemdUnitIsActive(name: string): boolean {
+  return commandSucceeded('systemctl', ['--user', 'is-active', '--quiet', name]);
+}
+
+function removeLinuxUnit(name: string): boolean {
+  const unit = getLinuxSystemdUnitPath(os.homedir(), name);
+  const exists = fs.existsSync(unit);
+  const active = systemdUnitIsActive(name);
+  const enabled = commandSucceeded('systemctl', ['--user', 'is-enabled', '--quiet', name]);
+  if (!exists && !active && !enabled) return false;
+
+  if (exists || enabled) {
+    execFileSync('systemctl', ['--user', 'disable', '--now', name], { stdio: 'ignore' });
+  } else {
+    execFileSync('systemctl', ['--user', 'stop', name], { stdio: 'ignore' });
+  }
+  if (exists) fs.rmSync(unit, { force: true });
+  return true;
 }
 
 export function installAutostart(opts: {
@@ -250,6 +276,8 @@ export function installAutostart(opts: {
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
 
   if (process.platform === 'darwin') {
+    removeMacAgent(LEGACY_LAUNCHD_LABEL);
+    removeMacAgent(LAUNCHD_LABEL);
     const plistPath = getMacLaunchAgentPath();
     fs.mkdirSync(path.dirname(plistPath), { recursive: true });
     const plist = buildMacLaunchAgentPlist({
@@ -262,14 +290,8 @@ export function installAutostart(opts: {
     });
     fs.writeFileSync(plistPath, plist, 'utf8');
 
-    const uid = typeof process.getuid === 'function' ? process.getuid() : 501;
     try {
-      execFileSync('launchctl', ['bootout', `gui/${uid}`, plistPath], { stdio: 'ignore' });
-    } catch {
-      // Ignore if not currently loaded
-    }
-    try {
-      execFileSync('launchctl', ['bootstrap', `gui/${uid}`, plistPath], { stdio: 'ignore' });
+      execFileSync('launchctl', ['bootstrap', macLaunchDomain(), plistPath], { stdio: 'ignore' });
     } catch {
       execFileSync('launchctl', ['load', '-w', plistPath], { stdio: 'ignore' });
     }
@@ -277,48 +299,33 @@ export function installAutostart(opts: {
   }
 
   if (process.platform === 'win32') {
-    const vbsPath = getWindowsAutostartVbsPath();
-    fs.mkdirSync(path.dirname(vbsPath), { recursive: true });
-    const vbs = buildWindowsAutostartVbs({
-      nodePath,
-      cliEntryPath: opts.cliEntryPath,
-      locale,
-      appPath: opts.appPath,
-      runtimeSourcePath: opts.runtimeSourcePath,
-    });
-    fs.writeFileSync(vbsPath, vbs, 'utf8');
-
-    const regValue = `wscript.exe //B "${vbsPath}"`;
-    execFileSync(
-      'reg',
-      ['add', WIN_RUN_REG_KEY, '/v', WIN_RUN_VALUE_NAME, '/t', 'REG_SZ', '/d', regValue, '/f'],
-      { stdio: 'ignore' },
-    );
-
-    // Launch the watcher immediately in the background (no console window)
-    try {
-      const watchArgs = [
-        opts.cliEntryPath,
-        'watch',
-        '--locale',
-        locale,
-        ...(opts.appPath ? ['--app-path', opts.appPath] : []),
-        ...(opts.runtimeSourcePath ? ['--runtime', opts.runtimeSourcePath] : []),
-      ];
-      const child = spawn(nodePath, watchArgs, {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-      });
-      child.unref();
-    } catch {
-      // Watcher will still launch automatically on next logon
+    const { asarPath } = locateAntigravityApp(opts.appPath);
+    if (isWindowsProgramFilesPath(asarPath) || isWindowsProgramFilesPath(fs.realpathSync.native(asarPath))) {
+      throw new Error('Windows 自动恢复以普通权限运行，无法更新 Program Files 中的 Antigravity。请以管理员身份手动应用补丁，或将 Antigravity 安装到当前用户可写的目录。');
     }
-
-    return { platform: 'win32', target: `${WIN_RUN_REG_KEY}\\${WIN_RUN_VALUE_NAME}` };
+    try {
+      fs.closeSync(fs.openSync(asarPath, 'r+'));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM') {
+        throw new Error('Windows 自动恢复无法写入 Antigravity 安装目录。请检查写入权限，或以管理员身份手动应用补丁。');
+      }
+      if (code !== 'EBUSY' && code !== 'ETXTBSY') throw error;
+    }
+    const target = installWindowsAutostart(nodePath, [
+      opts.cliEntryPath,
+      'watch',
+      '--locale',
+      locale,
+      ...(opts.appPath ? ['--app-path', opts.appPath] : []),
+      ...(opts.runtimeSourcePath ? ['--runtime', opts.runtimeSourcePath] : []),
+    ]);
+    return { platform: 'win32', target };
   }
 
   if (process.platform === 'linux') {
+    removeLinuxUnit(LEGACY_SYSTEMD_UNIT_NAME);
+    removeLinuxUnit(SYSTEMD_UNIT_NAME);
     const unitPath = getLinuxSystemdUnitPath();
     fs.mkdirSync(path.dirname(unitPath), { recursive: true });
     const unit = buildLinuxSystemdUnit({
@@ -339,69 +346,20 @@ export function installAutostart(opts: {
 
 export function uninstallAutostart(): { platform: NodeJS.Platform; removed: boolean } {
   if (process.platform === 'darwin') {
-    const plistPath = getMacLaunchAgentPath();
-    const uid = typeof process.getuid === 'function' ? process.getuid() : 501;
-    try {
-      execFileSync('launchctl', ['bootout', `gui/${uid}`, plistPath], { stdio: 'ignore' });
-    } catch {
-      try {
-        execFileSync('launchctl', ['unload', '-w', plistPath], { stdio: 'ignore' });
-      } catch {
-        // Ignore if not loaded
-      }
-    }
-    const existed = fs.existsSync(plistPath);
-    fs.rmSync(plistPath, { force: true });
-    return { platform: 'darwin', removed: existed };
+    const removedLegacy = removeMacAgent(LEGACY_LAUNCHD_LABEL);
+    const removedCurrent = removeMacAgent(LAUNCHD_LABEL);
+    return { platform: 'darwin', removed: removedLegacy || removedCurrent };
   }
 
   if (process.platform === 'win32') {
-    let removed = false;
-    try {
-      execFileSync('reg', ['delete', WIN_RUN_REG_KEY, '/v', WIN_RUN_VALUE_NAME, '/f'], {
-        stdio: 'ignore',
-      });
-      removed = true;
-    } catch {
-      // Ignore if registry value does not exist
-    }
-    const vbsPath = getWindowsAutostartVbsPath();
-    if (fs.existsSync(vbsPath)) {
-      fs.rmSync(vbsPath, { force: true });
-      removed = true;
-    }
-    // Also clean up any legacy scheduled task from earlier versions
-    try {
-      execFileSync('schtasks', ['/End', '/TN', WIN_TASK_NAME], { stdio: 'ignore' });
-    } catch {
-      // Ignore
-    }
-    try {
-      execFileSync('schtasks', ['/Delete', '/TN', WIN_TASK_NAME, '/F'], { stdio: 'ignore' });
-      removed = true;
-    } catch {
-      // Ignore
-    }
-    return { platform: 'win32', removed };
+    return { platform: 'win32', removed: uninstallWindowsAutostart() };
   }
 
   if (process.platform === 'linux') {
-    const unitPath = getLinuxSystemdUnitPath();
-    try {
-      execFileSync('systemctl', ['--user', 'disable', '--now', SYSTEMD_UNIT_NAME], {
-        stdio: 'ignore',
-      });
-    } catch {
-      // Ignore if not enabled
-    }
-    const existed = fs.existsSync(unitPath);
-    fs.rmSync(unitPath, { force: true });
-    try {
-      execFileSync('systemctl', ['--user', 'daemon-reload'], { stdio: 'ignore' });
-    } catch {
-      // Ignore
-    }
-    return { platform: 'linux', removed: existed };
+    const removedLegacy = removeLinuxUnit(LEGACY_SYSTEMD_UNIT_NAME);
+    const removedCurrent = removeLinuxUnit(SYSTEMD_UNIT_NAME);
+    if (removedLegacy || removedCurrent) commandSucceeded('systemctl', ['--user', 'daemon-reload']);
+    return { platform: 'linux', removed: removedLegacy || removedCurrent };
   }
 
   return { platform: process.platform, removed: false };
@@ -416,36 +374,28 @@ export function getAutostartStatus(): {
   const logPath = getAutostartLogPath();
 
   if (process.platform === 'darwin') {
-    const target = getMacLaunchAgentPath();
-    return { platform: 'darwin', installed: fs.existsSync(target), target, logPath };
+    for (const label of [LAUNCHD_LABEL, LEGACY_LAUNCHD_LABEL]) {
+      const target = getMacLaunchAgentPath(os.homedir(), label);
+      if (fs.existsSync(target) || macAgentIsLoaded(label)) {
+        return { platform: 'darwin', installed: true, target, logPath };
+      }
+    }
+    return { platform: 'darwin', installed: false, target: getMacLaunchAgentPath(), logPath };
   }
 
   if (process.platform === 'win32') {
-    let installed = false;
-    try {
-      execFileSync('reg', ['query', WIN_RUN_REG_KEY, '/v', WIN_RUN_VALUE_NAME], {
-        stdio: 'ignore',
-      });
-      installed = true;
-    } catch {
-      try {
-        execFileSync('schtasks', ['/Query', '/TN', WIN_TASK_NAME], { stdio: 'ignore' });
-        installed = true;
-      } catch {
-        installed = false;
-      }
-    }
-    return {
-      platform: 'win32',
-      installed,
-      target: `${WIN_RUN_REG_KEY}\\${WIN_RUN_VALUE_NAME}`,
-      logPath,
-    };
+    const target = getWindowsAutostartTarget();
+    return { platform: 'win32', installed: target !== undefined, target: target ?? '', logPath };
   }
 
   if (process.platform === 'linux') {
-    const target = getLinuxSystemdUnitPath();
-    return { platform: 'linux', installed: fs.existsSync(target), target, logPath };
+    for (const name of [SYSTEMD_UNIT_NAME, LEGACY_SYSTEMD_UNIT_NAME]) {
+      const target = getLinuxSystemdUnitPath(os.homedir(), name);
+      if (fs.existsSync(target) || systemdUnitIsActive(name)) {
+        return { platform: 'linux', installed: true, target, logPath };
+      }
+    }
+    return { platform: 'linux', installed: false, target: getLinuxSystemdUnitPath(), logPath };
   }
 
   return { platform: process.platform, installed: false, target: '', logPath };

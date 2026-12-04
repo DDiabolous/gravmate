@@ -8,6 +8,7 @@ import {
   startWatchLoop,
   uninstallAutostart,
 } from './autostart.ts';
+import { listGravMatePets, syncCodexPetsToGravMate } from './codex-pet-sync.ts';
 import { applyPatch, getStatus, inspectApp, restorePatch, syncRuntime } from './patcher.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -199,6 +200,52 @@ autostartCmd
     console.log(`状态:     ${s.installed ? '已启用' : '未启用'}`);
     console.log(`配置位置: ${s.target || '无'}`);
     console.log(`日志文件: ${s.logPath}`);
+  });
+
+const petCmd = program
+  .command('pet')
+  .description('管理与一键导入 Codex 宠物包（支持 ~/.codex/pets 与全局 npm 宠物包）');
+
+petCmd
+  .command('sync-codex')
+  .description('一键扫描 ~/.codex/pets 与全局 npm 包并导入所有 Codex 宠物到 GravMate')
+  .option('--from <dir>', '额外指定一个宠物目录一并扫描导入')
+  .action((opts: { from?: string }) => {
+    try {
+      const res = syncCodexPetsToGravMate({
+        extraDirs: opts.from ? [opts.from] : undefined,
+      });
+      if (res.imported.length > 0) {
+        console.log(`已导入 ${res.imported.length} 个 Codex 宠物：`);
+        for (const p of res.imported) {
+          console.log(`  + ${p.displayName} (${p.id}) ← ${p.sourceDir}`);
+        }
+      }
+      if (res.skipped.length > 0) {
+        console.log(`已跳过 ${res.skipped.length} 个已存在的宠物：${res.skipped.map((p) => p.displayName).join(', ')}`);
+      }
+      if (res.totalFound === 0) {
+        console.log('未在 ~/.codex/pets 或全局 npm 中发现任何 Codex 宠物。');
+      }
+    } catch (err) {
+      console.error(`错误: ${(err as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
+petCmd
+  .command('list')
+  .description('列出已安装到 GravMate 的自定义宠物')
+  .action(() => {
+    const pets = listGravMatePets();
+    if (pets.length === 0) {
+      console.log('当前未安装自定义宠物（内置：Gemini）。可执行 `gravmate pet sync-codex` 一键导入 Codex 宠物。');
+      return;
+    }
+    console.log(`已安装 ${pets.length} 个自定义宠物：`);
+    for (const p of pets) {
+      console.log(`  - ${p.displayName} (${p.id}) [${p.dir}]`);
+    }
   });
 
 program.parse();

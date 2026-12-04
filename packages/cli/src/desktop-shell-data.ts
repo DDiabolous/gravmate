@@ -77,7 +77,11 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Replace with New": "替换为新会话",
       "Archive": "归档",
       "Unarchive": "取消归档",
-      "Stop": "停止"
+      "Stop": "停止",
+      "Copy Image": "复制图片",
+      "Save Image": "保存图片",
+      "Save Image As...": "图片另存为…",
+      "Copy Image Address": "复制图片地址"
     },
     "fragments": {
       "dist/main.js": {
@@ -262,7 +266,11 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Replace with New": "替換為新會話",
       "Archive": "歸檔",
       "Unarchive": "取消歸檔",
-      "Stop": "停止"
+      "Stop": "停止",
+      "Copy Image": "複製圖片",
+      "Save Image": "儲存圖片",
+      "Save Image As...": "圖片另存新檔…",
+      "Copy Image Address": "複製圖片位址"
     },
     "fragments": {
       "dist/main.js": {
@@ -447,7 +455,11 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Replace with New": "新規に置き換える",
       "Archive": "アーカイブ",
       "Unarchive": "アーカイブを解除",
-      "Stop": "停止"
+      "Stop": "停止",
+      "Copy Image": "画像をコピー",
+      "Save Image": "画像を保存",
+      "Save Image As...": "名前を付けて画像を保存…",
+      "Copy Image Address": "画像のアドレスをコピー"
     },
     "fragments": {
       "dist/main.js": {
@@ -632,7 +644,11 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Replace with New": "새 항목으로 교체",
       "Archive": "보관",
       "Unarchive": "보관 해제",
-      "Stop": "중지"
+      "Stop": "중지",
+      "Copy Image": "이미지 복사",
+      "Save Image": "이미지 저장",
+      "Save Image As...": "다른 이름으로 이미지 저장…",
+      "Copy Image Address": "이미지 주소 복사"
     },
     "fragments": {
       "dist/main.js": {

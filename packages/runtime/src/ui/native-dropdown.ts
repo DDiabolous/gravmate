@@ -531,7 +531,10 @@ export function toggleNativeDropdownMenu(
       }
     }
   };
-  const onScrollOrResize = () => closeNativeDropdownMenu(true);
+  const onScrollOrResize = (ev: Event) => {
+    if (ev.target instanceof Node && menu.contains(ev.target)) return;
+    closeNativeDropdownMenu(true);
+  };
 
   window.addEventListener('mousedown', onOutsideDown, true);
   window.addEventListener('keydown', onKeyDown, true);

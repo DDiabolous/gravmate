@@ -99,6 +99,7 @@ gemini-pet.zip
 - `lightFile` / `darkFile` / `file`: separate light/dark images or a single shared image; automatically blended with `multiply` (light) / `screen` (dark) to keep text legible
 - `opacity`: `0.05` – `0.85` (default `0.26`)
 - `blur`: `0` – `24` (in px, default `0`)
+- `ambientOrbs`: `boolean` (optional; enables slow drifting ambient glow clouds — defaults to `false` for custom image themes, `true` for `aurora`/`forest`/`amber`, and `false` for `gemini`/`orbit`)
 
 ### 3. `composer` (Composer Input Decoration)
 - **Pure CSS ring**: `style` can be `"starlight" | "aurora" | "orbit" | "nebula"`, or provide `colors: ["#color1", "#color2", ...]` to generate a flowing prismatic gradient ring

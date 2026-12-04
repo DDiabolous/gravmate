@@ -13,7 +13,8 @@
     "lightFile": "bg-light.jpg",
     "darkFile": "bg-dark.jpg",
     "opacity": 0.78,
-    "blur": 0
+    "blur": 0,
+    "ambientOrbs": false
   },
   "composer": {
     "style": "starlight",

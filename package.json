@@ -1,9 +1,9 @@
 {
   "name": "gravmate-monorepo",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "GravMate — Multilingual localization, visual themes, interactive pet companion, and usage analytics for Antigravity 2.0",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -12,7 +12,7 @@
     "build": "npm run build:cli",
     "build:runtime": "npm run build -w @gravmate/runtime && node -e \"const fs = require('node:fs'); fs.mkdirSync('packages/cli/dist', { recursive: true }); fs.copyFileSync('packages/runtime/dist/runtime.js', 'packages/cli/dist/runtime.js');\"",
     "build:cli": "npm run build -w gravmate",
-    "pack:cli": "npm pack -w gravmate --pack-destination .tmp/npm-dist",
+    "pack:cli": "node -e \"require('node:fs').mkdirSync('.tmp/npm-dist', { recursive: true })\" && npm pack -w gravmate --pack-destination .tmp/npm-dist",
     "build:desktop": "bash packages/desktop/scripts/build-macos.sh",
     "build:desktop:win": "bash packages/desktop/scripts/build-windows.sh",
     "build:desktop:all": "npm run build:desktop && npm run build:desktop:win",
@@ -24,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^22.15.0",
     "esbuild": "^0.25.0",
+    "playwright": "^1.65.2",
     "typescript": "^5.8.2"
   }
 }

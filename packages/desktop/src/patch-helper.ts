@@ -1,10 +1,9 @@
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { readManifest } from '../../cli/src/backup.ts';
 import {
   getAutostartStatus,
   installAutostart,
-  LAUNCHD_LABEL,
+  isMacAutostartRunning,
   uninstallAutostart,
 } from '../../cli/src/autostart.ts';
 import { locateAntigravityApp } from '../../cli/src/locator.ts';
@@ -46,19 +45,16 @@ async function main() {
   }
 
   const target = locateAntigravityApp(appPath || undefined);
-  if (operation !== 'status' && process.platform === 'darwin') {
-    const watcher = spawnSync('/bin/launchctl', ['print', `gui/${process.getuid?.()}/${LAUNCHD_LABEL}`]);
-    if (watcher.status === 0) {
-      throw new Error('CLI 的自动修复仍在运行。请先运行 gravmate autostart uninstall，再使用管理器修改补丁。');
-    }
+  if (operation !== 'status' && process.platform === 'darwin' && isMacAutostartRunning()) {
+    throw new Error('CLI 的自动修复仍在运行。请先运行 gravmate autostart uninstall，再使用管理器修改补丁。');
   }
 
   if (operation === 'apply') {
-    const manifest = readManifest();
+    const manifest = readManifest(target.asarPath);
     await applyPatch({
       appPath: target.appPath,
       runtimeSourcePath: path.join(__dirname, 'runtime.js'),
-      locale: manifest?.asarPath === target.asarPath ? manifest.locale || 'zh-CN' : 'zh-CN',
+      locale: manifest?.locale || 'zh-CN',
     });
   }
 

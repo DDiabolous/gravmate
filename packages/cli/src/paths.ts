@@ -20,3 +20,8 @@ export function getHaBackupsDir(): string {
 export function getHaManifestPath(): string {
   return path.join(getGravMateHomeDir(), 'manifest.json');
 }
+
+export function getLegacyManifestPath(): string {
+  const homeDir = process.env.HA_HOME_DIR || path.join(os.homedir(), '.handsome-antigravity');
+  return path.join(homeDir, 'manifest.json');
+}

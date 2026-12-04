@@ -1,8 +1,8 @@
 {
   "name": "gravmate",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "GravMate — Multilingual localization, themes, interactive pet companion, and usage analytics for Antigravity 2.0",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "keywords": [
     "gravmate",
     "antigravity",
@@ -18,7 +18,7 @@
     "url": "https://github.com/DDiabolous/gravmate/issues"
   },
   "type": "module",
-  "files": ["dist/index.js", "dist/runtime.js", "README.md", "LICENSE"],
+  "files": ["dist/index.js", "dist/runtime.js", "README.md", "LICENSE", "NOTICE"],
   "bin": {
     "gravmate": "./dist/index.js"
   },

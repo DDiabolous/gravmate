@@ -1,3 +1,4 @@
+import runtimePackage from '../package.json' with { type: 'json' };
 import { I18nEngine } from './i18n/engine.ts';
 import { TextMatcher } from './i18n/matcher.ts';
 import {
@@ -63,10 +64,11 @@ function bootstrap(): void {
   }
 
   const globalWindow = window as unknown as Record<string, unknown>;
-  if (globalWindow.__GRAVMATE_I18N_LOADED__) {
+  if (globalWindow.__GRAVMATE_I18N_LOADED__ || globalWindow.__HA_I18N_LOADED__) {
     return;
   }
   globalWindow.__GRAVMATE_I18N_LOADED__ = true;
+  globalWindow.__HA_I18N_LOADED__ = true;
 
   let config = loadConfig();
   const matcher = new TextMatcher(getMatcherBundle(config.locale));
@@ -130,7 +132,7 @@ function bootstrap(): void {
   }
 
   globalWindow.__GRAVMATE_I18N__ = {
-    version: '0.1.0',
+    version: runtimePackage.version,
     engine,
     setEnabled: (enabled: boolean) =>
       applyConfig({

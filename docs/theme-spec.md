@@ -99,6 +99,7 @@ gemini-pet.zip
 - `lightFile` / `darkFile` / `file`: 支持浅色/深色独立配图或单张通用图，自动叠加 `multiply`（浅色）/ `screen`（深色）保证文字清晰
 - `opacity`: `0.05 ~ 0.85`（默认 `0.26`）
 - `blur`: `0 ~ 24`（单位 px，默认 `0`）
+- `ambientOrbs`: `boolean`（可选，是否开启背景缓慢移动柔光色块；自定义壁纸默认 `false`，内置主题中 `aurora` / `forest` / `amber` 默认 `true`，`gemini` / `orbit` 默认 `false`）
 
 ### 3. `composer`（输入框四周装饰）
 - **纯 CSS 边框**：`style` 可选 `"starlight" | "aurora" | "orbit" | "nebula"`，或填 `colors: ["#色1", "#色2", ...]` 自动生成流光渐变环

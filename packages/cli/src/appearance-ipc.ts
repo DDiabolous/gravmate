@@ -1,3 +1,4 @@
+import { createCodexPetSync } from './codex-pet-sync.ts';
 import {
   DESKTOP_PET_HTML,
   DESKTOP_PET_PRELOAD_JS,
@@ -55,7 +56,12 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
     };
     const MAX_THEME_IMAGE_BYTES = 15 * 1024 * 1024;
     const MAX_SPLASH_MEDIA_BYTES = 50 * 1024 * 1024;
-    const MAX_PET_SHEET_BYTES = 15 * 1024 * 1024;
+    const {
+      sanitizeId, getPackageDir, syncCodexPetsToGravMate,
+      maxPetSheetBytes, maxActionSheetBytes, maxPetZipBytes, maxPetActions,
+    } = (${createCodexPetSync.toString()})(
+      fsMod, osMod, pathMod, require('node:crypto'), require('node:child_process').execFileSync, process,
+    );
 
     function getGravMateHome() {
       return process.env.GRAVMATE_HOME_DIR || pathMod.join(osMod.homedir(), '.gravmate');
@@ -73,9 +79,17 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
       return pathMod.join(getGravMateHome(), 'pets');
     }
 
-    function sanitizeId(raw) {
-      if (typeof raw !== 'string') return '';
-      return raw.trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
+    function isBuiltinPetId(id) {
+      return id === 'gemini' || (process.platform === 'win32' && id.toLowerCase() === 'gemini');
+    }
+
+    function getFreeGeminiId(petsDir) {
+      let id = 'gemini_custom';
+      let suffix = 2;
+      while (fsMod.lstatSync(pathMod.join(petsDir, id), { throwIfNoEntry: false })) {
+        id = 'gemini_custom_' + suffix++;
+      }
+      return id;
     }
 
     function sanitizePrefs(raw) {
@@ -85,7 +99,8 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         const legacy = sanitizeId(src.themePreset || src.visualTheme || '');
         activeThemeId = BUILTIN_THEMES.has(legacy) ? legacy : 'default';
       }
-      const activePetId = sanitizeId(src.activePetId) || 'gemini';
+      const petId = sanitizeId(src.activePetId);
+      const activePetId = !petId || isBuiltinPetId(petId) ? 'gemini' : petId;
       const petMode = VALID_PET_MODE.has(src.petMode) ? src.petMode : 'in-app';
       const petActivity = VALID_PET_ACTIVITY.has(src.petActivity) ? src.petActivity : 'normal';
       const desktopPetX = Number.isFinite(Number(src.desktopPetX)) ? Math.round(Number(src.desktopPetX)) : null;
@@ -205,7 +220,8 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
       try {
         const safeId = sanitizeId(themeId);
         if (!safeId || BUILTIN_THEMES.has(safeId)) return null;
-        const themeDir = pathMod.join(getThemesDir(), safeId);
+        const themeDir = getPackageDir(getThemesDir(), safeId);
+        if (!themeDir) return null;
         const metaPath = pathMod.join(themeDir, 'theme.json');
         if (!fsMod.existsSync(metaPath)) return null;
         const meta = JSON.parse(fsMod.readFileSync(metaPath, 'utf8'));
@@ -273,6 +289,7 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         if (buf.readUInt32LE(pos) !== 0x02014b50) break;
         const method = buf.readUInt16LE(pos + 10);
         const compSize = buf.readUInt32LE(pos + 20);
+        const uncompressedSize = buf.readUInt32LE(pos + 24);
         const nameLen = buf.readUInt16LE(pos + 28);
         const extraLen = buf.readUInt16LE(pos + 30);
         const commentLen = buf.readUInt16LE(pos + 32);
@@ -287,11 +304,19 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         const dataStart = localOffset + 30 + lNameLen + lExtraLen;
         if (dataStart + compSize > buf.length) continue;
         const comp = buf.subarray(dataStart, dataStart + compSize);
+        const remaining = maxTotalBytes - totalOut;
         let data;
         if (method === 0) {
+          if (compSize > remaining) throw new Error('zip-too-large');
           data = Buffer.from(comp);
         } else if (method === 8) {
-          data = zlibMod.inflateRawSync(comp);
+          if (uncompressedSize > remaining) throw new Error('zip-too-large');
+          try {
+            data = zlibMod.inflateRawSync(comp, { maxOutputLength: Math.max(1, remaining) });
+          } catch (err) {
+            if (err && err.code === 'ERR_BUFFER_TOO_LARGE') throw new Error('zip-too-large');
+            throw err;
+          }
         } else {
           continue;
         }
@@ -371,10 +396,12 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         }
 
         const rawId = typeof meta.id === 'string' && meta.id.trim() ? meta.id : fallbackName;
-        let safeId = sanitizeId(rawId) || ('theme_' + Date.now());
+        let safeId = sanitizeId(rawId);
+        if (!safeId) return { error: 'invalid-theme-id' };
         if (BUILTIN_THEMES.has(safeId)) safeId = safeId + '_custom';
 
-        const destDir = pathMod.join(getThemesDir(), safeId);
+        const destDir = getPackageDir(getThemesDir(), safeId);
+        if (!destDir) return { error: 'invalid-theme-id' };
         fsMod.mkdirSync(destDir, { recursive: true });
         fsMod.writeFileSync(pathMod.join(destDir, 'theme.json'), JSON.stringify(meta, null, 2), 'utf8');
 
@@ -436,8 +463,12 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
       const safeId = sanitizeId(themeId);
       if (!safeId || BUILTIN_THEMES.has(safeId)) return { ok: false };
       try {
-        fsMod.rmSync(pathMod.join(getThemesDir(), safeId), { recursive: true, force: true });
-      } catch (_) {}
+        const destDir = getPackageDir(getThemesDir(), safeId);
+        if (!destDir) return { ok: false };
+        fsMod.rmSync(destDir, { recursive: true, force: true });
+      } catch (_) {
+        return { ok: false };
+      }
       const current = readPrefs();
       const prefs = current.activeThemeId === safeId
         ? writePrefs(Object.assign({}, current, { activeThemeId: 'default' }))
@@ -452,16 +483,22 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
       const results = [];
       for (const entry of fsMod.readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        const petDir = pathMod.join(dir, entry.name);
-        const metaPath = pathMod.join(petDir, 'pet.json');
-        if (!fsMod.existsSync(metaPath)) continue;
         try {
+          let id = entry.name;
+          const petDir = pathMod.join(dir, id);
+          const metaPath = pathMod.join(petDir, 'pet.json');
+          if (!fsMod.existsSync(metaPath)) continue;
           const meta = JSON.parse(fsMod.readFileSync(metaPath, 'utf8'));
           const sheetRel = typeof meta.spritesheetPath === 'string' ? pathMod.basename(meta.spritesheetPath) : 'spritesheet.webp';
           if (!fsMod.existsSync(pathMod.join(petDir, sheetRel))) continue;
+          // Older imports could leave a custom pet shadowed by the built-in ID.
+          if (isBuiltinPetId(id)) {
+            id = getFreeGeminiId(dir);
+            fsMod.renameSync(petDir, pathMod.join(dir, id));
+          }
           results.push({
-            id: entry.name,
-            displayName: typeof meta.displayName === 'string' && meta.displayName.trim() ? meta.displayName.trim() : entry.name,
+            id,
+            displayName: typeof meta.displayName === 'string' && meta.displayName.trim() ? meta.displayName.trim() : id,
             description: typeof meta.description === 'string' ? meta.description.trim() : '',
             kind: typeof meta.kind === 'string' ? meta.kind : 'person',
             spritesheetFile: sheetRel,
@@ -494,7 +531,7 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
     function loadPetActionsFromDir(petDir, meta) {
       const list = Array.isArray(meta && meta.actions) ? meta.actions : [];
       const out = [];
-      for (const raw of list.slice(0, 16)) {
+      for (const raw of list.slice(0, maxPetActions)) {
         if (!raw || typeof raw !== 'object') continue;
         const id = sanitizeId(raw.id);
         const relFile = typeof raw.file === 'string' ? raw.file.trim().replace(/\\\\/g, '/') : '';
@@ -506,7 +543,7 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         if (!fsMod.existsSync(fullPath)) continue;
         try {
           const stat = fsMod.statSync(fullPath);
-          if (!stat.isFile() || stat.size > 8 * 1024 * 1024) continue;
+          if (!stat.isFile() || stat.size > maxActionSheetBytes) continue;
           const ext = pathMod.extname(fullPath).toLowerCase();
           const mime = MIME_BY_EXT[ext] || 'image/png';
           const b64 = fsMod.readFileSync(fullPath).toString('base64');
@@ -545,8 +582,9 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
     electronMod.ipcMain.handle('gravmate:get-pet-sheet', (_event, petId) => {
       try {
         const safeId = sanitizeId(petId);
-        if (!safeId || safeId === 'gemini') return null;
-        const petDir = pathMod.join(getPetsDir(), safeId);
+        if (!safeId || isBuiltinPetId(safeId)) return null;
+        const petDir = getPackageDir(getPetsDir(), safeId);
+        if (!petDir) return null;
         const metaPath = pathMod.join(petDir, 'pet.json');
         if (!fsMod.existsSync(metaPath)) return null;
         const meta = JSON.parse(fsMod.readFileSync(metaPath, 'utf8'));
@@ -554,7 +592,7 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         const fullPath = pathMod.join(petDir, sheetFile);
         if (!fsMod.existsSync(fullPath)) return null;
         const stat = fsMod.statSync(fullPath);
-        if (!stat.isFile() || stat.size > MAX_PET_SHEET_BYTES) return null;
+        if (!stat.isFile() || stat.size > maxPetSheetBytes) return null;
         const ext = pathMod.extname(fullPath).toLowerCase();
         const mime = MIME_BY_EXT[ext] || 'image/webp';
         const b64 = fsMod.readFileSync(fullPath).toString('base64');
@@ -596,21 +634,21 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         const actionFilesToCopy = [];
 
         if (isZip) {
-          const zipEntries = extractZipEntries(chosen, 40 * 1024 * 1024);
+          const zipEntries = extractZipEntries(chosen, maxPetZipBytes);
           const found = findManifestInZip(zipEntries, 'pet.json');
           if (!found) return { error: 'missing-pet-json' };
           meta = JSON.parse(found.buf.toString('utf8'));
           sheetName = typeof meta.spritesheetPath === 'string' ? pathMod.basename(meta.spritesheetPath) : 'spritesheet.webp';
           sheetBuf = zipEntries.get(found.prefix + sheetName) || null;
           if (!sheetBuf) return { error: 'missing-spritesheet' };
-          if (sheetBuf.length > MAX_PET_SHEET_BYTES) return { error: 'too-large' };
+          if (sheetBuf.length > maxPetSheetBytes) return { error: 'too-large' };
           fallbackName = pathMod.basename(chosen, '.zip').replace(/\\.codex-pet$/i, '');
           if (Array.isArray(meta.actions)) {
-            for (const act of meta.actions.slice(0, 16)) {
+            for (const act of meta.actions.slice(0, maxPetActions)) {
               const rel = act && typeof act.file === 'string' ? act.file.trim().replace(/\\\\/g, '/') : '';
               if (!rel || rel.includes('..') || pathMod.isAbsolute(rel)) continue;
               const buf = zipEntries.get(found.prefix + rel);
-              if (buf && buf.length <= 8 * 1024 * 1024) {
+              if (buf && buf.length <= maxActionSheetBytes) {
                 actionFilesToCopy.push({ rel, buf });
               }
             }
@@ -624,17 +662,17 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
           srcSheet = pathMod.join(srcDir, sheetName);
           if (!fsMod.existsSync(srcSheet)) return { error: 'missing-spritesheet' };
           const sheetStat = fsMod.statSync(srcSheet);
-          if (!sheetStat.isFile() || sheetStat.size > MAX_PET_SHEET_BYTES) return { error: 'too-large' };
+          if (!sheetStat.isFile() || sheetStat.size > maxPetSheetBytes) return { error: 'too-large' };
           fallbackName = pathMod.basename(srcDir, '.codex-pet');
           if (Array.isArray(meta.actions)) {
-            for (const act of meta.actions.slice(0, 16)) {
+            for (const act of meta.actions.slice(0, maxPetActions)) {
               const rel = act && typeof act.file === 'string' ? act.file.trim().replace(/\\\\/g, '/') : '';
               if (!rel || rel.includes('..') || pathMod.isAbsolute(rel)) continue;
               const full = pathMod.join(srcDir, rel);
               if (fsMod.existsSync(full)) {
                 try {
                   const st = fsMod.statSync(full);
-                  if (st.isFile() && st.size <= 8 * 1024 * 1024) {
+                  if (st.isFile() && st.size <= maxActionSheetBytes) {
                     actionFilesToCopy.push({ rel, srcPath: full });
                   }
                 } catch (_) {}
@@ -644,8 +682,12 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
         }
 
         const rawId = typeof meta.id === 'string' && meta.id.trim() ? meta.id : fallbackName;
-        const safeId = sanitizeId(rawId) || ('pet_' + Date.now());
-        const destDir = pathMod.join(getPetsDir(), safeId);
+        let safeId = sanitizeId(rawId);
+        if (!safeId) return { error: 'invalid-pet-id' };
+        const petsDir = getPetsDir();
+        if (isBuiltinPetId(safeId)) safeId = getFreeGeminiId(petsDir);
+        const destDir = getPackageDir(petsDir, safeId);
+        if (!destDir) return { error: 'invalid-pet-id' };
         fsMod.mkdirSync(destDir, { recursive: true });
         fsMod.writeFileSync(pathMod.join(destDir, 'pet.json'), JSON.stringify(meta, null, 2), 'utf8');
         if (sheetBuf) {
@@ -682,12 +724,40 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
       }
     });
 
+    electronMod.ipcMain.handle('gravmate:sync-codex-pets', () => {
+      try {
+        const { imported, skipped, totalFound } = syncCodexPetsToGravMate({ gravmateHomeDir: getGravMateHome() });
+        let prefs = readPrefs();
+        if (imported.length === 1) {
+          prefs = writePrefs(Object.assign({}, prefs, {
+            activePetId: imported[0].id,
+            petEnabled: true,
+          }));
+          syncDesktopPetWindow(prefs);
+        }
+        return {
+          ok: true,
+          imported,
+          skipped,
+          totalFound,
+          pets: listInstalledPets(),
+          prefs,
+        };
+      } catch (err) {
+        return { ok: false, error: String(err && err.message ? err.message : err) };
+      }
+    });
+
     electronMod.ipcMain.handle('gravmate:delete-pet', (_event, petId) => {
       const safeId = sanitizeId(petId);
-      if (!safeId || safeId === 'gemini') return { ok: false };
+      if (!safeId || isBuiltinPetId(safeId)) return { ok: false };
       try {
-        fsMod.rmSync(pathMod.join(getPetsDir(), safeId), { recursive: true, force: true });
-      } catch (_) {}
+        const destDir = getPackageDir(getPetsDir(), safeId);
+        if (!destDir) return { ok: false };
+        fsMod.rmSync(destDir, { recursive: true, force: true });
+      } catch (_) {
+        return { ok: false };
+      }
       const current = readPrefs();
       const prefs = current.activePetId === safeId
         ? writePrefs(Object.assign({}, current, { activePetId: 'gemini' }))
@@ -716,9 +786,9 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
       if (prefs.activePetId && prefs.activePetId !== 'gemini') {
         actions = [];
         try {
-          const petDir = pathMod.join(getPetsDir(), sanitizeId(prefs.activePetId));
-          const metaPath = pathMod.join(petDir, 'pet.json');
-          if (fsMod.existsSync(metaPath)) {
+          const petDir = getPackageDir(getPetsDir(), sanitizeId(prefs.activePetId));
+          const metaPath = petDir && pathMod.join(petDir, 'pet.json');
+          if (metaPath && fsMod.existsSync(metaPath)) {
             const meta = JSON.parse(fsMod.readFileSync(metaPath, 'utf8'));
             const sheetFile = typeof meta.spritesheetPath === 'string' ? pathMod.basename(meta.spritesheetPath) : 'spritesheet.webp';
             const fullPath = pathMod.join(petDir, sheetFile);
@@ -1237,7 +1307,10 @@ function __haReadSplashConfig() {
             const ext = pathMod.extname(mediaFile).toLowerCase();
             const isVideo = ext === '.mp4' || ext === '.webm';
             const playMode = sp.playMode === 'until-ready' ? 'until-ready' : 'full';
-            return { mode: 'custom-media', mediaFile, isVideo, playMode, splashDir: themeDir };
+            const rawColors = meta && meta.composer && Array.isArray(meta.composer.colors)
+                ? meta.composer.colors.filter((c) => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.trim())).slice(0, 4)
+                : [];
+            return { mode: 'custom-media', mediaFile, isVideo, playMode, splashDir: themeDir, barColors: rawColors };
         }
         const preset = typeof sp.preset === 'string' ? sp.preset : 'default';
         const valid = preset === 'gemini' || preset === 'aurora' || preset === 'orbit' || preset === 'forest' || preset === 'amber' || preset === 'prism' || preset === 'minimal';
@@ -1255,11 +1328,15 @@ function __haPrepareCustomSplashHtml(cfg, backgroundColor) {
         const mediaPath = pathMod.join(cfg.splashDir, cfg.mediaFile);
         if (!fsMod.existsSync(mediaPath)) return null;
         const bg = backgroundColor || '#0c0d24';
+        const barColors = Array.isArray(cfg.barColors) && cfg.barColors.length >= 2
+            ? cfg.barColors
+            : ['#7C8CFF', '#F472D0', '#F5B951'];
+        const barGradient = 'linear-gradient(90deg, ' + barColors.join(', ') + ')';
         const mediaTag = cfg.isVideo
             ? \`<video id="m" src="./\${encodeURIComponent(cfg.mediaFile)}" autoplay muted playsinline preload="auto"></video>\`
-            : \`<img id="m" src="./\${encodeURIComponent(cfg.mediaFile)}" alt="" />\`;
-        const html = \`<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-          html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; -webkit-user-select: none; }
+            : \`<img id="m" src="./\${encodeURIComponent(cfg.mediaFile)}" alt="" /><div class="ha-loader-bar"><div class="ha-loader-fill"></div></div>\`;
+        const veilCss = cfg.isVideo
+            ? \`
           .ha-veil {
             position: fixed; inset: 0; background: \${bg};
             display: flex; align-items: center; justify-content: center; cursor: pointer;
@@ -1279,13 +1356,36 @@ function __haPrepareCustomSplashHtml(cfg, backgroundColor) {
             0% { opacity: 0; transform: scale(0.84); }
             30% { opacity: 0.72; transform: scale(1.06); }
             100% { opacity: 0; transform: scale(1.36); }
+          }\`
+            : \`
+          .ha-veil {
+            position: fixed; inset: 0; background: \${bg};
+            display: flex; align-items: center; justify-content: center; cursor: pointer;
+            opacity: 1;
+            transition: opacity 240ms ease-out;
+            will-change: opacity;
           }
+          body.ha-leaving .ha-veil { opacity: 0; }
+          .ha-loader-bar {
+            position: fixed; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 2;
+            width: 180px; height: 3px; border-radius: 999px; overflow: hidden;
+            background: rgba(255, 255, 255, 0.22);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+            pointer-events: none;
+          }
+          .ha-loader-fill {
+            width: 44%; height: 100%; border-radius: 999px;
+            background: \${barGradient};
+            animation: ha-img-slide 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          }
+          @keyframes ha-img-slide {
+            0% { transform: translateX(-110%); }
+            100% { transform: translateX(250%); }
+          }\`;
+        const html = \`<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+          html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; -webkit-user-select: none; }
+          \${veilCss}
           #m { width: 100%; height: 100%; object-fit: cover; display: block; }
-          img#m { animation: ha-img-kenburns 4.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-          @keyframes ha-img-kenburns {
-            from { transform: scale(1.0); }
-            to { transform: scale(1.045); }
-          }
         </style></head><body><div class="ha-veil">\${mediaTag}</div><script>
           const m = document.getElementById('m');
           let sentEnd = false;

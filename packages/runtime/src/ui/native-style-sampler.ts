@@ -82,11 +82,25 @@ export interface NativeToggleMetrics {
   thumbInset?: string;
 }
 
+export interface NativeTooltipMetrics {
+  bg?: string;
+  backdropFilter?: string;
+  color?: string;
+  border?: string;
+  borderRadius?: string;
+  boxShadow?: string;
+  padding?: string;
+  fontSize?: string;
+  lineHeight?: string;
+  fontWeight?: string;
+}
+
 export interface NativeStyleSnapshot {
   menu?: NativeMenuMetrics;
   segmented?: NativeSegmentedMetrics;
   trigger?: NativeTriggerMetrics;
   toggle?: NativeToggleMetrics;
+  tooltip?: NativeTooltipMetrics;
 }
 
 const SYSTEM_FONT_FAMILY =
@@ -178,6 +192,19 @@ const CACHED_NATIVE_STYLES: Record<ColorScheme, NativeStyleSnapshot> = {
       thumbShadow:
         'rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.04) 0px 0px 0px 0.5px',
     },
+    tooltip: {
+      bg: 'rgb(255, 255, 255)',
+      backdropFilter: 'blur(16px)',
+      color: 'rgb(10, 10, 12)',
+      border: '1px solid rgba(10, 10, 12, 0.08)',
+      borderRadius: '9999px',
+      boxShadow:
+        'rgba(10, 10, 12, 0.08) 0px 6px 18px -4px, rgba(10, 10, 12, 0.04) 0px 2px 6px -1px',
+      padding: '5px 11px',
+      fontSize: '12px',
+      lineHeight: '16px',
+      fontWeight: '400',
+    },
   },
   dark: {
     segmented: {
@@ -258,12 +285,169 @@ const CACHED_NATIVE_STYLES: Record<ColorScheme, NativeStyleSnapshot> = {
       thumbShadow:
         'rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px',
     },
+    tooltip: {
+      bg: 'rgb(36, 37, 42)',
+      backdropFilter: 'blur(16px)',
+      color: 'rgb(244, 245, 250)',
+      border: '1px solid rgba(255, 255, 255, 0.10)',
+      borderRadius: '9999px',
+      boxShadow:
+        'rgba(0, 0, 0, 0.42) 0px 8px 22px -4px, rgba(0, 0, 0, 0.24) 0px 2px 6px -1px',
+      padding: '5px 11px',
+      fontSize: '12px',
+      lineHeight: '16px',
+      fontWeight: '400',
+    },
   },
 };
 
+const TOOLTIP_STORAGE_KEY = 'gravmate:native-tooltip:v1';
+
+function isNonEmptyBg(value: string | null | undefined): boolean {
+  if (!value) return false;
+  const v = value.trim().toLowerCase();
+  return v !== '' && v !== 'transparent' && v !== 'rgba(0, 0, 0, 0)';
+}
+
+function isHaElement(el: Element): boolean {
+  return (
+    el.id.startsWith('ha-') ||
+    el.hasAttribute('data-ha-ignore') ||
+    el.closest('[data-ha-ignore="true"]') !== null
+  );
+}
+
 class NativeStyleSampler {
+  private sampledTooltips: Partial<Record<ColorScheme, NativeTooltipMetrics>> = {};
+  private tooltipObserver: MutationObserver | null = null;
+  private started = false;
+
+  constructor() {
+    this.sampledTooltips = this.loadSampledTooltips();
+  }
+
   public start(): void {
-    // Cached native metrics are built-in; no runtime DOM observer needed.
+    if (this.started || typeof document === 'undefined' || !document.body) return;
+    this.started = true;
+    this.ensureTooltipObserverIfNeeded();
+  }
+
+  private ensureTooltipObserverIfNeeded(): void {
+    if (this.sampledTooltips.light && this.sampledTooltips.dark) {
+      this.tooltipObserver?.disconnect();
+      this.tooltipObserver = null;
+      return;
+    }
+    if (this.tooltipObserver || !document.body) return;
+    this.tooltipObserver = new MutationObserver((records) => {
+      for (const rec of records) {
+        for (const node of rec.addedNodes) {
+          if (!(node instanceof HTMLElement) || isHaElement(node)) continue;
+          const tip = node.matches('[role="tooltip"]')
+            ? node
+            : node.querySelector<HTMLElement>('[role="tooltip"]');
+          if (tip && !isHaElement(tip)) {
+            requestAnimationFrame(() => {
+              if (tip.isConnected) this.sampleNativeTooltip(tip);
+            });
+            return;
+          }
+        }
+      }
+    });
+    this.tooltipObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
+  private sampleNativeTooltip(tip: HTMLElement): void {
+    const scheme = this.getCurrentScheme();
+    if (this.sampledTooltips[scheme]) return;
+    // Radix renders the visual bubble either on [role="tooltip"] or its immediate wrapper
+    let visual: HTMLElement = tip;
+    let cs = getComputedStyle(visual);
+    if (!isNonEmptyBg(cs.backgroundColor) && visual.parentElement && !isHaElement(visual.parentElement)) {
+      const pCs = getComputedStyle(visual.parentElement);
+      if (isNonEmptyBg(pCs.backgroundColor)) {
+        visual = visual.parentElement;
+        cs = pCs;
+      }
+    }
+    if (!isNonEmptyBg(cs.backgroundColor)) return;
+
+    const textCs = getComputedStyle(tip);
+    const blur =
+      cs.backdropFilter ||
+      (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter;
+    const metrics: NativeTooltipMetrics = {
+      bg: cs.backgroundColor,
+      backdropFilter: blur && blur !== 'none' ? blur : undefined,
+      color: textCs.color || cs.color,
+      border: cs.borderTopWidth !== '0px' ? cs.borderTop : '0px none transparent',
+      borderRadius: cs.borderRadius && cs.borderRadius !== '0px' ? cs.borderRadius : undefined,
+      boxShadow: cs.boxShadow && cs.boxShadow !== 'none' ? cs.boxShadow : undefined,
+      padding: cs.padding && cs.padding !== '0px' ? cs.padding : undefined,
+      fontSize: textCs.fontSize,
+      lineHeight: textCs.lineHeight,
+      fontWeight: textCs.fontWeight,
+    };
+    this.sampledTooltips[scheme] = metrics;
+    this.saveSampledTooltips();
+    this.ensureTooltipObserverIfNeeded();
+  }
+
+  private loadSampledTooltips(): Partial<Record<ColorScheme, NativeTooltipMetrics>> {
+    try {
+      const raw = window.localStorage.getItem(TOOLTIP_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Partial<Record<ColorScheme, NativeTooltipMetrics>>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveSampledTooltips(): void {
+    const serialized = JSON.stringify(this.sampledTooltips, null, 2);
+    try {
+      window.localStorage.setItem(TOOLTIP_STORAGE_KEY, serialized);
+    } catch {
+      // ignore
+    }
+    try {
+      const req = (globalThis as unknown as { require?: (id: string) => unknown }).require;
+      if (typeof req === 'function') {
+        const fs = req('node:fs') as {
+          mkdirSync: (p: string, o?: { recursive?: boolean }) => void;
+          writeFileSync: (p: string, d: string, enc: string) => void;
+        };
+        const os = req('node:os') as { homedir: () => string };
+        const path = req('node:path') as { join: (...parts: string[]) => string };
+        const homeDir =
+          (typeof process !== 'undefined' && process.env?.GRAVMATE_HOME_DIR) ||
+          path.join(os.homedir(), '.gravmate');
+        fs.mkdirSync(homeDir, { recursive: true });
+        fs.writeFileSync(path.join(homeDir, 'native-tooltip-sample.json'), serialized, 'utf8');
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  public applyTooltipMetrics(tip: HTMLElement, scheme: ColorScheme = this.getCurrentScheme()): void {
+    const m = this.sampledTooltips[scheme] ?? CACHED_NATIVE_STYLES[scheme].tooltip;
+    if (!m) return;
+    const setVar = (name: string, value?: string) => {
+      if (value && value.trim()) tip.style.setProperty(name, value);
+    };
+    setVar('--ha-ntip-bg', m.bg);
+    setVar('--ha-ntip-blur', m.backdropFilter);
+    setVar('--ha-ntip-color', m.color);
+    setVar('--ha-ntip-border', m.border);
+    setVar('--ha-ntip-radius', m.borderRadius);
+    setVar('--ha-ntip-shadow', m.boxShadow);
+    setVar('--ha-ntip-pad', m.padding);
+    setVar('--ha-ntip-size', m.fontSize);
+    setVar('--ha-ntip-line', m.lineHeight);
+    setVar('--ha-ntip-weight', m.fontWeight);
   }
 
   public getCurrentScheme(): ColorScheme {

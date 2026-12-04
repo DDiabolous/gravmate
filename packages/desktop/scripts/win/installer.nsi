@@ -2,7 +2,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "1.0.0"
 !endif
 !ifndef STAGE_DIR
   !error "STAGE_DIR must be defined"
@@ -28,6 +28,7 @@ SetCompressor /SOLID lzma
 !define MUI_FINISHPAGE_RUN_TEXT "立即启动 GravMate"
 
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckInstallDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -37,10 +38,53 @@ SetCompressor /SOLID lzma
 
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
+LangString InstallFileConflict ${LANG_SIMPCHINESE} "此目录中已有与 GravMate 安装文件同名的文件。请选择其他目录。"
+LangString InstallFileConflict ${LANG_ENGLISH} "The selected folder contains files that would be overwritten. Choose another folder."
+
+!macro GravMatePayload operation
+  !insertmacro ${operation} "" "GravMate.exe"
+  !insertmacro ${operation} "" "GravMate-CLI.bat"
+  !insertmacro ${operation} "" "README.txt"
+  !insertmacro ${operation} "\runtime" "node.exe"
+  !insertmacro ${operation} "\resources" "cli.mjs"
+  !insertmacro ${operation} "\resources" "patch-helper.cjs"
+  !insertmacro ${operation} "\resources" "runtime.js"
+  !insertmacro ${operation} "\resources\licenses" "Node.js.txt"
+  !insertmacro ${operation} "\resources\licenses" "GravMate-LICENSE.txt"
+  !insertmacro ${operation} "\resources\licenses" "GravMate-NOTICE.txt"
+!macroend
+
+!macro CheckPayloadFile directory filename
+  IfFileExists "$INSTDIR${directory}\${filename}" conflict
+!macroend
+
+!macro InstallPayloadFile directory filename
+  SetOutPath "$INSTDIR${directory}"
+  File "${STAGE_DIR}${directory}\${filename}"
+!macroend
+
+!macro DeletePayloadFile directory filename
+  Delete "$INSTDIR${directory}\${filename}"
+!macroend
+
+Function CheckInstallDirectory
+  ReadRegStr $0 HKCU "Software\GravMate" "InstallDir"
+  StrCmp "$INSTDIR" "$0" 0 check_files
+  IfFileExists "$INSTDIR\Uninstall.exe" done
+check_files:
+  IfFileExists "$INSTDIR\Uninstall.exe" conflict
+  !insertmacro GravMatePayload CheckPayloadFile
+  Goto done
+conflict:
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(InstallFileConflict)" /SD IDOK
+  Abort
+done:
+FunctionEnd
 
 Section "GravMate" SecMain
+  Call CheckInstallDirectory
+  !insertmacro GravMatePayload InstallPayloadFile
   SetOutPath "$INSTDIR"
-  File /r "${STAGE_DIR}\*.*"
 
   WriteRegStr HKCU "Software\GravMate" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -62,9 +106,17 @@ Section "GravMate" SecMain
 SectionEnd
 
 Section "Uninstall"
+  SetOutPath "$TEMP"
   Delete "$DESKTOP\GravMate.lnk"
-  RMDir /r "$SMPROGRAMS\GravMate"
+  Delete "$SMPROGRAMS\GravMate\GravMate.lnk"
+  Delete "$SMPROGRAMS\GravMate\卸载 GravMate.lnk"
+  RMDir "$SMPROGRAMS\GravMate"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GravMate"
   DeleteRegKey HKCU "Software\GravMate"
-  RMDir /r "$INSTDIR"
+  !insertmacro GravMatePayload DeletePayloadFile
+  RMDir "$INSTDIR\resources\licenses"
+  RMDir "$INSTDIR\resources"
+  RMDir "$INSTDIR\runtime"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
 SectionEnd

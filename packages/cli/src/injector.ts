@@ -14,11 +14,13 @@ const HTML_MARKER_BLOCK_RE = new RegExp(
   `${escapeRegExp(MARKER_START)}[\\s\\S]*?${escapeRegExp(MARKER_END)}\\n?`,
   'g',
 );
+const LEGACY_HTML_MARKER_BLOCK_RE = /<!-- handsome-antigravity:start -->[\s\S]*?<!-- handsome-antigravity:end -->\n?/g;
 
 const JS_MARKER_BLOCK_RE = new RegExp(
   `\\n?${escapeRegExp(JS_MARKER_START)}[\\s\\S]*?${escapeRegExp(JS_MARKER_END)}\\n?`,
   'g',
 );
+const LEGACY_JS_MARKER_BLOCK_RE = /\n?\/\* handsome-antigravity:start \*\/[\s\S]*?\/\* handsome-antigravity:end \*\/\n?/g;
 
 export function buildLoaderSnippet(runtimeFilePath: string): string {
   const scriptUrl = pathToFileURL(runtimeFilePath).href;
@@ -34,7 +36,7 @@ export function isHtmlPatched(html: string): boolean {
 }
 
 export function removeInjection(html: string): string {
-  return html.replace(HTML_MARKER_BLOCK_RE, '');
+  return html.replace(HTML_MARKER_BLOCK_RE, '').replace(LEGACY_HTML_MARKER_BLOCK_RE, '');
 }
 
 export function injectHtml(html: string, snippet: string): string {
@@ -104,7 +106,7 @@ export function isJsPatched(js: string): boolean {
 }
 
 export function removeJsInjection(js: string): string {
-  return js.replace(JS_MARKER_BLOCK_RE, '');
+  return js.replace(JS_MARKER_BLOCK_RE, '').replace(LEGACY_JS_MARKER_BLOCK_RE, '');
 }
 
 export function injectPreloadJs(js: string, runtimeFilePath: string, runtimeCode: string): string {

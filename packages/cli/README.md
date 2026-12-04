@@ -7,7 +7,7 @@
 
   <p>
     <a href="https://www.npmjs.com/package/gravmate"><img src="https://img.shields.io/npm/v/gravmate?color=7C8CFF&label=npm" alt="npm version" /></a>
-    <a href="https://github.com/DDiabolous/gravmate/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-A86BFF.svg" alt="License: MIT" /></a>
+    <a href="https://github.com/DDiabolous/gravmate/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A86BFF.svg" alt="License: Apache 2.0" /></a>
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-6D7BFF" alt="支持平台" />
     <img src="https://img.shields.io/badge/Antigravity-2.0%2B-EC6AC8" alt="Antigravity 2.0+" />
     <img src="https://img.shields.io/badge/Node.js-22%2B-339933" alt="Node.js 22+" />
@@ -38,10 +38,21 @@ gravmate restore
 ## 主要特性
 
 - **多语言本地化**：支持 `zh-CN`、`zh-TW`、`ja-JP`、`ko-KR`、`en`，可在「设置 → 外观」即时切换界面语言；原生菜单和弹窗语言由 `--locale` 指定。
-- **视觉主题系统**：内置「Gemini 星耀」「柔光极光」「星轨网格」「静谧森雾」四套浅/深双色主题，支持导入标准 `.zip` 主题包（含启动图、背景、输入框边框与气泡角标）。
-- **互动宠物伴侣**：内置 Gemini 宠物（含喝可乐、吃薯片、摸摸头等动作），支持输入框上沿与系统级桌面悬浮两种模式双向同步，支持导入标准 `.zip` 宠物包。
-- **本地用量统计**：在输入框实时展示上下文占用、单轮耗时/吞吐，并在「设置 → 模型与用量」提供 26 周热力图、24 小时分时活跃与模型占比分析。
-- **自动代理优化（免 TUN）**：自动识别系统代理并注入语言服务子进程，无需开启全局 TUN 模式即可正常联网。
+- **视觉主题**：内置五套浅色／深色主题，另有原生默认外观。可预览启动动画，或导入带独立背景、输入框边框和宠物气泡样式的主题 ZIP。
+- **互动宠物**：Gemini 会在任务进行时切换动作和气泡，也可喂可乐、喂薯片或摸摸头。支持输入框上沿和桌面悬浮两种模式，可导入宠物 ZIP，或同步兼容的本地 Codex 宠物。
+- **本地用量与配额**：输入框展示上下文占用，回复旁展示本轮 token 与耗时，「设置 → 模型与用量」展示 26 周活跃及分模型用量。侧边栏底部显示 5 小时和每周配额。
+- **代理与补丁管理**：语言服务可跟随系统代理，无需系统级 TUN。首次应用时备份原始应用，支持校验还原，以及 Antigravity 更新后自动恢复补丁。
+
+### 常用管理命令
+
+```bash
+gravmate pet sync-codex                  # 导入兼容的本地 Codex / npm 宠物
+gravmate pet sync-codex --from "/path/to/pet"
+gravmate pet list
+gravmate autostart install              # 开启更新后自动恢复补丁
+gravmate autostart status
+gravmate autostart uninstall            # 还原原版前先停止监听
+```
 
 ## 其他说明
 
@@ -79,10 +90,21 @@ gravmate restore
 ### Key Features
 
 - **Multi-Language Localization**: supports `zh-CN`, `zh-TW`, `ja-JP`, `ko-KR`, and `en`. Switch UI language live in **Settings → Appearance**; native menus and dialogs follow `--locale`.
-- **Visual Theme System**: includes 4 dual-mode (light/dark) built-in themes (**Gemini Starlight**, **Soft Aurora**, **Orbit Grid**, **Quiet Forest**) plus `.zip` theme pack import (splash, backgrounds, composer frames, bubble badges).
-- **Interactive Pet Companion**: built-in Gemini pet with custom actions (cola, chips, headpat), bidirectional sync between In-App composer mode and system-level Desktop floating mode, and `.zip` pet pack import.
-- **Local Usage Analytics**: live context meter and per-turn duration/throughput in the composer, plus a 26-week heatmap, 24-hour activity chart, and model breakdown in **Settings → Models & Usage**.
-- **TUN-Free Auto Proxy**: automatically detects your system proxy and propagates it to the `language_server` sidecar so Antigravity connects cleanly without system-wide TUN mode.
+- **Themes**: five light/dark themes plus the default appearance. Preview startup animations or import a theme ZIP with its own backgrounds, composer frame, and pet bubble styling.
+- **Interactive Pets**: Gemini reacts to tasks in progress and can drink cola, eat chips, or respond to a head pat. Switch between the composer and a floating desktop window, sync compatible local Codex pets, or import a pet ZIP.
+- **Local Usage and Quotas**: see context use at the composer and per-turn tokens and timing on replies. **Settings → Models & Usage** shows a 26-week activity view and per-model usage. The sidebar shows five-hour and weekly quotas.
+- **Proxy and Patch Management**: forward proxy settings to Antigravity’s language service without system-wide TUN. Back up and verify the original app, restore it when needed, or automatically reapply the patch after updates.
+
+### Common Commands
+
+```bash
+gravmate pet sync-codex                  # Import compatible local Codex and npm pets
+gravmate pet sync-codex --from "/path/to/pet"
+gravmate pet list
+gravmate autostart install              # Reapply the patch after Antigravity updates
+gravmate autostart status
+gravmate autostart uninstall            # Stop the watcher before restoring the original app
+```
 
 ### Notes
 

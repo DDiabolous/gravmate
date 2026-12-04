@@ -68,6 +68,8 @@ x86_64-w64-mingw32-strip "$pkg_root/GravMate.exe"
 unzip -q -j "$node_archive" "${node_release}/node.exe" -d "$pkg_root/runtime"
 unzip -q -j "$node_archive" "${node_release}/LICENSE" -d "$pkg_root/resources/licenses"
 mv "$pkg_root/resources/licenses/LICENSE" "$pkg_root/resources/licenses/Node.js.txt"
+cp LICENSE "$pkg_root/resources/licenses/GravMate-LICENSE.txt"
+cp NOTICE "$pkg_root/resources/licenses/GravMate-NOTICE.txt"
 
 npm run build:runtime
 cp packages/runtime/dist/runtime.js "$pkg_root/resources/runtime.js"
@@ -91,6 +93,8 @@ GravMate v${version} - Antigravity 伴侣 Windows 版（免安装 Node.js）
 2. 双击「GravMate.exe」打开原生图形界面管理器，点击「应用插件」即可。
    - 如 Antigravity 安装在 Program Files 下遇到权限不足，请右键 GravMate.exe 选择「以管理员身份运行」。
    - 如需命令行操作，也可使用 GravMate-CLI.bat（例如：GravMate-CLI.bat apply）。
+3. 点击窗口右上角的 × 后，GravMate 会在系统托盘继续运行。左键点击托盘图标可打开面板，右键菜单提供常用操作和「退出管理器」。
+   - 更新或卸载 GravMate 前，请先通过托盘菜单选择「退出管理器」。
 EOF
 
 # 4. Pack single-file NSIS Setup.exe installer

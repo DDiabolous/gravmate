@@ -10,6 +10,7 @@
 #include <commctrl.h>
 #include <shlobj.h>
 #include <shellapi.h>
+#include <windowsx.h>
 
 #include <string>
 #include <vector>
@@ -21,6 +22,9 @@ namespace {
 
 constexpr int IDI_APPICON = 101;
 constexpr UINT WM_HELPER_DONE = WM_APP + 1;
+constexpr UINT WM_TRAY = WM_APP + 2;
+constexpr UINT WM_SHOW_PANEL = WM_APP + 3;
+constexpr UINT TRAY_ICON_ID = 1;
 
 constexpr int IDC_BTN_APPLY = 1001;
 constexpr int IDC_BTN_RESTORE = 1002;
@@ -28,6 +32,9 @@ constexpr int IDC_BTN_REFRESH = 1003;
 constexpr int IDC_BTN_AUTO = 1004;
 constexpr int IDC_BTN_BROWSE = 1005;
 constexpr int IDC_CHK_PROXY = 1006;
+constexpr int IDM_OPEN_PANEL = 1101;
+constexpr int IDM_EXIT = 1102;
+constexpr UINT SC_EXIT_GRAVMATE = 0x0010;
 
 enum class ActionKind {
   RefreshStatus,
@@ -45,6 +52,8 @@ struct HelperResult {
 
 struct AppState {
   HWND hwnd = nullptr;
+  HICON trayIcon = nullptr;
+  UINT taskbarCreated = 0;
   HWND lblStatus = nullptr;
   HWND lblVersion = nullptr;
   HWND lblPath = nullptr;
@@ -73,7 +82,9 @@ struct AppState {
 
   bool busy = false;
   bool autostartInstalled = false;
-  bool syncingProxy = false;
+  bool canRestore = false;
+  bool trayAdded = false;
+  bool trayVersion4 = false;
   int dpi = 96;
 };
 
@@ -266,7 +277,7 @@ bool ReadProxyEnabled() {
   return mode != "off";
 }
 
-void WriteProxyEnabled(bool enabled) {
+bool WriteProxyEnabled(bool enabled) {
   std::wstring dir = GetHaHomeDir();
   SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
   std::wstring p = GetProxyConfigPath();
@@ -274,21 +285,22 @@ void WriteProxyEnabled(bool enabled) {
       ? "{\n  \"mode\": \"system\",\n  \"customUrl\": \"\"\n}\n"
       : "{\n  \"mode\": \"off\",\n  \"customUrl\": \"\"\n}\n";
   HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (h != INVALID_HANDLE_VALUE) {
-    DWORD written = 0;
-    WriteFile(h, json.data(), (DWORD)json.size(), &written, nullptr);
-    CloseHandle(h);
-  }
+  if (h == INVALID_HANDLE_VALUE) return false;
+  DWORD written = 0;
+  bool saved = WriteFile(h, json.data(), (DWORD)json.size(), &written, nullptr) && written == json.size();
+  CloseHandle(h);
+  return saved;
 }
 
 void SetBusy(bool busy) {
   g.busy = busy;
   EnableWindow(g.btnApply, !busy);
-  EnableWindow(g.btnRestore, !busy);
+  EnableWindow(g.btnRestore, !busy && g.canRestore);
   EnableWindow(g.btnRefresh, !busy);
   EnableWindow(g.btnAuto, !busy);
   EnableWindow(g.btnBrowse, !busy);
   EnableWindow(g.chkProxy, !busy);
+  EnableMenuItem(GetSystemMenu(g.hwnd, FALSE), SC_EXIT_GRAVMATE, MF_BYCOMMAND | (busy ? MF_GRAYED : MF_ENABLED));
 }
 
 void DispatchAction(ActionKind kind) {
@@ -322,21 +334,21 @@ void ApplyStatusToUI(const HelperResult& res) {
   if (res.kind == ActionKind::Apply) {
     std::string err = JsonGetString(res.actionJson, "error");
     if (!err.empty()) {
-      MessageBoxW(g.hwnd, Utf8ToWide(err).c_str(), L"应用失败", MB_OK | MB_ICONERROR);
+      MessageBoxW(g.hwnd, Utf8ToWide(err).c_str(), L"应用失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     } else {
-      MessageBoxW(g.hwnd, L"插件应用成功！请重新打开 Antigravity。", L"完成", MB_OK | MB_ICONINFORMATION);
+      MessageBoxW(g.hwnd, L"插件应用成功！请重新打开 Antigravity。", L"完成", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
   } else if (res.kind == ActionKind::Restore) {
     std::string err = JsonGetString(res.actionJson, "error");
     if (!err.empty()) {
-      MessageBoxW(g.hwnd, Utf8ToWide(err).c_str(), L"还原失败", MB_OK | MB_ICONERROR);
+      MessageBoxW(g.hwnd, Utf8ToWide(err).c_str(), L"还原失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     } else {
-      MessageBoxW(g.hwnd, L"已无损还原为原生 Antigravity。", L"完成", MB_OK | MB_ICONINFORMATION);
+      MessageBoxW(g.hwnd, L"已无损还原为原生 Antigravity。", L"完成", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
   } else if (res.kind == ActionKind::ToggleAutostart) {
     std::string err = JsonGetString(res.actionJson, "error");
     if (!err.empty()) {
-      MessageBoxW(g.hwnd, Utf8ToWide(err).c_str(), L"自动恢复设置失败", MB_OK | MB_ICONERROR);
+      MessageBoxW(g.hwnd, Utf8ToWide(err).c_str(), L"自动恢复设置失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     }
   }
 
@@ -378,12 +390,10 @@ void ApplyStatusToUI(const HelperResult& res) {
     SetWindowTextW(g.btnAuto, L"开启更新后自动恢复");
   }
 
-  g.syncingProxy = true;
   SendMessageW(g.chkProxy, BM_SETCHECK, ReadProxyEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
-  g.syncingProxy = false;
 
+  g.canRestore = canRestore;
   SetBusy(false);
-  EnableWindow(g.btnRestore, canRestore);
   InvalidateRect(g.lblStatus, nullptr, TRUE);
 }
 
@@ -403,6 +413,113 @@ void BrowseCustomFolder() {
   }
 }
 
+NOTIFYICONDATAW TrayIconData() {
+  NOTIFYICONDATAW icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = g.hwnd;
+  icon.uID = TRAY_ICON_ID;
+  return icon;
+}
+
+bool AddTrayIcon() {
+  auto icon = TrayIconData();
+  icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+  icon.uCallbackMessage = WM_TRAY;
+  icon.hIcon = g.trayIcon;
+  lstrcpynW(icon.szTip, L"GravMate", static_cast<int>(std::size(icon.szTip)));
+  g.trayAdded = Shell_NotifyIconW(NIM_ADD, &icon) || Shell_NotifyIconW(NIM_MODIFY, &icon);
+  icon.uVersion = NOTIFYICON_VERSION_4;
+  g.trayVersion4 = g.trayAdded && Shell_NotifyIconW(NIM_SETVERSION, &icon);
+  return g.trayAdded;
+}
+
+void ShowPanel() {
+  ShowWindow(g.hwnd, IsIconic(g.hwnd) ? SW_RESTORE : SW_SHOW);
+  SetForegroundWindow(GetLastActivePopup(g.hwnd));
+}
+
+void SetProxyEnabled(bool enabled) {
+  bool saved = WriteProxyEnabled(enabled);
+  SendMessageW(g.chkProxy, BM_SETCHECK, ReadProxyEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
+  if (!saved) {
+    MessageBoxW(g.hwnd, L"无法保存网络代理设置。", L"代理设置失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    return;
+  }
+  SetWindowTextW(g.lblTip, enabled
+      ? L"已开启自动代理优化（跟随系统代理），重启 Antigravity 后生效。"
+      : L"已关闭自动代理优化，重启 Antigravity 后生效。");
+}
+
+void HandleCommand(int id, bool fromTray = false) {
+  if (id == IDM_OPEN_PANEL) {
+    ShowPanel();
+    return;
+  }
+  if (g.busy || !IsWindowEnabled(g.hwnd)) return;
+
+  switch (id) {
+    case IDC_BTN_APPLY:
+      DispatchAction(ActionKind::Apply);
+      break;
+    case IDC_BTN_RESTORE:
+      if (g.canRestore && MessageBoxW(g.hwnd,
+              L"确定要将 Antigravity 还原为原版吗？\n请先完全退出 Antigravity。", L"确认还原",
+              MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) {
+        DispatchAction(ActionKind::Restore);
+      }
+      break;
+    case IDC_BTN_REFRESH:
+      DispatchAction(ActionKind::RefreshStatus);
+      break;
+    case IDC_BTN_AUTO:
+      DispatchAction(ActionKind::ToggleAutostart);
+      break;
+    case IDC_BTN_BROWSE:
+      BrowseCustomFolder();
+      break;
+    case IDC_CHK_PROXY:
+      SetProxyEnabled(fromTray ? !ReadProxyEnabled()
+          : SendMessageW(g.chkProxy, BM_GETCHECK, 0, 0) == BST_CHECKED);
+      break;
+    case IDM_EXIT:
+      DestroyWindow(g.hwnd);
+      break;
+  }
+}
+
+void ShowTrayMenu(POINT point) {
+  if (!IsWindowEnabled(g.hwnd)) return;
+  HMENU menu = CreatePopupMenu();
+  if (!menu) return;
+
+  UINT available = g.busy ? MF_GRAYED : MF_ENABLED;
+  AppendMenuW(menu, MF_STRING, IDM_OPEN_PANEL, L"打开面板");
+  SetMenuDefaultItem(menu, IDM_OPEN_PANEL, FALSE);
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING | available, IDC_BTN_APPLY, L"应用插件");
+  AppendMenuW(menu, MF_STRING | available, IDC_BTN_REFRESH, L"刷新状态");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING | available | (g.autostartInstalled ? MF_CHECKED : MF_UNCHECKED),
+              IDC_BTN_AUTO, L"更新后自动恢复补丁");
+  AppendMenuW(menu, MF_STRING | available | (ReadProxyEnabled() ? MF_CHECKED : MF_UNCHECKED),
+              IDC_CHK_PROXY, L"自动代理优化（免 TUN）");
+  AppendMenuW(menu, MF_STRING | (g.canRestore ? available : MF_GRAYED), IDC_BTN_RESTORE, L"还原原版…");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING | available, IDM_EXIT, L"退出管理器");
+
+  SetForegroundWindow(g.hwnd);
+  UINT command = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+                                point.x, point.y, 0, g.hwnd, nullptr);
+  PostMessageW(g.hwnd, WM_NULL, 0, 0);
+  DestroyMenu(menu);
+  if (command) {
+    HandleCommand(command, true);
+  } else {
+    auto icon = TrayIconData();
+    Shell_NotifyIconW(NIM_SETFOCUS, &icon);
+  }
+}
+
 void CreateFonts() {
   g.fontTitle = CreateFontW(-S(18), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -419,6 +536,11 @@ void CreateFonts() {
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+  if (g.taskbarCreated && msg == g.taskbarCreated) {
+    if (!AddTrayIcon() && !IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+    return 0;
+  }
+
   switch (msg) {
     case WM_CREATE: {
       g.hwnd = hwnd;
@@ -488,6 +610,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
           WS_CHILD | WS_VISIBLE, S(22), S(322), S(406), S(18), hwnd, nullptr, nullptr, nullptr);
       SendMessageW(g.lblTip, WM_SETFONT, (WPARAM)g.fontSmall, TRUE);
 
+      ChangeWindowMessageFilterEx(hwnd, WM_TRAY, MSGFLT_ALLOW, nullptr);
+      if (g.taskbarCreated) ChangeWindowMessageFilterEx(hwnd, g.taskbarCreated, MSGFLT_ALLOW, nullptr);
+      HMENU systemMenu = GetSystemMenu(hwnd, FALSE);
+      AppendMenuW(systemMenu, MF_SEPARATOR, 0, nullptr);
+      AppendMenuW(systemMenu, MF_STRING, SC_EXIT_GRAVMATE, L"退出管理器");
+      AddTrayIcon();
       DispatchAction(ActionKind::RefreshStatus);
       return 0;
     }
@@ -543,29 +671,33 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       break;
     }
 
-    case WM_COMMAND: {
-      int id = LOWORD(wParam);
-      if (id == IDC_BTN_APPLY) {
-        DispatchAction(ActionKind::Apply);
-      } else if (id == IDC_BTN_RESTORE) {
-        if (MessageBoxW(hwnd, L"确定要将 Antigravity 还原为原版吗？\n请先完全退出 Antigravity。", L"确认还原",
-                        MB_YESNO | MB_ICONQUESTION) == IDYES) {
-          DispatchAction(ActionKind::Restore);
-        }
-      } else if (id == IDC_BTN_REFRESH) {
-        DispatchAction(ActionKind::RefreshStatus);
-      } else if (id == IDC_BTN_AUTO) {
-        DispatchAction(ActionKind::ToggleAutostart);
-      } else if (id == IDC_BTN_BROWSE) {
-        BrowseCustomFolder();
-      } else if (id == IDC_CHK_PROXY && HIWORD(wParam) == BN_CLICKED) {
-        if (!g.syncingProxy) {
-          bool enabled = SendMessageW(g.chkProxy, BM_GETCHECK, 0, 0) == BST_CHECKED;
-          WriteProxyEnabled(enabled);
-          SetWindowTextW(g.lblTip, enabled
-              ? L"已开启自动代理优化（跟随系统代理），重启 Antigravity 后生效。"
-              : L"已关闭自动代理优化，重启 Antigravity 后生效。");
-        }
+    case WM_COMMAND:
+      if (lParam && HIWORD(wParam) == BN_CLICKED) HandleCommand(LOWORD(wParam));
+      return 0;
+
+    case WM_SYSCOMMAND:
+      if ((wParam & 0xfff0) != SC_EXIT_GRAVMATE) break;
+      HandleCommand(IDM_EXIT);
+      return 0;
+
+    case WM_CLOSE:
+      ShowWindow(hwnd, (g.trayAdded || AddTrayIcon()) ? SW_HIDE : SW_MINIMIZE);
+      return 0;
+
+    case WM_SHOW_PANEL:
+      ShowPanel();
+      return 0;
+
+    case WM_TRAY: {
+      UINT iconId = g.trayVersion4 ? HIWORD(lParam) : static_cast<UINT>(wParam);
+      if (iconId != TRAY_ICON_ID) return 0;
+      UINT event = LOWORD(lParam);
+      if (event == NIN_SELECT || event == NIN_KEYSELECT || (!g.trayVersion4 && event == WM_LBUTTONUP)) {
+        ShowPanel();
+      } else if (event == WM_CONTEXTMENU || (!g.trayVersion4 && event == WM_RBUTTONUP)) {
+        POINT point{GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)};
+        if (!g.trayVersion4 || (point.x == -1 && point.y == -1)) GetCursorPos(&point);
+        ShowTrayMenu(point);
       }
       return 0;
     }
@@ -580,6 +712,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 
     case WM_DESTROY: {
+      if (g.trayAdded) {
+        auto icon = TrayIconData();
+        Shell_NotifyIconW(NIM_DELETE, &icon);
+      }
       if (g.fontTitle) DeleteObject(g.fontTitle);
       if (g.fontBold) DeleteObject(g.fontBold);
       if (g.fontBody) DeleteObject(g.fontBody);
@@ -596,6 +732,23 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
+  TOKEN_ELEVATION elevation{};
+  HANDLE token = nullptr;
+  if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    DWORD size = 0;
+    GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size);
+    CloseHandle(token);
+  }
+  // Keep the elevated launch available for installs under Program Files.
+  const wchar_t* windowClass = elevation.TokenIsElevated
+      ? L"GravMateDesktopWindowElevated" : L"GravMateDesktopWindow";
+  if (HWND existing = FindWindowW(windowClass, nullptr)) {
+    DWORD processId = 0;
+    GetWindowThreadProcessId(existing, &processId);
+    AllowSetForegroundWindow(processId);
+    if (PostMessageW(existing, WM_SHOW_PANEL, 0, 0)) return 0;
+  }
+
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES};
@@ -615,11 +768,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
   wc.lpfnWndProc = WndProc;
   wc.hInstance = hInstance;
   wc.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_APPICON));
-  wc.hIconSm = wc.hIcon;
+  g.trayIcon = static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
+      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+  if (!g.trayIcon) g.trayIcon = wc.hIcon;
+  wc.hIconSm = g.trayIcon;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-  wc.lpszClassName = L"GravMateDesktopWindow";
+  wc.lpszClassName = windowClass;
   RegisterClassExW(&wc);
+  g.taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
   HDC screenDc = GetDC(nullptr);
   int dpi = screenDc ? GetDeviceCaps(screenDc, LOGPIXELSY) : 96;
@@ -636,6 +793,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
   HWND hwnd = CreateWindowExW(
       0, wc.lpszClassName, L"GravMate", style,
       x, y, w, h, nullptr, nullptr, hInstance, nullptr);
+  if (!hwnd) {
+    CoUninitialize();
+    return 1;
+  }
 
   ShowWindow(hwnd, nCmdShow);
   UpdateWindow(hwnd);
