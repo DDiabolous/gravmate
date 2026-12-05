@@ -145,6 +145,8 @@
   "Hide tools": "隱藏工具",
   "Hide Whitespace Changes": "隱藏空白字符變更",
   "Model quota reached": "已達到模型配額",
+  "Your quota for this model is running low.": "目前模型的配額即將耗盡。",
+  "Your quota for this model is running low": "目前模型的配額即將耗盡",
   "New Side Question": "新建支線提問",
   "New Terminal": "新建終端",
   "New Terminal Tab": "新建終端標籤頁",

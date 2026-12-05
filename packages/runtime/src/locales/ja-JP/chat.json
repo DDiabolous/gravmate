@@ -145,6 +145,8 @@
   "Hide tools": "ツールを非表示",
   "Hide Whitespace Changes": "空白の変更を非表示",
   "Model quota reached": "モデルクォータに達しました",
+  "Your quota for this model is running low.": "このモデルの残りクォータが少なくなっています。",
+  "Your quota for this model is running low": "このモデルの残りクォータが少なくなっています",
   "New Side Question": "新しいサイド クエスチョン",
   "New Terminal": "新しいターミナル",
   "New Terminal Tab": "新しいターミナル タブ",

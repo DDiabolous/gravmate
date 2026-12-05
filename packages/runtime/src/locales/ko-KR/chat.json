@@ -145,6 +145,8 @@
   "Hide tools": "도구 숨기기",
   "Hide Whitespace Changes": "공백 변경 숨기기",
   "Model quota reached": "모델 할당량에 도달했습니다",
+  "Your quota for this model is running low.": "이 모델의 할당량이 거의 소진되었습니다.",
+  "Your quota for this model is running low": "이 모델의 할당량이 거의 소진되었습니다",
   "New Side Question": "새 사이드 질문",
   "New Terminal": "새 터미널",
   "New Terminal Tab": "새 터미널 탭",

@@ -741,18 +741,26 @@ export function readConversationUsage(
         minStep >= 0 &&
         checkpointSteps.some((cp) => cp > prevMaxStep && cp <= minStep);
 
-      const isCacheDrop =
-        prevCacheRead >= 20_000 &&
-        !hadCheckpointBetween &&
-        gen.cacheReadTokens < prevCacheRead * 0.5 &&
-        gen.inputTokens >= 20_000;
-
-      // Strip re-sent historical context on cache miss so turn metrics reflect net new consumption
-      const resent =
-        isCacheDrop && prevContextTotal > 0
-          ? Math.min(gen.inputTokens, Math.max(0, prevContextTotal - gen.cacheReadTokens))
+      const uncachedRaw = gen.inputTokens + gen.cacheWriteTokens;
+      const missedContext =
+        !hadCheckpointBetween && prevContextTotal >= 10_000
+          ? Math.max(0, prevContextTotal - gen.cacheReadTokens)
           : 0;
-      const netInputTokens = gen.inputTokens - resent;
+
+      const isCacheDrop =
+        !hadCheckpointBetween &&
+        ((prevCacheRead >= 20_000 &&
+          gen.cacheReadTokens < prevCacheRead * 0.5 &&
+          uncachedRaw >= 20_000) ||
+          (missedContext >= 8_000 && uncachedRaw >= 10_000));
+
+      // Strip re-sent historical context on full, consecutive, or partial cache miss
+      const resent =
+        isCacheDrop && missedContext > 0 ? Math.min(uncachedRaw, missedContext) : 0;
+      const resentFromInput = Math.min(gen.inputTokens, resent);
+      const resentFromCacheWrite = resent - resentFromInput;
+      const netInputTokens = gen.inputTokens - resentFromInput;
+      const netCacheWriteTokens = gen.cacheWriteTokens - resentFromCacheWrite;
 
       prevCacheRead = gen.cacheReadTokens;
       prevContextTotal =
@@ -770,12 +778,12 @@ export function readConversationUsage(
       const bucket = summaries[targetIdx]!;
       bucket.inputTokens += netInputTokens;
       bucket.cacheReadTokens += gen.cacheReadTokens;
-      bucket.cacheWriteTokens += gen.cacheWriteTokens;
+      bucket.cacheWriteTokens += netCacheWriteTokens;
       bucket.outputTokens += gen.outputTokens;
       bucket.thinkingTokens += gen.thinkingTokens;
-      bucket.totalInputTokens += netInputTokens + gen.cacheReadTokens + gen.cacheWriteTokens;
+      bucket.totalInputTokens += netInputTokens + gen.cacheReadTokens + netCacheWriteTokens;
       bucket.totalTokens +=
-        netInputTokens + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
+        netInputTokens + gen.cacheReadTokens + netCacheWriteTokens + gen.outputTokens;
       bucket.llmCalls += 1;
       bucket.retries += gen.retries;
       bucket.estimatedCostUsd += genCost;
@@ -1685,9 +1693,17 @@ export function buildMainProcessUsageIpcSnippet(): string {
           const minStep = gen.stepIndices.length ? Math.min(...gen.stepIndices) : -1;
           const maxStep = gen.stepIndices.length ? Math.max(...gen.stepIndices) : -1;
           const hadCp = prevMaxStep >= 0 && minStep >= 0 && checkpointSteps.some((cp) => cp > prevMaxStep && cp <= minStep);
-          const isDrop = prevCacheRead >= 20000 && !hadCp && gen.cacheReadTokens < prevCacheRead * 0.5 && gen.inputTokens >= 20000;
-          const resent = isDrop && prevContextTotal > 0 ? Math.min(gen.inputTokens, Math.max(0, prevContextTotal - gen.cacheReadTokens)) : 0;
-          const netInput = gen.inputTokens - resent;
+          const uncachedRaw = gen.inputTokens + gen.cacheWriteTokens;
+          const missedCtx = !hadCp && prevContextTotal >= 10000 ? Math.max(0, prevContextTotal - gen.cacheReadTokens) : 0;
+          const isDrop = !hadCp && (
+            (prevCacheRead >= 20000 && gen.cacheReadTokens < prevCacheRead * 0.5 && uncachedRaw >= 20000) ||
+            (missedCtx >= 8000 && uncachedRaw >= 10000)
+          );
+          const resent = isDrop && missedCtx > 0 ? Math.min(uncachedRaw, missedCtx) : 0;
+          const resentIn = Math.min(gen.inputTokens, resent);
+          const resentCw = resent - resentIn;
+          const netInput = gen.inputTokens - resentIn;
+          const netCw = gen.cacheWriteTokens - resentCw;
           prevCacheRead = gen.cacheReadTokens;
           prevContextTotal = gen.inputTokens + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
           if (maxStep >= 0) prevMaxStep = maxStep;
@@ -1702,11 +1718,11 @@ export function buildMainProcessUsageIpcSnippet(): string {
           const b = summaries[targetIdx];
           b.inputTokens += netInput;
           b.cacheReadTokens += gen.cacheReadTokens;
-          b.cacheWriteTokens += gen.cacheWriteTokens;
+          b.cacheWriteTokens += netCw;
           b.outputTokens += gen.outputTokens;
           b.thinkingTokens += gen.thinkingTokens;
-          b.totalInputTokens += netInput + gen.cacheReadTokens + gen.cacheWriteTokens;
-          b.totalTokens += netInput + gen.cacheReadTokens + gen.cacheWriteTokens + gen.outputTokens;
+          b.totalInputTokens += netInput + gen.cacheReadTokens + netCw;
+          b.totalTokens += netInput + gen.cacheReadTokens + netCw + gen.outputTokens;
           b.llmCalls += 1;
           b.retries += gen.retries;
           b.estimatedCostUsd += genCost;

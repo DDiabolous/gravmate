@@ -101,8 +101,21 @@ const PREFIX_RULES: ReadonlyArray<{ category: PetAgentActivityCategory; re: RegE
   },
 ];
 
-const CANCEL_RE = /^(?:user cancelled|cancelled|已取消执行|已取消|キャンセルされました|취소됨)/i;
-const ERROR_RE = /^(?:agent (?:execution )?terminated due to error|error:?\s*agent|智能体(?:因出错而停止|执行出错)|错误[：:]\s*智能体|エラーにより停止|오류로 인해 중지)/i;
+const CANCEL_RE = /^(?:user cancelled|cancelled|已取消[执執]行|已取消|キャンセルされました|취소됨)/i;
+const ERROR_RE = /^(?:agent (?:execution )?terminated due to error|error[：:\s]+agent|智能[体體](?:因出[错錯]而停止|[执執]行出[错錯])|[错錯][误誤][：:\s]+智能[体體]|エラー(?:が発生したため|により).*?(?:停止|終了)|오류(?:가 발생하여|로 인해).*?(?:중단|종료|중지))/i;
+
+const ERROR_BANNER_BUTTON_LABELS = new Set<string>(['copy debug info']);
+for (const { exact } of Object.values(LOCALE_BUNDLES)) {
+  const localized = exact['Copy debug info'];
+  if (localized) {
+    ERROR_BANNER_BUTTON_LABELS.add(localized.toLowerCase());
+  }
+}
+
+export function isPetErrorBannerButton(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  return normalized.length > 0 && ERROR_BANNER_BUTTON_LABELS.has(normalized);
+}
 
 export function classifyPetAgentCategory(text: string): PetAgentActivityCategory | null {
   const normalized = text.trim().toLowerCase();

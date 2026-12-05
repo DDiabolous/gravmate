@@ -494,6 +494,7 @@ export class SidebarFooterInjector {
   private refreshing = false;
   private quotaCache: QuotaCacheSnapshot | null = null;
   private accountCache: AccountCacheSnapshot | null = null;
+  private hasAuthoritativePlan = false;
 
   constructor(initialConfig: RuntimeConfig) {
     this.config = { ...initialConfig };
@@ -558,8 +559,9 @@ export class SidebarFooterInjector {
   };
 
   private readonly handleExternalPlan = (event: CustomEvent<string>): void => {
+    if (this.hasAuthoritativePlan || this.accountCache?.plan) return;
     const plan = typeof event.detail === 'string' ? shortenPlanName(event.detail) : '';
-    if (!plan || this.accountCache?.plan === plan) return;
+    if (!plan) return;
     this.accountCache = {
       name: this.accountCache?.name ?? '',
       email: this.accountCache?.email ?? '',
@@ -581,10 +583,14 @@ export class SidebarFooterInjector {
 
       let changed = false;
       if (snap.user && (snap.user.email || snap.user.name)) {
+        const authoritativePlan = shortenPlanName(snap.user.plan);
+        if (authoritativePlan) {
+          this.hasAuthoritativePlan = true;
+        }
         const nextAcc: AccountCacheSnapshot = {
           name: snap.user.name || snap.user.email.split('@')[0] || '',
           email: snap.user.email,
-          plan: shortenPlanName(snap.user.plan) || this.accountCache?.plan || '',
+          plan: authoritativePlan || this.accountCache?.plan || '',
           avatarUrl: snap.user.avatarUrl || this.accountCache?.avatarUrl || '',
           updatedAt: Date.now(),
         };

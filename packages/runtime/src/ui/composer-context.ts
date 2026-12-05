@@ -473,6 +473,7 @@ export class ComposerContextIndicator {
   private popoverPinned = false;
   private popoverContent: PopoverContent | null = null;
   private turnSummaryByEl = new WeakMap<HTMLElement, TurnTokenSummary>();
+  private footerTurnPin = new WeakMap<HTMLElement, { convId: string; startStepIndex: number }>();
 
   constructor(initialConfig: RuntimeConfig) {
     this.config = { ...initialConfig };
@@ -1411,38 +1412,84 @@ export class ComposerContextIndicator {
     const validBadges = new Set<HTMLElement>();
 
     if (footers.length > 0 && summaries.length > 0) {
-      // When a new turn is actively streaming (fullyIdle === false), its footer isn't rendered yet,
-      // so align the visible footers to the completed turns preceding the streaming turn.
-      const completedCount = payload?.fullyIdle
-        ? summaries.length
-        : Math.max(footers.length, summaries.length - 1);
-      const offset = Math.max(0, completedCount - footers.length);
+      const convId = payload?.conversationId ?? '';
+      // Only turns that actually produced at least one model call have a reply footer.
+      // While the newest turn is actively streaming, its footer is not mounted yet.
+      const nonEmptySummaries = summaries.filter((s) => s.llmCalls > 0);
+      const lastRaw = summaries[summaries.length - 1];
+      const streamingLastHasCalls = Boolean(!payload?.fullyIdle && lastRaw && lastRaw.llmCalls > 0);
+      const completedSummaries = streamingLastHasCalls
+        ? nonEmptySummaries.slice(0, -1)
+        : nonEmptySummaries;
 
-      for (let i = 0; i < footers.length; i++) {
-        const footer = footers[i]!;
-        const summary = summaries[offset + i];
-        if (!summary) continue;
-
-        let badge =
-          footer.querySelector<HTMLSpanElement>(`:scope > .${REPLY_BADGE_CLASS}`) ??
-          footer.querySelector<HTMLSpanElement>(`.${REPLY_BADGE_CLASS}`);
-
-        if (!badge) {
-          badge = this.createReplyBadge();
+      if (completedSummaries.length > 0) {
+        const indexByStep = new Map<number, number>();
+        for (let idx = 0; idx < completedSummaries.length; idx++) {
+          indexByStep.set(completedSummaries[idx]!.startStepIndex, idx);
         }
 
-        const timestampEl = this.findTimestampChild(footer);
-        if (timestampEl) {
-          if (badge.parentElement !== footer || badge.nextElementSibling !== timestampEl) {
-            timestampEl.insertAdjacentElement('beforebegin', badge);
+        // Reuse an already-pinned footer as anchor so virtualized scrolling or a newly started
+        // streaming turn never shifts/swaps badges on already-finished messages.
+        let anchorFooterIdx = -1;
+        let anchorSummaryIdx = -1;
+        for (let i = footers.length - 1; i >= 0; i--) {
+          const pin = this.footerTurnPin.get(footers[i]!);
+          if (!pin || pin.convId !== convId) continue;
+          const mappedIdx = indexByStep.get(pin.startStepIndex);
+          if (mappedIdx !== undefined) {
+            anchorFooterIdx = i;
+            anchorSummaryIdx = mappedIdx;
+            break;
           }
-        } else if (badge.parentElement !== footer) {
-          footer.appendChild(badge);
         }
 
-        badge.style.display = 'inline-flex';
-        this.updateReplyBadge(badge, summary);
-        validBadges.add(badge);
+        const baseOffset =
+          anchorFooterIdx >= 0
+            ? anchorSummaryIdx - anchorFooterIdx
+            : Math.max(0, completedSummaries.length - footers.length);
+
+        for (let i = 0; i < footers.length; i++) {
+          const footer = footers[i]!;
+          const pin = this.footerTurnPin.get(footer);
+          let summary: TurnTokenSummary | undefined;
+          if (pin && pin.convId === convId) {
+            const pinnedIdx = indexByStep.get(pin.startStepIndex);
+            if (pinnedIdx !== undefined) {
+              summary = completedSummaries[pinnedIdx];
+            }
+          }
+          if (!summary) {
+            const candidateIdx = baseOffset + i;
+            if (candidateIdx >= 0 && candidateIdx < completedSummaries.length) {
+              summary = completedSummaries[candidateIdx];
+              if (summary) {
+                this.footerTurnPin.set(footer, { convId, startStepIndex: summary.startStepIndex });
+              }
+            }
+          }
+          if (!summary) continue;
+
+          let badge =
+            footer.querySelector<HTMLSpanElement>(`:scope > .${REPLY_BADGE_CLASS}`) ??
+            footer.querySelector<HTMLSpanElement>(`.${REPLY_BADGE_CLASS}`);
+
+          if (!badge) {
+            badge = this.createReplyBadge();
+          }
+
+          const timestampEl = this.findTimestampChild(footer);
+          if (timestampEl) {
+            if (badge.parentElement !== footer || badge.nextElementSibling !== timestampEl) {
+              timestampEl.insertAdjacentElement('beforebegin', badge);
+            }
+          } else if (badge.parentElement !== footer) {
+            footer.appendChild(badge);
+          }
+
+          badge.style.display = 'inline-flex';
+          this.updateReplyBadge(badge, summary);
+          validBadges.add(badge);
+        }
       }
     }
 

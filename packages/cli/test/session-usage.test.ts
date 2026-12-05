@@ -260,25 +260,41 @@ describe('Local SQLite conversation usage reader & main-process IPC', () => {
         cacheReadTokens: 97_000,
         outputTokens: 1_000,
       });
-      // Turn 1: cache miss! Entire 100_000 context + 3_000 net new input sent as 103_000 inputTokens
+      // Turn 1 call 1: full cache miss! 100_000 re-sent + 3_000 net new input -> 103_000 inputTokens
       const blob1 = buildGenMetadataBlob({
         stepIndices: [3],
         inputTokens: 103_000,
         cacheReadTokens: 0,
         outputTokens: 500,
       });
+      // Turn 1 call 2: consecutive cold cache! prevContext = 103_500, re-sent + 2_500 new -> 106_000 inputTokens
+      const blob2 = buildGenMetadataBlob({
+        stepIndices: [4],
+        inputTokens: 106_000,
+        cacheReadTokens: 0,
+        outputTokens: 500,
+      });
+      // Turn 1 call 3: partial cache miss! prevContext = 106_500, cacheRead = 70_000 (36_500 missed) + 1_500 new -> 38_000 inputTokens
+      const blob3 = buildGenMetadataBlob({
+        stepIndices: [5],
+        inputTokens: 38_000,
+        cacheReadTokens: 70_000,
+        outputTokens: 500,
+      });
 
       const insertGen = db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)');
       insertGen.run(0, blob0);
       insertGen.run(1, blob1);
+      insertGen.run(2, blob2);
+      insertGen.run(3, blob3);
       db.close();
 
       const usage = readConversationUsage(convId, tmpDir);
       assert.ok(usage);
       assert.equal(usage.turnSummaries[1]?.cacheDropped, true);
-      assert.equal(usage.turnSummaries[1]?.resentTokens, 100_000);
-      assert.equal(usage.turnSummaries[1]?.inputTokens, 3_000);
-      assert.equal(usage.turnSummaries[1]?.outputTokens, 500);
+      assert.equal(usage.turnSummaries[1]?.resentTokens, 100_000 + 103_500 + 36_500);
+      assert.equal(usage.turnSummaries[1]?.inputTokens, 3_000 + 2_500 + 1_500);
+      assert.equal(usage.turnSummaries[1]?.outputTokens, 1_500);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

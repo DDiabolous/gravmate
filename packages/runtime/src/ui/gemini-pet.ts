@@ -10,6 +10,7 @@ import {
 import {
   classifyPetAgentCategory,
   classifyPetEndCategory,
+  isPetErrorBannerButton,
   PetConversationBusyTracker,
   type PetAgentActivityCategory,
   type PetAgentEndCategory,
@@ -506,6 +507,9 @@ export class GeminiPetCompanion {
   private manualBubbleUntil = 0;
   private manualBubbleText = '';
   private wasAgentBusy = false;
+  private turnStartErrorCount = 0;
+  private turnStartCancelledCount = 0;
+  private pendingCompletionTimer: ReturnType<typeof setTimeout> | null = null;
   private busyStartedAt = 0;
   private readonly busyTracker = new PetConversationBusyTracker();
   private lastTickAt = 0;
@@ -1188,20 +1192,55 @@ export class GeminiPetCompanion {
     return this.t(key, { sec });
   }
 
-  private detectRecentEndCategory(): PetAgentEndCategory | null {
-    const candidates = document.querySelectorAll<HTMLElement>('span, div, p, [role="status"]');
-    for (let i = candidates.length - 1; i >= Math.max(0, candidates.length - 100); i--) {
-      const candidate = candidates[i]!;
-      const el = candidate.closest<HTMLElement>('[role="status"]') ?? candidate;
-      if (el.closest('[data-ha-ignore="true"], [role="dialog"]')) continue;
-      const text = el.textContent?.trim();
-      if (!text || text.length < 3 || text.length > 96) continue;
-      const endCat = classifyPetEndCategory(text);
-      if (endCat && el.checkVisibility({ visibilityProperty: true })) {
-        return endCat;
+  private countVisibleEndSignals(): { hasErrorBanner: boolean; errorCount: number; cancelledCount: number } {
+    let hasErrorBanner = false;
+    let errorCount = 0;
+    let cancelledCount = 0;
+
+    for (const btn of document.querySelectorAll<HTMLElement>('button, [role="button"]')) {
+      if (btn.closest('[data-ha-ignore="true"], [role="dialog"]')) continue;
+      const text = btn.textContent?.trim();
+      if (text && isPetErrorBannerButton(text) && btn.checkVisibility({ visibilityProperty: true })) {
+        hasErrorBanner = true;
+        break;
       }
     }
-    return null;
+
+    const candidates = document.querySelectorAll<HTMLElement>(
+      'span, div, p, h1, h2, h3, h4, [role="status"], [role="alert"]',
+    );
+    const seen = new Set<HTMLElement>();
+    for (const candidate of candidates) {
+      if (
+        candidate.childElementCount > 0 &&
+        !candidate.matches('[role="status"], [role="alert"]') &&
+        !Array.from(candidate.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+      ) {
+        continue;
+      }
+      const el = candidate.closest<HTMLElement>('[role="status"], [role="alert"]') ?? candidate;
+      if (seen.has(el)) continue;
+      seen.add(el);
+      if (el.closest('[data-ha-ignore="true"], [role="dialog"]')) continue;
+      const text = el.textContent?.trim();
+      if (!text || text.length < 3 || text.length > 140) continue;
+      const endCat = classifyPetEndCategory(text);
+      if (!endCat || !el.checkVisibility({ visibilityProperty: true })) continue;
+      if (endCat === 'error') {
+        errorCount += 1;
+      } else if (endCat === 'cancelled') {
+        cancelledCount += 1;
+      }
+    }
+
+    return { hasErrorBanner, errorCount, cancelledCount };
+  }
+
+  private clearPendingCompletion(): void {
+    if (this.pendingCompletionTimer !== null) {
+      clearTimeout(this.pendingCompletionTimer);
+      this.pendingCompletionTimer = null;
+    }
   }
 
   private detectActiveConversationId(): string {
@@ -1289,6 +1328,10 @@ export class GeminiPetCompanion {
       this.wasAgentBusy = true;
       this.busyStartedAt = transition.startedAt;
       if (transition.newlyBusy || transition.switched) {
+        this.clearPendingCompletion();
+        const snap = this.countVisibleEndSignals();
+        this.turnStartErrorCount = snap.errorCount;
+        this.turnStartCancelledCount = snap.cancelledCount;
         this.lastInteractionAt = now;
         this.liveBusyCategory = null;
         this.liveBusyCategorySince = now;
@@ -1319,6 +1362,7 @@ export class GeminiPetCompanion {
       }
     } else if (transition.kind === 'idle') {
       if (transition.switched || this.wasAgentBusy) {
+        this.clearPendingCompletion();
         this.wasAgentBusy = false;
         this.liveBusyIsTool = false;
         this.liveBusyCategory = null;
@@ -1334,37 +1378,50 @@ export class GeminiPetCompanion {
       this.wasAgentBusy = false;
       this.liveBusyIsTool = false;
       this.liveBusyCategory = null;
+      this.liveBusyLabel = '';
       const sec = transition.durationSec;
-      this.lastInteractionAt = now;
-      const endCategory = this.detectRecentEndCategory();
-      if (endCategory === 'cancelled') {
-        if (!this.isDragging) {
-          this.setState('idle');
-        }
-        this.showManualBubble(this.t('pet.doneCancelled'), 3600);
-      } else if (endCategory === 'error') {
-        if (!this.isDragging) {
-          this.setState('react');
-          this.transientStateUntil = now + 2600;
-        }
-        this.showManualBubble(this.t('pet.doneError'), 4800);
-      } else {
-        if (!this.isDragging) {
-          const longDoneAct = sec >= 25 ? this.pickActionByTrigger('on-long-done') : null;
-          if (longDoneAct) {
-            this.playCustomAction(longDoneAct);
-          } else {
-            this.setState('happy');
-            this.transientStateUntil = now + HAPPY_DURATION_MS;
+      const finishedConvId = conversationId;
+      this.clearPendingCompletion();
+      this.pendingCompletionTimer = setTimeout(() => {
+        this.pendingCompletionTimer = null;
+        if (this.wasAgentBusy || this.detectActiveConversationId() !== finishedConvId) return;
+        const doneNow = performance.now();
+        this.lastInteractionAt = doneNow;
+        const snap = this.countVisibleEndSignals();
+        const endCategory: PetAgentEndCategory | null =
+          snap.hasErrorBanner || snap.errorCount > this.turnStartErrorCount
+            ? 'error'
+            : snap.cancelledCount > this.turnStartCancelledCount
+              ? 'cancelled'
+              : null;
+        if (endCategory === 'cancelled') {
+          if (!this.isDragging) {
+            this.setState('idle');
+          }
+          this.showManualBubble(this.t('pet.doneCancelled'), 3600);
+        } else if (endCategory === 'error') {
+          if (!this.isDragging) {
+            this.setState('react');
+            this.transientStateUntil = doneNow + 2600;
+          }
+          this.showManualBubble(this.t('pet.doneError'), 4800);
+        } else {
+          if (!this.isDragging) {
+            const longDoneAct = sec >= 25 ? this.pickActionByTrigger('on-long-done') : null;
+            if (longDoneAct) {
+              this.playCustomAction(longDoneAct);
+            } else {
+              this.setState('happy');
+              this.transientStateUntil = doneNow + HAPPY_DURATION_MS;
+            }
+          }
+          this.spawnSparkles(6, false);
+          if (this.state !== 'action') {
+            const doneKey: PluginUiKey = sec <= 8 ? 'pet.doneFast' : sec >= 30 ? 'pet.doneLong' : 'pet.done';
+            this.showManualBubble(this.t(doneKey, { sec }), 5200);
           }
         }
-        this.spawnSparkles(6, false);
-        if (this.state !== 'action') {
-          const doneKey: PluginUiKey = sec <= 8 ? 'pet.doneFast' : sec >= 30 ? 'pet.doneLong' : 'pet.done';
-          this.showManualBubble(this.t(doneKey, { sec }), 5200);
-        }
-      }
-      this.liveBusyLabel = '';
+      }, 220);
     }
   }
 

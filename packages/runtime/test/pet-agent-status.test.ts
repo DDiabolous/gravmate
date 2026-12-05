@@ -4,6 +4,7 @@ import {
   classifyPetAgentCategory,
   classifyPetAgentStatus,
   classifyPetEndCategory,
+  isPetErrorBannerButton,
   PetConversationBusyTracker,
 } from '../src/ui/pet-agent-status.ts';
 
@@ -37,6 +38,16 @@ test('classifies fine-grained semantic tool categories and end states', () => {
   assert.equal(classifyPetAgentCategory('处理中'), 'working');
   assert.equal(classifyPetEndCategory('已取消执行。'), 'cancelled');
   assert.equal(classifyPetEndCategory('智能体执行出错，已停止。'), 'error');
+  assert.equal(classifyPetEndCategory('错误 智能体执行出错，已停止。'), 'error');
+  assert.equal(classifyPetEndCategory('智能体因出错而停止'), 'error');
+  assert.equal(classifyPetEndCategory('錯誤 智能體執行出錯，已停止。'), 'error');
+  assert.equal(classifyPetEndCategory('エラーによりエージェントが終了しました'), 'error');
+  assert.equal(classifyPetEndCategory('오류로 인해 에이전트가 종료되었습니다'), 'error');
+  assert.equal(isPetErrorBannerButton('Copy debug info'), true);
+  assert.equal(isPetErrorBannerButton('复制调试信息'), true);
+  assert.equal(isPetErrorBannerButton('デバッグ情報をコピー'), true);
+  assert.equal(isPetErrorBannerButton('디버그 정보 복사'), true);
+  assert.equal(isPetErrorBannerButton('Retry'), false);
 });
 
 test('PetConversationBusyTracker suppresses false completion when switching conversations and preserves elapsed time', () => {

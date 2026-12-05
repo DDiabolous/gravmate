@@ -8,6 +8,8 @@ const SYNC_DEBOUNCE_MS = 60;
 const VIEW_USAGE_RE = /^(?:View\s+Usage|查看用量|檢視用量|使用量を表示|사용량\s*보기)$/i;
 const UPGRADE_ROW_RE =
   /^(?:Google\s+AI\s+(?:Pro|Ultra|Plus)|AI\s+(?:Pro|Ultra|Plus))?\s*(?:Upgrade|升级|升級|アップグレード|업그레이드)?$/i;
+const UPGRADE_TARGET_RE =
+  /(?:upgrade\s+to|升级到|升級至|升級到|にアップグレード|로\s*업그레이드)/i;
 const PLAN_EXTRACT_RE = /\b(Google\s+AI\s+(?:Ultra|Pro|Plus)|AI\s+(?:Ultra|Pro|Plus))\b/i;
 const MODEL_NAME_RE =
   /\b(?:Gemini|Claude|GPT-OSS|GPT-\d|Orchestrator)\b|协调智能体|協調智能體|オーケストレーター|오케스트레이터/i;
@@ -109,7 +111,7 @@ export class ModelSelectorEnhancer {
         MODEL_NAME_RE.test(child.textContent ?? '');
       if (hasModelItems) continue;
       const text = child.textContent?.trim() ?? '';
-      const planMatch = PLAN_EXTRACT_RE.exec(text);
+      const planMatch = !UPGRADE_TARGET_RE.test(text) ? PLAN_EXTRACT_RE.exec(text) : null;
       if (planMatch?.[1]) {
         window.dispatchEvent(new CustomEvent(EVENT_PLAN_SCRAPED, { detail: planMatch[1] }));
       }
@@ -122,7 +124,8 @@ export class ModelSelectorEnhancer {
     if (menu) {
       for (const sibling of Array.from(menu.children) as HTMLElement[]) {
         if (sibling === modelPanel) continue;
-        const planMatch = PLAN_EXTRACT_RE.exec(sibling.textContent ?? '');
+        const sibText = sibling.textContent ?? '';
+        const planMatch = !UPGRADE_TARGET_RE.test(sibText) ? PLAN_EXTRACT_RE.exec(sibText) : null;
         if (planMatch?.[1]) {
           window.dispatchEvent(new CustomEvent(EVENT_PLAN_SCRAPED, { detail: planMatch[1] }));
         }

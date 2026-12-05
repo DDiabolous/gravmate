@@ -251,7 +251,7 @@ packages/
 # 类型检查、构建、单元测试与同步运行时
 npm run typecheck && npm run build && npm test && npm run sync
 
-# 打包 npm 包到 .tmp/npm-dist/gravmate-1.0.0.tgz
+# 打包 npm 包到 .tmp/npm-dist/gravmate-1.0.1.tgz
 npm run pack:cli
 
 # 分别构建 macOS / Windows 客户端到 .tmp/desktop-dist/
@@ -267,9 +267,9 @@ bash packages/desktop/scripts/build-linux.sh
 
 桌面产物位于 `.tmp/desktop-dist/`，均包含 Node.js 运行时和构建好的补丁。
 
-- macOS：`GravMate-1.0.0-macOS-arm64.dmg`
-- Windows：`GravMate-1.0.0-Windows-x64-Setup.exe`
-- Linux：`GravMate-1.0.0-Linux-x64.tar.gz`
+- macOS：`GravMate-1.0.1-macOS-arm64.dmg`
+- Windows：`GravMate-1.0.1-Windows-x64-Setup.exe`
+- Linux：`GravMate-1.0.1-Linux-x64.tar.gz`
 
 ## 开源协议
 
