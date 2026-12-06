@@ -318,7 +318,9 @@ async function main() {
       if (!doBuildDesktop) {
         run('npm', ['run', 'build:cli'], { dryRun, label: '发布前构建 CLI' });
       }
-      const pubArgs = ['publish', '-w', 'gravmate', '--access', 'public'];
+      const tgzPath = `.tmp/npm-dist/gravmate-${targetVersion}.tgz`;
+      run('npm', ['run', 'pack:cli'], { dryRun, label: `打包 ${tgzPath}` });
+      const pubArgs = ['publish', tgzPath, '--access', 'public', '--tag', 'latest'];
       if (npmOtp) pubArgs.push('--otp', npmOtp);
       run('npm', pubArgs, { dryRun, label: `发布 gravmate@${targetVersion} 到 npm` });
     }

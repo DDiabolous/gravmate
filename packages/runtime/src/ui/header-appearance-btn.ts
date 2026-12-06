@@ -121,16 +121,22 @@ export class HeaderAppearanceButton {
     const winW = window.innerWidth;
     if (winW < 360) return null;
 
-    const candidates: Array<{ btn: HTMLButtonElement; left: number }> = [];
+    const WIN_CTRL_RE = /\b(minimize|maximize|unmaximize|restore|close)\b|最小化|最大化|还原|關閉|关闭|閉じる|닫기/i;
+    const groups = new Map<HTMLElement, Array<{ btn: HTMLButtonElement; left: number; right: number }>>();
+
     for (const btn of document.querySelectorAll<HTMLButtonElement>('button')) {
       if (btn.id === BUTTON_ID) continue;
       if (btn.closest('[data-ha-ignore="true"], [role="dialog"], dialog, [aria-modal="true"]')) continue;
       const rect = btn.getBoundingClientRect();
-      if (rect.top < 0 || rect.top > 44) continue;
-      if (rect.width < 18 || rect.width > 44 || rect.height < 18 || rect.height > 44) continue;
-      if (rect.right < winW - 180) continue;
+      if (rect.top < 0 || rect.top > 68) continue;
+      if (rect.width < 18 || rect.width > 48 || rect.height < 18 || rect.height > 48) continue;
+      // Stay in the right half of the top header (Windows reserves ~140-160px on the far right for window controls).
+      if (rect.left < winW * 0.5) continue;
       if (!btn.querySelector('svg')) continue;
       if ((btn.textContent || '').trim().length > 0) continue;
+
+      const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`;
+      if (WIN_CTRL_RE.test(label)) continue;
 
       const parent = btn.parentElement;
       if (!parent || parent === document.body) continue;
@@ -138,12 +144,24 @@ export class HeaderAppearanceButton {
       if (pcs.display !== 'flex' && pcs.display !== 'inline-flex') continue;
       if (pcs.flexDirection === 'column' || pcs.flexDirection === 'column-reverse') continue;
 
-      candidates.push({ btn, left: rect.left });
+      const list = groups.get(parent) ?? [];
+      list.push({ btn, left: rect.left, right: rect.right });
+      groups.set(parent, list);
     }
 
-    if (candidates.length === 0) return null;
-    candidates.sort((a, b) => a.left - b.left);
-    return candidates[0]!.btn;
+    let bestGroup: Array<{ btn: HTMLButtonElement; left: number; right: number }> | null = null;
+    let bestRight = -1;
+    for (const list of groups.values()) {
+      const groupMaxRight = Math.max(...list.map((item) => item.right));
+      if (groupMaxRight > bestRight) {
+        bestRight = groupMaxRight;
+        bestGroup = list;
+      }
+    }
+
+    if (!bestGroup || bestGroup.length === 0) return null;
+    bestGroup.sort((a, b) => a.left - b.left);
+    return bestGroup[0]!.btn;
   }
 
   private ensureButton(): HTMLButtonElement {

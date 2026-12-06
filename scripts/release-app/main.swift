@@ -31,6 +31,54 @@ enum RunPhase {
     case failed
 }
 
+enum ReleaseStep {
+    case checks
+    case locales
+    case build
+    case sync
+    case git
+    case npm
+    case github
+
+    var title: String {
+        switch self {
+        case .checks: return "类型检查与单元测试"
+        case .locales: return "更新远程词典包 (locales-dist)"
+        case .build: return "构建 CLI 与全平台安装包"
+        case .sync: return "同步本地运行时"
+        case .git: return "Git 提交、打标签并推送远程"
+        case .npm: return "发布 npm 包 (gravmate)"
+        case .github: return "创建/更新 GitHub Release 并上传安装包"
+        }
+    }
+
+    var helpText: String {
+        switch self {
+        case .checks: return "单独运行类型检查与单元测试 (typecheck + test)"
+        case .locales: return "单独更新远程词典包 (npm run build:locales)"
+        case .build: return "单独构建 CLI 与 macOS / Windows / Linux 安装包"
+        case .sync: return "单独同步本地运行时 (npm run sync)"
+        case .git: return "单独执行 Git 提交、打标签并推送远程"
+        case .npm: return "单独打包并发布 npm 包 (gravmate)"
+        case .github: return "单独创建/更新 GitHub Release 并上传安装包"
+        }
+    }
+
+    var needsConfirm: Bool {
+        switch self {
+        case .git, .npm, .github: return true
+        case .checks, .locales, .build, .sync: return false
+        }
+    }
+
+    var needsValidVersion: Bool {
+        switch self {
+        case .git, .npm, .github: return true
+        case .checks, .locales, .build, .sync: return false
+        }
+    }
+}
+
 private func shellQuote(_ value: String) -> String {
     "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }
@@ -110,6 +158,7 @@ final class ReleaseViewModel: ObservableObject {
     @Published var currentStepLabel = ""
     @Published var logText = ""
     @Published var showConfirmAlert = false
+    @Published var pendingSingleStep: ReleaseStep? = nil
 
     private var activeProcess: Process?
     private var cancelled = false
@@ -303,53 +352,68 @@ final class ReleaseViewModel: ObservableObject {
         }
     }
 
-    func executeLocalesOnly() {
-        guard phase != .running, env.repoValid else { return }
-        phase = .running
-        cancelled = false
-        logText = ""
+    func canRunSingleStep(_ step: ReleaseStep) -> Bool {
+        guard phase != .running, env.repoValid else { return false }
+        if step == .github && !env.ghAvailable { return false }
+        if step.needsValidVersion && !isTargetVersionValid { return false }
+        return true
+    }
 
-        let isDry = dryRun
-        appendLog("=== GravMate 更新远程词典包\(isDry ? " [DRY-RUN]" : "") ===\n")
-
-        Task { @MainActor in
-            let code = await runStreaming(label: "更新远程词典包 (locales-dist)", script: "npm run build:locales", dryRun: isDry)
-            if cancelled || code != 0 {
-                phase = .failed
-                currentStepLabel = cancelled ? "已中止" : "执行失败 (退出码 \(code))"
-                appendLog("\n✗ \(currentStepLabel)\n")
-            } else {
-                phase = .succeeded
-                currentStepLabel = "词典包更新完成"
-                appendLog("\n✓ 词典包更新完成\(isDry ? " [DRY-RUN]" : "")\n")
-            }
-            refreshEnvironment()
+    func requestSingleStep(_ step: ReleaseStep) {
+        guard canRunSingleStep(step) else { return }
+        if step.needsConfirm {
+            pendingSingleStep = step
+            showConfirmAlert = true
+        } else {
+            executeSingleStep(step)
         }
+    }
+
+    func executeSingleStep(_ step: ReleaseStep) {
+        guard canRunSingleStep(step) else { return }
+        pendingSingleStep = nil
+        runPipeline(
+            banner: "=== GravMate 单独执行: \(step.title) ===",
+            completionLabel: "\(step.title)完成",
+            willBump: false,
+            steps: [step]
+        )
     }
 
     func executeRelease() {
         guard canStartRelease else { return }
+        pendingSingleStep = nil
+        var steps: [ReleaseStep] = []
+        if doChecks { steps.append(.checks) }
+        if doBuildLocales { steps.append(.locales) }
+        if doBuildDesktop { steps.append(.build) }
+        if doSync { steps.append(.sync) }
+        if doGit { steps.append(.git) }
+        if doNpm { steps.append(.npm) }
+        if doGithub { steps.append(.github) }
+        runPipeline(
+            banner: "=== GravMate 发布任务开始: v\(targetVersion) ===",
+            completionLabel: "全部完成 (v\(targetVersion))",
+            willBump: targetVersion != env.version,
+            steps: steps
+        )
+    }
+
+    private func runPipeline(banner: String, completionLabel: String, willBump: Bool, steps: [ReleaseStep]) {
         phase = .running
         cancelled = false
         logText = ""
 
         let version = targetVersion
-        let willBump = version != env.version
-        let runChecks = doChecks
-        let runLocales = doBuildLocales
-        let runBuild = doBuildDesktop
-        let runSync = doSync
-        let runGit = doGit
+        let stepSet = Set(steps)
         let msg = effectiveCommitMessage
-        let runNpm = doNpm
         let otp = npmOtp.trimmingCharacters(in: .whitespacesAndNewlines)
-        let runGithub = doGithub
         let isDry = dryRun
         let branch = env.branch
         let prevTag = env.latestTag
         let cwd = repoPath
 
-        appendLog("=== GravMate 发布任务开始: v\(version)\(isDry ? " [DRY-RUN]" : "") ===\n")
+        appendLog("\(banner)\(isDry ? " [DRY-RUN]" : "")\n")
 
         Task { @MainActor in
             @MainActor func check(_ code: Int32) -> Bool {
@@ -372,25 +436,25 @@ final class ReleaseViewModel: ObservableObject {
                 if !check(code) { return }
             }
 
-            if runChecks {
+            if stepSet.contains(.checks) {
                 if !check(await runStreaming(label: "TypeScript 类型检查", script: "npm run typecheck", dryRun: isDry)) { return }
                 if !check(await runStreaming(label: "运行单元测试", script: "npm test", dryRun: isDry)) { return }
             }
 
-            if runLocales {
+            if stepSet.contains(.locales) {
                 if !check(await runStreaming(label: "更新远程词典包 (locales-dist)", script: "npm run build:locales", dryRun: isDry)) { return }
             }
 
-            if runBuild {
+            if stepSet.contains(.build) {
                 if !check(await runStreaming(label: "构建 CLI 与运行时", script: "npm run build:cli", dryRun: isDry)) { return }
                 if !check(await runStreaming(label: "构建 macOS (arm64/x64)、Windows 与 Linux 安装包", script: "npm run build:desktop:all", dryRun: isDry)) { return }
             }
 
-            if runSync {
+            if stepSet.contains(.sync) {
                 if !check(await runStreaming(label: "同步本地运行时", script: "npm run sync", dryRun: isDry)) { return }
             }
 
-            if runGit {
+            if stepSet.contains(.git) {
                 let tagName = "v\(version)"
                 let commitMsgRel = ".tmp/commit-msg-v\(version).txt"
                 if !check(await runStreaming(label: "暂存变更", script: "git add -A", dryRun: isDry)) { return }
@@ -421,18 +485,20 @@ final class ReleaseViewModel: ObservableObject {
                 if !check(await runStreaming(label: "打标签并推送远程 (\(tagName))", script: tagPushScript, dryRun: isDry)) { return }
             }
 
-            if runNpm {
-                if !runBuild {
+            if stepSet.contains(.npm) {
+                if !stepSet.contains(.build) {
                     if !check(await runStreaming(label: "发布前构建 CLI", script: "npm run build:cli", dryRun: isDry)) { return }
                 }
-                var pubCmd = "npm publish -w gravmate --access public"
+                let tgzRel = ".tmp/npm-dist/gravmate-\(version).tgz"
+                if !check(await runStreaming(label: "打包 npm 压缩包 (\(tgzRel))", script: "npm run pack:cli", dryRun: isDry)) { return }
+                var pubCmd = "npm publish \(shellQuote(tgzRel)) --access public --tag latest"
                 if !otp.isEmpty {
                     pubCmd += " --otp \(shellQuote(otp))"
                 }
                 if !check(await runStreaming(label: "发布 gravmate@\(version) 到 npm", script: pubCmd, dryRun: isDry)) { return }
             }
 
-            if runGithub {
+            if stepSet.contains(.github) {
                 let tagName = "v\(version)"
                 let notesRel = ".tmp/release-v\(version).md"
                 let notesAbs = cwd + "/" + notesRel
@@ -493,8 +559,8 @@ final class ReleaseViewModel: ObservableObject {
             }
 
             phase = .succeeded
-            currentStepLabel = "全部完成 (v\(version))"
-            appendLog("\n✓ 发布流程完成: v\(version)\(isDry ? " [DRY-RUN]" : "")\n")
+            currentStepLabel = completionLabel
+            appendLog("\n✓ \(completionLabel)\(isDry ? " [DRY-RUN]" : "")\n")
             refreshEnvironment()
         }
     }
@@ -523,10 +589,16 @@ struct ReleaseContentView: View {
                 vm.commitMessage = "chore: release v\(vm.targetVersion)"
             }
         }
-        .alert("确认开始发布？", isPresented: $vm.showConfirmAlert) {
-            Button("取消", role: .cancel) {}
-            Button(vm.dryRun ? "开始演练 (Dry-Run)" : "确认发布") {
-                vm.executeRelease()
+        .alert(vm.pendingSingleStep == nil ? "确认开始发布？" : "确认单独执行？", isPresented: $vm.showConfirmAlert) {
+            Button("取消", role: .cancel) {
+                vm.pendingSingleStep = nil
+            }
+            Button(vm.dryRun ? "开始演练 (Dry-Run)" : (vm.pendingSingleStep == nil ? "确认发布" : "确认执行")) {
+                if let step = vm.pendingSingleStep {
+                    vm.executeSingleStep(step)
+                } else {
+                    vm.executeRelease()
+                }
             }
         } message: {
             Text(confirmSummary)
@@ -534,6 +606,11 @@ struct ReleaseContentView: View {
     }
 
     private var confirmSummary: String {
+        if let step = vm.pendingSingleStep {
+            var lines: [String] = ["• 目标版本：v\(vm.targetVersion)（不修改版本号）", "• 执行步骤：\(step.title)"]
+            if vm.dryRun { lines.append("\n（当前为演练模式，不会实际修改或发布）") }
+            return lines.joined(separator: "\n")
+        }
         var items: [String] = []
         if vm.targetVersion != vm.env.version {
             items.append("• 升级版本：v\(vm.env.version) → v\(vm.targetVersion)")
@@ -582,6 +659,7 @@ struct ReleaseContentView: View {
                     .controlSize(.large)
                 } else {
                     Button {
+                        vm.pendingSingleStep = nil
                         vm.showConfirmAlert = true
                     } label: {
                         Label(vm.dryRun ? "演练发布" : "开始发布", systemImage: vm.dryRun ? "play.circle" : "paperplane.fill")
@@ -720,26 +798,35 @@ struct ReleaseContentView: View {
         }
     }
 
+    private func stepRow(_ title: String, isOn: Binding<Bool>, step: ReleaseStep, toggleDisabled: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Toggle(title, isOn: isOn)
+                .disabled(toggleDisabled)
+            Spacer()
+            Button {
+                vm.requestSingleStep(step)
+            } label: {
+                Image(systemName: "play.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(vm.canRunSingleStep(step) ? Color.secondary : Color.secondary.opacity(0.35))
+            }
+            .buttonStyle(.borderless)
+            .disabled(!vm.canRunSingleStep(step))
+            .help(step.helpText)
+        }
+    }
+
     private var stepsCard: some View {
         GroupBox("2. 发布步骤") {
             VStack(alignment: .leading, spacing: 9) {
-                Toggle("类型检查与单元测试 (typecheck + test)", isOn: $vm.doChecks)
-                HStack(spacing: 6) {
-                    Toggle("更新远程词典包 (build:locales)", isOn: $vm.doBuildLocales)
-                    Spacer()
-                    Button("单独执行") {
-                        vm.executeLocalesOnly()
-                    }
-                    .controlSize(.small)
-                    .disabled(!vm.env.repoValid || vm.phase == .running)
-                    .help("仅执行 npm run build:locales 更新 locales-dist/，不影响版本号与其他步骤")
-                }
-                Toggle("构建 CLI 与 macOS / Windows / Linux 安装包", isOn: $vm.doBuildDesktop)
-                Toggle("同步本地运行时 (npm run sync)", isOn: $vm.doSync)
+                stepRow("类型检查与单元测试 (typecheck + test)", isOn: $vm.doChecks, step: .checks)
+                stepRow("更新远程词典包 (build:locales)", isOn: $vm.doBuildLocales, step: .locales)
+                stepRow("构建 CLI 与 macOS / Windows / Linux 安装包", isOn: $vm.doBuildDesktop, step: .build)
+                stepRow("同步本地运行时 (npm run sync)", isOn: $vm.doSync, step: .sync)
 
                 Divider()
 
-                Toggle("Git 提交、打标签并推送远程", isOn: $vm.doGit)
+                stepRow("Git 提交、打标签并推送远程", isOn: $vm.doGit, step: .git)
                 if vm.doGit {
                     TextField("Commit 信息", text: Binding(
                         get: { vm.commitMessage },
@@ -753,7 +840,7 @@ struct ReleaseContentView: View {
                     .padding(.leading, 20)
                 }
 
-                Toggle("发布 npm 包 (gravmate)", isOn: $vm.doNpm)
+                stepRow("发布 npm 包 (gravmate)", isOn: $vm.doNpm, step: .npm)
                 if vm.doNpm {
                     TextField("可选 2FA OTP 验证码", text: $vm.npmOtp)
                         .textFieldStyle(.roundedBorder)
@@ -761,8 +848,7 @@ struct ReleaseContentView: View {
                         .padding(.leading, 20)
                 }
 
-                Toggle("创建/更新 GitHub Release 并上传安装包", isOn: $vm.doGithub)
-                    .disabled(!vm.env.ghAvailable)
+                stepRow("创建/更新 GitHub Release 并上传安装包", isOn: $vm.doGithub, step: .github, toggleDisabled: !vm.env.ghAvailable)
             }
             .toggleStyle(.checkbox)
             .disabled(vm.phase == .running)

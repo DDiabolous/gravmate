@@ -6,6 +6,7 @@ import { locateAntigravityApp } from './locator.ts';
 
 const RESTART_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $exe = $env:GRAVMATE_RESTART_TARGET
 $sessionId = (Get-Process -Id $PID).SessionId
@@ -48,7 +49,7 @@ public static class GravMateRestartManager {
     [DllImport("rstrtmgr.dll")]
     private static extern int RmEndSession(uint session);
 
-    public static int RequestShutdown(int[] pids, long[] started) {
+    public static int RequestShutdown(int[] pids, long[] started, int flags) {
         var processes = new ProcessIdentity[pids.Length];
         for (int i = 0; i < pids.Length; i++) {
             processes[i].Pid = pids[i];
@@ -63,7 +64,7 @@ public static class GravMateRestartManager {
             error = RmRegisterResources(session, 0, IntPtr.Zero, (uint)processes.Length,
                 processes, 0, IntPtr.Zero);
             if (error != 0) throw new Win32Exception(error);
-            return RmShutdown(session, 0, IntPtr.Zero);
+            return RmShutdown(session, (uint)flags, IntPtr.Zero);
         } finally {
             RmEndSession(session);
         }
@@ -71,20 +72,46 @@ public static class GravMateRestartManager {
 }
 '@
 
-    $pids = @()
-    $started = @()
+    # 1. Try graceful window close first
     foreach ($process in $running) {
       if ($process.HasExited) { continue }
-      try { $start = $process.StartTime.ToFileTimeUtc() }
-      catch { if ($process.HasExited) { continue }; throw }
-      $pids += $process.Id
-      $started += $start
+      try {
+        if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+          [void]$process.CloseMainWindow()
+        }
+      } catch {}
     }
-    if ($pids.Count -gt 0) {
-      $result = [GravMateRestartManager]::RequestShutdown([int[]]$pids, [long[]]$started)
-      if ($result -ne 0 -and @(Get-TargetProcesses).Count -gt 0) {
-        throw "无法正常退出 Antigravity（Windows 错误 $result）。请保存工作并确认或退出应用后重试。"
+
+    $graceWait = [System.Diagnostics.Stopwatch]::StartNew()
+    while (@(Get-TargetProcesses).Count -gt 0 -and $graceWait.Elapsed.TotalSeconds -lt 4) {
+      Start-Sleep -Milliseconds 200
+    }
+
+    # 2. If still running, try Restart Manager graceful then forced shutdown
+    $stillRunning = @(Get-TargetProcesses)
+    if ($stillRunning.Count -gt 0) {
+      $pids = @()
+      $started = @()
+      foreach ($process in $stillRunning) {
+        if ($process.HasExited) { continue }
+        try { $start = $process.StartTime.ToFileTimeUtc() }
+        catch { if ($process.HasExited) { continue }; continue }
+        $pids += $process.Id
+        $started += $start
       }
+      if ($pids.Count -gt 0) {
+        $result = [GravMateRestartManager]::RequestShutdown([int[]]$pids, [long[]]$started, 0)
+        if ($result -ne 0 -and @(Get-TargetProcesses).Count -gt 0) {
+          [void][GravMateRestartManager]::RequestShutdown([int[]]$pids, [long[]]$started, 1)
+        }
+      }
+    }
+
+    # 3. Final fallback: stop any remaining matching Antigravity processes
+    $leftovers = @(Get-TargetProcesses)
+    foreach ($process in $leftovers) {
+      if ($process.HasExited) { continue }
+      try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch {}
     }
 
     $wait = [System.Diagnostics.Stopwatch]::StartNew()
@@ -145,6 +172,10 @@ export function restartAntigravityOnWindows(appPath?: string): { restarted: bool
   } catch (error) {
     const result = error as Error & { stderr?: string; code?: string };
     if (result.code === 'ETIMEDOUT') throw new Error('重启 Antigravity 超时，请检查应用是否仍在运行。');
-    throw new Error(result.stderr?.trim() || result.message);
+    const cleanedStderr = (result.stderr || '')
+      .replace(/^#<\s*CLIXML\s*\r?\n?/gm, '')
+      .replace(/<Objs[\s\S]*?<\/Objs>/g, '')
+      .trim();
+    throw new Error(cleanedStderr || result.message);
   }
 }

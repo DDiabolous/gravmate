@@ -4,6 +4,15 @@
 - **Git 提交说明**：标题为 `chore: release vX.Y.Z`（或自定义标题），正文附带该版本更新说明。
 - **GitHub Release 说明**：自动在顶部拼接全平台安装包下载指引与该版本更新说明。
 
+## v1.1.1
+
+### Bug 修复
+- **修复桌面端点击「应用补丁」报错**：修复 `desktop-shell.ts` 与 `locale-hot-update-ipc.ts` 在 CJS 打包产物（`patch-helper.cjs`）中访问 `import.meta.dirname` 为 `undefined` 导致应用补丁失败的问题（macOS / Windows / Linux 全平台生效）。
+- **修复 Windows 端「重启 Antigravity」报错**：优化 `windows-restart.ts` 的退出流程（先优雅关闭主窗口，再通过 Restart Manager / 进程回退清理子进程），并静默 PowerShell 进度流以消除 `#< CLIXML` 异常提示。
+- **修复 Windows 覆盖安装文件占用**：安装与卸载脚本（`installer.nsi`）在覆盖写入前自动按安装目录精确停止旧版 `GravMate.exe` 与内嵌 `runtime\node.exe`，避免覆盖升级时提示文件无法写入。
+- **修复 macOS 端点击「重启」后未重新打开**：在主进程退出后增加短暂等待与启动状态校验重试，避免因 Electron `SingletonLock` 尚未释放导致新实例秒退。
+- **修复发版工具 npm 打包问题**：改用先打包 `.tgz` 再发布，避免 npm 11 workspace 发布时误删 `bin.gravmate` 入口。
+
 ## v1.1.0
 
 ### 亮点特性

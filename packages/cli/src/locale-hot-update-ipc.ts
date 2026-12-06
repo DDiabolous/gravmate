@@ -11,11 +11,25 @@ export interface BuiltinLocaleManifestMeta {
   menuLabels?: { sha256: string; file: string };
 }
 
+function resolveModuleDir(): string | null {
+  if (typeof __dirname === 'string' && __dirname) return __dirname;
+  try {
+    const dir = (import.meta as { dirname?: string } | undefined)?.dirname;
+    if (typeof dir === 'string' && dir) return dir;
+  } catch {
+    // ignore in CJS bundles
+  }
+  return null;
+}
+
 function readBuiltinLocaleMeta(): BuiltinLocaleManifestMeta {
-  const candidates = [
-    path.resolve(import.meta.dirname, '../../locales-dist/manifest.json'),
-    path.resolve(import.meta.dirname, '../locales-dist/manifest.json'),
-  ];
+  const baseDir = resolveModuleDir();
+  const candidates = baseDir
+    ? [
+        path.resolve(baseDir, '../../locales-dist/manifest.json'),
+        path.resolve(baseDir, '../locales-dist/manifest.json'),
+      ]
+    : [];
   for (const candidate of candidates) {
     try {
       if (fs.existsSync(candidate)) {

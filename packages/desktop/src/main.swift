@@ -567,11 +567,15 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func waitForExit(_ apps: [NSRunningApplication], target: String, deadline: DispatchTime) {
         if apps.allSatisfy(\.isTerminated) && runningApplications(at: target).isEmpty {
-            perform(.status, for: target) { [weak self] success in
-                if success {
-                    self?.performDeferredWork(reopen: target)
-                } else {
-                    self?.openTarget(target)
+            // Give Electron helper processes and SingletonLock a brief moment to finish tearing down.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self else { return }
+                self.perform(.status, for: target) { [weak self] success in
+                    if success {
+                        self?.performDeferredWork(reopen: target)
+                    } else {
+                        self?.openTarget(target)
+                    }
                 }
             }
         } else if DispatchTime.now() >= deadline {
@@ -585,20 +589,39 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func openTarget(_ target: String) {
+    private func openTarget(_ target: String, attempt: Int = 1) {
         if errorMessage == nil { message = "正在打开 Antigravity…" }
         updateControls()
-        workspace.openApplication(at: URL(fileURLWithPath: target), configuration: .init()) { [weak self] _, error in
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        workspace.openApplication(at: URL(fileURLWithPath: target), configuration: config) { [weak self] _, error in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.restarting = false
                 if let error {
+                    if attempt < 3 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                            self?.openTarget(target, attempt: attempt + 1)
+                        }
+                        return
+                    }
+                    self.restarting = false
                     self.setError(error, message: "无法打开 Antigravity")
-                } else if self.errorMessage == nil {
-                    self.message = "Antigravity 已打开。"
-                    self.updateControls()
-                } else {
-                    self.updateControls()
+                    return
+                }
+                // Verify the Electron app stayed running (did not immediately exit due to a lingering SingletonLock).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    guard let self else { return }
+                    if self.runningApplications(at: target).isEmpty && attempt < 3 {
+                        self.openTarget(target, attempt: attempt + 1)
+                        return
+                    }
+                    self.restarting = false
+                    if self.errorMessage == nil {
+                        self.message = "Antigravity 已打开。"
+                        self.updateControls()
+                    } else {
+                        self.updateControls()
+                    }
                 }
             }
         }

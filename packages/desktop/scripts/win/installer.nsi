@@ -2,7 +2,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "1.1.0"
+  !define APP_VERSION "1.1.1"
 !endif
 !ifndef STAGE_DIR
   !error "STAGE_DIR must be defined"
@@ -81,8 +81,37 @@ conflict:
 done:
 FunctionEnd
 
+!macro StopGravMateProcesses
+  ; 1. Stop GravMate.exe immediately
+  nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /F /T /IM GravMate.exe'
+  Pop $0
+  Pop $1
+
+  ; 2. Stop any bundled runtime\node.exe running inside $INSTDIR (without touching user's other Node processes)
+  InitPluginsDir
+  FileOpen $2 "$PLUGINSDIR\stop-gravmate.ps1" w
+  FileWrite $2 "param([string]$$Dir)$\r$\n"
+  FileWrite $2 "$$ProgressPreference = 'SilentlyContinue'$\r$\n"
+  FileWrite $2 "$$target = [IO.Path]::GetFullPath($$Dir).TrimEnd('\') + '\'$\r$\n"
+  FileWrite $2 "Get-CimInstance Win32_Process -Filter $\"Name='GravMate.exe' OR Name='node.exe'$\" -ErrorAction SilentlyContinue | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$target, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }$\r$\n"
+  FileClose $2
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$PLUGINSDIR\stop-gravmate.ps1" "$INSTDIR"'
+  Pop $0
+  Pop $1
+  Sleep 600
+!macroend
+
+Function StopRunningGravMate
+  !insertmacro StopGravMateProcesses
+FunctionEnd
+
+Function un.StopRunningGravMate
+  !insertmacro StopGravMateProcesses
+FunctionEnd
+
 Section "GravMate" SecMain
   Call CheckInstallDirectory
+  Call StopRunningGravMate
   !insertmacro GravMatePayload InstallPayloadFile
   SetOutPath "$INSTDIR"
 
@@ -106,6 +135,7 @@ Section "GravMate" SecMain
 SectionEnd
 
 Section "Uninstall"
+  Call un.StopRunningGravMate
   SetOutPath "$TEMP"
   Delete "$DESKTOP\GravMate.lnk"
   Delete "$SMPROGRAMS\GravMate\GravMate.lnk"

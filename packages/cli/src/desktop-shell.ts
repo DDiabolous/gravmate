@@ -39,10 +39,23 @@ function menuLocaleFragments(locale: string) {
   };
 }
 
+function resolveModuleDir(): string | null {
+  if (typeof __dirname === 'string' && __dirname) return __dirname;
+  try {
+    const dir = (import.meta as { dirname?: string } | undefined)?.dirname;
+    if (typeof dir === 'string' && dir) return dir;
+  } catch {
+    // ignore in CJS bundles
+  }
+  return null;
+}
+
 function readBuiltinGeneratedAt(): string {
+  const baseDir = resolveModuleDir();
+  if (!baseDir) return '1970-01-01T00:00:00.000Z';
   const candidates = [
-    path.resolve(import.meta.dirname, '../../locales-dist/manifest.json'),
-    path.resolve(import.meta.dirname, '../locales-dist/manifest.json'),
+    path.resolve(baseDir, '../../locales-dist/manifest.json'),
+    path.resolve(baseDir, '../locales-dist/manifest.json'),
   ];
   for (const candidate of candidates) {
     try {
