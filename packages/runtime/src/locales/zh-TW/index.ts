@@ -19,6 +19,9 @@ export const zhTW: LocaleBundle = {
     'model-selector': {
       New: '最新',
     },
+    'onboarding-data-notice': {
+      and: '與',
+    },
   },
   patterns: patterns as PatternRule[],
 };

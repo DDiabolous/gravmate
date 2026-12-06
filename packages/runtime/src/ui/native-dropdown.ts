@@ -1,4 +1,5 @@
 import { nativeStyleSampler } from './native-style-sampler.ts';
+import { bindNativeTooltip } from './native-tooltip.ts';
 
 const STYLE_ID = 'ha-native-dropdown-style';
 const MENU_ID = 'ha-native-dropdown-menu';
@@ -444,7 +445,7 @@ export function toggleNativeDropdownMenu(
       const del = document.createElement('span');
       del.className = 'ha-nd-del';
       del.textContent = '×';
-      if (config.deleteTitle) del.title = config.deleteTitle;
+      if (config.deleteTitle) bindNativeTooltip(del, config.deleteTitle);
       del.addEventListener('click', (e) => {
         e.stopPropagation();
         closeNativeDropdownMenu(false);

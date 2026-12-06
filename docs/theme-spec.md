@@ -92,17 +92,17 @@ gemini-pet.zip
 - `type`: `"media"`（本地视频/GIF）或 `"builtin"`（复用内置动画）
 - `file`: 相对目录内的文件名（`.mp4` / `.webm` / `.gif` / `.webp`）
 - `playMode`: `"full"`（播完后 680ms 柔光溶解融入，默认）或 `"until-ready"`（主界面就绪立即融入）
-- `preset`: 当 `type: "builtin"` 时可选 `"default" | "gemini" | "aurora" | "orbit" | "forest" | "prism" | "minimal"`
+- `preset`: 当 `type: "builtin"` 时可选 `"default" | "gemini" | "aurora" | "sakura" | "forest" | "amber" | "prism" | "minimal"`
 
 ### 2. `background`（背景）
 - `type`: `"image"` | `"builtin"` | `"none"`
 - `lightFile` / `darkFile` / `file`: 支持浅色/深色独立配图或单张通用图，自动叠加 `multiply`（浅色）/ `screen`（深色）保证文字清晰
 - `opacity`: `0.05 ~ 0.85`（默认 `0.26`）
 - `blur`: `0 ~ 24`（单位 px，默认 `0`）
-- `ambientOrbs`: `boolean`（可选，是否开启背景缓慢移动柔光色块；自定义壁纸默认 `false`，内置主题中 `aurora` / `forest` / `amber` 默认 `true`，`gemini` / `orbit` 默认 `false`）
+- `ambientOrbs`: `boolean`（可选，是否开启背景缓慢移动柔光色块；自定义壁纸默认 `false`，内置主题中 `aurora` / `sakura` / `forest` / `amber` 默认 `true`，`gemini` 默认 `false`）
 
 ### 3. `composer`（输入框四周装饰）
-- **纯 CSS 边框**：`style` 可选 `"starlight" | "aurora" | "orbit" | "nebula"`，或填 `colors: ["#色1", "#色2", ...]` 自动生成流光渐变环
+- **纯 CSS 边框**：`style` 可选 `"starlight" | "aurora" | "sakura" | "forest" | "amber"`，或填 `colors: ["#色1", "#色2", ...]` 自动生成流光渐变环
 - **九宫格边框图（9-slice）**：提供 `frameImage`、`frameSlice`（切边像素，默认 `28`）、`frameWidth`（渲染边宽，默认 `14`）、`frameOutset`（向外延展像素，默认 `6`）
 - **四角贴片**：`corners` 支持 `tl` / `tr` / `bl` / `br` 透明图与 `size`（默认 `28` px），可与 CSS 环或九宫格叠加
 

@@ -48,6 +48,31 @@ export function getLocaleBundle(locale: string): LocaleBundle | null {
   return LOCALE_BUNDLES[normalizeLocale(locale)] ?? null;
 }
 
+/** Merges a hot-updated remote bundle over the built-in bundle for the locale. */
+export function applyDynamicLocaleBundle(locale: string, remoteBundle: LocaleBundle): LocaleBundle | null {
+  const normalized = normalizeLocale(locale);
+  const base = LOCALE_BUNDLES[normalized];
+  if (!base || !remoteBundle || remoteBundle.locale !== normalized || !remoteBundle.exact) {
+    return base ?? null;
+  }
+  const mergedScoped: Record<string, Record<string, string>> = { ...(base.scoped ?? {}) };
+  if (remoteBundle.scoped) {
+    for (const [scope, entries] of Object.entries(remoteBundle.scoped)) {
+      mergedScoped[scope] = { ...(mergedScoped[scope] ?? {}), ...entries };
+    }
+  }
+  const merged: LocaleBundle = {
+    locale: normalized,
+    exact: { ...base.exact, ...remoteBundle.exact },
+    scoped: mergedScoped,
+    patterns: Array.isArray(remoteBundle.patterns) && remoteBundle.patterns.length > 0
+      ? remoteBundle.patterns
+      : base.patterns,
+  };
+  LOCALE_BUNDLES[normalized] = merged;
+  return merged;
+}
+
 /** Always returns a usable bundle; English uses an empty one so the engine can stay hot-swappable. */
 export function getMatcherBundle(locale: string): LocaleBundle {
   return getLocaleBundle(locale) ?? { locale: EN_LOCALE, exact: {}, patterns: [] };

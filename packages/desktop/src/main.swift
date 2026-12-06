@@ -19,6 +19,12 @@ private struct PatchError: Decodable, LocalizedError {
     var errorDescription: String? { error }
 }
 
+private struct DesktopUpdate: Decodable {
+    let latestVersion: String
+    let updateAvailable: Bool
+    let releaseUrl: URL
+}
+
 private final class PatchHelper {
     private let queue = DispatchQueue(label: "com.gravmate.patch", qos: .utility)
     private let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
@@ -28,12 +34,23 @@ private final class PatchHelper {
         target: String?,
         completion: @escaping (Result<PatchStatus, Error>) -> Void
     ) {
+        run(operation.rawValue, args: target.map { [$0] } ?? [], on: queue, completion: completion)
+    }
+
+    func checkUpdate(completion: @escaping (Result<DesktopUpdate, Error>) -> Void) {
+        run("check-update", args: [], on: .global(qos: .utility), completion: completion)
+    }
+
+    private func run<Response: Decodable>(
+        _ operation: String, args: [String], on queue: DispatchQueue,
+        completion: @escaping (Result<Response, Error>) -> Void
+    ) {
         queue.async { [contents] in
             let result = Result {
                 let process = Process()
                 process.executableURL = contents.appendingPathComponent("Helpers/node")
                 let script = contents.appendingPathComponent("Resources/patch-helper.cjs")
-                process.arguments = [script.path, operation.rawValue] + (target.map { [$0] } ?? [])
+                process.arguments = [script.path, operation] + args
                 var environment = ProcessInfo.processInfo.environment
                 environment.removeValue(forKey: "NODE_OPTIONS")
                 environment.removeValue(forKey: "NODE_PATH")
@@ -46,7 +63,7 @@ private final class PatchHelper {
                 process.waitUntilExit()
                 let decoder = JSONDecoder()
                 if process.terminationStatus == 0 {
-                    return try decoder.decode(PatchStatus.self, from: data)
+                    return try decoder.decode(Response.self, from: data)
                 }
                 if let failure = try? decoder.decode(PatchError.self, from: data) {
                     throw failure
@@ -93,6 +110,11 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let proxyButton = NSButton(checkboxWithTitle: "自动代理优化（免 TUN）", target: nil, action: nil)
     private let loginButton = NSButton(checkboxWithTitle: "登录时启动", target: nil, action: nil)
     private let errorButton = NSButton(title: "查看详情…", target: nil, action: nil)
+    private let managerVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    private let updateStatus = NSTextField(wrappingLabelWithString: "")
+    private let updateButton = NSButton(title: "检查更新", target: nil, action: nil)
+    private var checkingUpdate = false
+    private var updateURL: URL?
     private var window: NSWindow?
     private var status: PatchStatus?
     private var errorMessage: String?
@@ -163,7 +185,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func configureWindow() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 248),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 300),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "GravMate"
         window.isReleasedWhenClosed = false
@@ -210,7 +232,23 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         activity.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let divider = NSBox()
         divider.boxType = .separator
-        let content = NSStackView(views: [header, buttons, divider, preferences, footer])
+        configure(updateButton, action: #selector(useUpdateButton))
+        updateButton.controlSize = .small
+        updateButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let versionLabel = NSTextField(labelWithString: managerVersion.map { "GravMate \($0)" } ?? "GravMate")
+        versionLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        updateStatus.font = .systemFont(ofSize: 11)
+        updateStatus.textColor = .secondaryLabelColor
+        updateStatus.maximumNumberOfLines = 2
+        updateStatus.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let updateLabels = NSStackView(views: [versionLabel, updateStatus])
+        updateLabels.orientation = .vertical
+        updateLabels.alignment = .leading
+        updateLabels.spacing = 3
+        let updateRow = NSStackView(views: [updateLabels, updateButton])
+        updateRow.alignment = .centerY
+        updateRow.distribution = .equalSpacing
+        let content = NSStackView(views: [header, buttons, divider, preferences, footer, updateRow])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 13
@@ -225,6 +263,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 divider.widthAnchor.constraint(equalTo: content.widthAnchor),
                 footer.widthAnchor.constraint(equalTo: content.widthAnchor),
                 footer.heightAnchor.constraint(greaterThanOrEqualToConstant: 16),
+                updateRow.widthAnchor.constraint(equalTo: content.widthAnchor),
             ])
         }
         self.window = window
@@ -293,6 +332,11 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if errorMessage != nil {
             addMenuItem("查看错误详情…", action: #selector(showError))
         }
+        menu.addItem(.separator())
+        if let managerVersion {
+            addMenuItem("GravMate \(managerVersion)", action: #selector(showWindow), enabled: false)
+        }
+        addMenuItem(checkingUpdate ? "正在检查更新…" : "检查更新…", action: #selector(checkForUpdates), enabled: !checkingUpdate)
         menu.addItem(.separator())
         addMenuItem("退出管理器", action: #selector(quit), enabled: !locked)
     }
@@ -568,6 +612,44 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.informativeText = errorMessage
         alert.addButton(withTitle: "好")
         alert.runModal()
+    }
+
+    @objc private func useUpdateButton() {
+        if let updateURL {
+            if !workspace.open(updateURL) {
+                updateStatus.stringValue = "无法打开发布页面。"
+            }
+            return
+        }
+        checkForUpdates()
+    }
+
+    @objc private func checkForUpdates() {
+        guard !checkingUpdate else { return }
+        checkingUpdate = true
+        updateURL = nil
+        updateButton.isEnabled = false
+        updateButton.title = "检查更新"
+        updateStatus.stringValue = "正在检查更新…"
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        updateControls()
+        helper.checkUpdate { [weak self] result in
+            guard let self else { return }
+            self.checkingUpdate = false
+            self.updateButton.isEnabled = true
+            switch result {
+            case .success(let update) where update.updateAvailable:
+                self.updateStatus.stringValue = "发现新版本 \(update.latestVersion)"
+                self.updateButton.title = "前往下载…"
+                self.updateURL = update.releaseUrl
+            case .success:
+                self.updateStatus.stringValue = "没有可用更新。"
+            case .failure(let error):
+                self.updateStatus.stringValue = (error as? PatchError)?.error ?? "检查更新失败，请稍后重试。"
+            }
+            self.updateControls()
+        }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

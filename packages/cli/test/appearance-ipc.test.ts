@@ -289,17 +289,23 @@ test('pet packager enforces per-action and total archive budgets', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-pack-limits-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const script = fileURLToPath(new URL('../../../.agents/skills/gravmate-pet-creator/scripts/pack-pet.mjs', import.meta.url));
-  const source = fileURLToPath(new URL('../../../assets/gemini/gemini-pet/', import.meta.url));
+  const sourceZip = fileURLToPath(new URL('../../../assets/gemini/gemini-pet.zip', import.meta.url));
   const pet = path.join(root, 'pet');
   const output = path.join(root, 'pet.zip');
-  fs.cpSync(source, pet, { recursive: true });
+  fs.mkdirSync(pet, { recursive: true });
+  if (process.platform === 'win32') {
+    execFileSync('tar', ['-xf', sourceZip, '-C', pet]);
+  } else {
+    execFileSync('unzip', ['-q', sourceZip, '-d', pet]);
+  }
   const pack = () => spawnSync(process.execPath, [script, pet, output], { encoding: 'utf8' });
   assert.equal(pack().status, 0);
   const validZip = fs.readFileSync(output);
   const action = path.join(pet, 'actions', 'drink-cola.webp');
+  const originalAction = fs.readFileSync(action);
   fs.truncateSync(action, 8 * 1024 * 1024 + 1);
   assert.match(pack().stderr, /actions\[0\]\.file exceeds 8 MB/);
-  fs.copyFileSync(path.join(source, 'actions', 'drink-cola.webp'), action);
+  fs.writeFileSync(action, originalAction);
   const extra = path.join(pet, 'extra.dat');
   fs.writeFileSync(extra, '');
   fs.truncateSync(extra, 40 * 1024 * 1024);

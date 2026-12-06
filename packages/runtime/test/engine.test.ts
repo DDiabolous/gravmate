@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { I18nEngine } from '../src/i18n/engine.ts';
 import { TextMatcher } from '../src/i18n/matcher.ts';
 import { zhCN } from '../src/locales/zh-CN/index.ts';
+import { applyDynamicLocaleBundle, getLocaleBundle } from '../src/locales/index.ts';
 
 // Minimal DOM stub to test composite text nodes & standalone-word guard in Node
 class FakeNode {
@@ -192,6 +193,32 @@ describe('I18nEngine composite text & standalone guard', () => {
 
       assert.equal(unknownSentence.textContent, 'No custom widgets yet');
       assert.equal(noButton.textContent, '否');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('hot-reloads updated locale entries via updateBundle and applyDynamicLocaleBundle', () => {
+    const cleanup = installFakeDomGlobals();
+    try {
+      const root = new FakeElement('DIV');
+      const label = new FakeElement('SPAN').append(new FakeText('Brand New Remote Label'));
+      root.append(label);
+
+      const engine = new I18nEngine(new TextMatcher(zhCN));
+      engine.rescan(root as unknown as Node);
+      assert.equal(label.textContent, 'Brand New Remote Label');
+
+      const merged = applyDynamicLocaleBundle('zh-CN', {
+        locale: 'zh-CN',
+        exact: { 'Brand New Remote Label': '全新远程词条' },
+        patterns: [],
+      });
+      assert.ok(merged);
+      engine.updateBundle(merged);
+
+      assert.equal(label.textContent, '全新远程词条');
+      assert.equal(getLocaleBundle('zh-CN')?.exact['Brand New Remote Label'], '全新远程词条');
     } finally {
       cleanup();
     }

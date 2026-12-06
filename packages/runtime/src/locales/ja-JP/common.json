@@ -267,5 +267,12 @@
   "Reset Zoom": "ズームをリセット",
   "Notice": "お知らせ",
   "Use": "使用",
-  "now": "たった今"
+  "now": "たった今",
+  "Welcome to Antigravity!": "Antigravity へようこそ！",
+  "Continue with Google": "Google で続行",
+  "Trouble signing in? Enter authorization code": "ログインできませんか？認証コードを入力",
+  "There was an unexpected issue setting up your account.": "アカウントの設定中に予期しない問題が発生しました。",
+  "Continue with different account": "別のアカウントで続行",
+  "Having trouble signing in?": "ログインでお困りですか？",
+  "Idle": "待機中"
 }

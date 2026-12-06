@@ -58,6 +58,7 @@ pkg_root="$staging/GravMate-Windows-x64"
 mkdir -p "$pkg_root/runtime" "$pkg_root/resources/licenses"
 
 x86_64-w64-mingw32-g++ -std=c++17 -O2 -Wall \
+  "-DGRAVMATE_VERSION=L\"$version\"" \
   packages/desktop/src/win/gravmate.cpp "$icon_dir/gravmate.res" \
   -mwindows -municode -static -static-libgcc -static-libstdc++ \
   -lcomctl32 -lshell32 -lole32 -luuid \

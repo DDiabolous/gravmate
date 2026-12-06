@@ -18,8 +18,13 @@
 #include <fstream>
 #include <sstream>
 
+#ifndef GRAVMATE_VERSION
+#define GRAVMATE_VERSION L"未知"
+#endif
+
 namespace {
 
+constexpr wchar_t kManagerVersionLabel[] = L"GravMate " GRAVMATE_VERSION;
 constexpr int IDI_APPICON = 101;
 constexpr UINT WM_HELPER_DONE = WM_APP + 1;
 constexpr UINT WM_TRAY = WM_APP + 2;
@@ -32,15 +37,20 @@ constexpr int IDC_BTN_REFRESH = 1003;
 constexpr int IDC_BTN_AUTO = 1004;
 constexpr int IDC_BTN_BROWSE = 1005;
 constexpr int IDC_CHK_PROXY = 1006;
+constexpr int IDC_BTN_UPDATE = 1007;
+constexpr int IDC_BTN_RESTART = 1008;
 constexpr int IDM_OPEN_PANEL = 1101;
 constexpr int IDM_EXIT = 1102;
+constexpr int IDM_CHECK_UPDATE = 1103;
 constexpr UINT SC_EXIT_GRAVMATE = 0x0010;
 
 enum class ActionKind {
   RefreshStatus,
   Apply,
+  Restart,
   Restore,
   ToggleAutostart,
+  CheckUpdate,
 };
 
 struct HelperResult {
@@ -59,11 +69,14 @@ struct AppState {
   HWND lblPath = nullptr;
   HWND lblAuto = nullptr;
   HWND lblTip = nullptr;
+  HWND lblUpdate = nullptr;
   HWND btnApply = nullptr;
+  HWND btnRestart = nullptr;
   HWND btnRestore = nullptr;
   HWND btnRefresh = nullptr;
   HWND btnAuto = nullptr;
   HWND btnBrowse = nullptr;
+  HWND btnUpdate = nullptr;
   HWND chkProxy = nullptr;
 
   HFONT fontTitle = nullptr;
@@ -79,10 +92,12 @@ struct AppState {
   std::wstring helperCjs;
   std::wstring cliMjs;
   std::wstring customAppPath;
+  std::wstring updateUrl;
 
   bool busy = false;
   bool autostartInstalled = false;
   bool canRestore = false;
+  bool appDetected = false;
   bool trayAdded = false;
   bool trayVersion4 = false;
   int dpi = 96;
@@ -295,10 +310,12 @@ bool WriteProxyEnabled(bool enabled) {
 void SetBusy(bool busy) {
   g.busy = busy;
   EnableWindow(g.btnApply, !busy);
+  EnableWindow(g.btnRestart, !busy && g.appDetected);
   EnableWindow(g.btnRestore, !busy && g.canRestore);
   EnableWindow(g.btnRefresh, !busy);
   EnableWindow(g.btnAuto, !busy);
   EnableWindow(g.btnBrowse, !busy);
+  EnableWindow(g.btnUpdate, !busy);
   EnableWindow(g.chkProxy, !busy);
   EnableMenuItem(GetSystemMenu(g.hwnd, FALSE), SC_EXIT_GRAVMATE, MF_BYCOMMAND | (busy ? MF_GRAYED : MF_ENABLED));
 }
@@ -306,6 +323,13 @@ void SetBusy(bool busy) {
 void DispatchAction(ActionKind kind) {
   if (g.busy) return;
   SetBusy(true);
+  if (kind == ActionKind::CheckUpdate) {
+    g.updateUrl.clear();
+    SetWindowTextW(g.btnUpdate, L"检查更新");
+    SetWindowTextW(g.lblUpdate, L"正在检查更新…");
+  } else if (kind == ActionKind::Restart) {
+    SetWindowTextW(g.lblTip, L"正在重启 Antigravity…");
+  }
   bool currentlyAuto = g.autostartInstalled;
   std::wstring appPath = g.customAppPath;
   std::wstring cliMjs = g.cliMjs;
@@ -313,6 +337,16 @@ void DispatchAction(ActionKind kind) {
   std::thread([kind, currentlyAuto, appPath, cliMjs]() {
     auto* res = new HelperResult{};
     res->kind = kind;
+    if (kind == ActionKind::CheckUpdate) {
+      res->actionJson = RunNodeHelper(L"check-update");
+      if (!PostMessageW(g.hwnd, WM_HELPER_DONE, 0, reinterpret_cast<LPARAM>(res))) delete res;
+      return;
+    }
+    if (kind == ActionKind::Restart) {
+      res->actionJson = RunNodeHelper(L"restart", appPath);
+      if (!PostMessageW(g.hwnd, WM_HELPER_DONE, 0, reinterpret_cast<LPARAM>(res))) delete res;
+      return;
+    }
     if (kind == ActionKind::Apply) {
       res->actionJson = RunNodeHelper(L"apply", appPath);
     } else if (kind == ActionKind::Restore) {
@@ -331,12 +365,43 @@ void DispatchAction(ActionKind kind) {
 }
 
 void ApplyStatusToUI(const HelperResult& res) {
+  if (res.kind == ActionKind::Restart) {
+    if (JsonGetBool(res.actionJson, "ok")) {
+      SetWindowTextW(g.lblTip, JsonGetBool(res.actionJson, "restarted")
+          ? L"已重启 Antigravity。" : L"已打开 Antigravity。");
+    } else {
+      const std::string error = JsonGetString(res.actionJson, "error");
+      SetWindowTextW(g.lblTip, L"未能重启 Antigravity。");
+      MessageBoxW(g.hwnd, error.empty() ? L"未收到 Antigravity 启动确认。" : Utf8ToWide(error).c_str(),
+          L"重启失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    }
+    SetBusy(false);
+    return;
+  }
+  if (res.kind == ActionKind::CheckUpdate) {
+    const std::string error = JsonGetString(res.actionJson, "error");
+    const std::string latest = JsonGetString(res.actionJson, "latestVersion");
+    const std::string url = JsonGetString(res.actionJson, "releaseUrl");
+    if (!error.empty()) {
+      SetWindowTextW(g.lblUpdate, Utf8ToWide(error).c_str());
+    } else if (latest.empty() || url.empty()) {
+      SetWindowTextW(g.lblUpdate, L"检查更新失败，请稍后重试。");
+    } else if (JsonGetBool(res.actionJson, "updateAvailable")) {
+      g.updateUrl = Utf8ToWide(url);
+      SetWindowTextW(g.lblUpdate, (L"发现新版本 " + Utf8ToWide(latest)).c_str());
+      SetWindowTextW(g.btnUpdate, L"前往下载…");
+    } else {
+      SetWindowTextW(g.lblUpdate, L"没有可用更新。");
+    }
+    SetBusy(false);
+    return;
+  }
   if (res.kind == ActionKind::Apply) {
     std::string err = JsonGetString(res.actionJson, "error");
     if (!err.empty()) {
       MessageBoxW(g.hwnd, Utf8ToWide(err).c_str(), L"应用失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     } else {
-      MessageBoxW(g.hwnd, L"插件应用成功！请重新打开 Antigravity。", L"完成", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+      MessageBoxW(g.hwnd, L"插件已应用。点击「重启 Antigravity」即可生效。", L"完成", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
   } else if (res.kind == ActionKind::Restore) {
     std::string err = JsonGetString(res.actionJson, "error");
@@ -353,6 +418,7 @@ void ApplyStatusToUI(const HelperResult& res) {
   }
 
   std::string statusErr = JsonGetString(res.statusJson, "error");
+  g.appDetected = statusErr.empty() && !JsonGetString(res.statusJson, "appPath").empty();
   bool canRestore = false;
   if (!statusErr.empty()) {
     g.statusColor = RGB(220, 38, 38);
@@ -461,6 +527,9 @@ void HandleCommand(int id, bool fromTray = false) {
     case IDC_BTN_APPLY:
       DispatchAction(ActionKind::Apply);
       break;
+    case IDC_BTN_RESTART:
+      if (g.appDetected) DispatchAction(ActionKind::Restart);
+      break;
     case IDC_BTN_RESTORE:
       if (g.canRestore && MessageBoxW(g.hwnd,
               L"确定要将 Antigravity 还原为原版吗？\n请先完全退出 Antigravity。", L"确认还原",
@@ -470,6 +539,17 @@ void HandleCommand(int id, bool fromTray = false) {
       break;
     case IDC_BTN_REFRESH:
       DispatchAction(ActionKind::RefreshStatus);
+      break;
+    case IDC_BTN_UPDATE:
+      if (g.updateUrl.empty()) {
+        DispatchAction(ActionKind::CheckUpdate);
+      } else if ((INT_PTR)ShellExecuteW(g.hwnd, L"open", g.updateUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32) {
+        SetWindowTextW(g.lblUpdate, L"无法打开发布页面。");
+      }
+      break;
+    case IDM_CHECK_UPDATE:
+      ShowPanel();
+      DispatchAction(ActionKind::CheckUpdate);
       break;
     case IDC_BTN_AUTO:
       DispatchAction(ActionKind::ToggleAutostart);
@@ -497,6 +577,7 @@ void ShowTrayMenu(POINT point) {
   SetMenuDefaultItem(menu, IDM_OPEN_PANEL, FALSE);
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | available, IDC_BTN_APPLY, L"应用插件");
+  AppendMenuW(menu, MF_STRING | (g.appDetected ? available : MF_GRAYED), IDC_BTN_RESTART, L"重启 Antigravity");
   AppendMenuW(menu, MF_STRING | available, IDC_BTN_REFRESH, L"刷新状态");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | available | (g.autostartInstalled ? MF_CHECKED : MF_UNCHECKED),
@@ -504,6 +585,9 @@ void ShowTrayMenu(POINT point) {
   AppendMenuW(menu, MF_STRING | available | (ReadProxyEnabled() ? MF_CHECKED : MF_UNCHECKED),
               IDC_CHK_PROXY, L"自动代理优化（免 TUN）");
   AppendMenuW(menu, MF_STRING | (g.canRestore ? available : MF_GRAYED), IDC_BTN_RESTORE, L"还原原版…");
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, kManagerVersionLabel);
+  AppendMenuW(menu, MF_STRING | available, IDM_CHECK_UPDATE, L"检查更新…");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | available, IDM_EXIT, L"退出管理器");
 
@@ -578,17 +662,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
       g.btnApply = CreateWindowExW(0, L"BUTTON", L"应用插件",
           WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-          S(22), S(204), S(128), S(36), hwnd, (HMENU)(INT_PTR)IDC_BTN_APPLY, nullptr, nullptr);
+          S(22), S(204), S(94), S(36), hwnd, (HMENU)(INT_PTR)IDC_BTN_APPLY, nullptr, nullptr);
       SendMessageW(g.btnApply, WM_SETFONT, (WPARAM)g.fontBody, TRUE);
+
+      g.btnRestart = CreateWindowExW(0, L"BUTTON", L"重启 Antigravity",
+          WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+          S(124), S(204), S(114), S(36), hwnd, (HMENU)(INT_PTR)IDC_BTN_RESTART, nullptr, nullptr);
+      SendMessageW(g.btnRestart, WM_SETFONT, (WPARAM)g.fontBody, TRUE);
 
       g.btnRestore = CreateWindowExW(0, L"BUTTON", L"还原原生",
           WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-          S(160), S(204), S(128), S(36), hwnd, (HMENU)(INT_PTR)IDC_BTN_RESTORE, nullptr, nullptr);
+          S(246), S(204), S(90), S(36), hwnd, (HMENU)(INT_PTR)IDC_BTN_RESTORE, nullptr, nullptr);
       SendMessageW(g.btnRestore, WM_SETFONT, (WPARAM)g.fontBody, TRUE);
 
       g.btnRefresh = CreateWindowExW(0, L"BUTTON", L"刷新状态",
           WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-          S(298), S(204), S(128), S(36), hwnd, (HMENU)(INT_PTR)IDC_BTN_REFRESH, nullptr, nullptr);
+          S(344), S(204), S(82), S(36), hwnd, (HMENU)(INT_PTR)IDC_BTN_REFRESH, nullptr, nullptr);
       SendMessageW(g.btnRefresh, WM_SETFONT, (WPARAM)g.fontBody, TRUE);
 
       g.btnAuto = CreateWindowExW(0, L"BUTTON", L"开启更新后自动恢复",
@@ -609,6 +698,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       g.lblTip = CreateWindowExW(0, L"STATIC", L"提示：应用、还原或切换代理后请重启 Antigravity。",
           WS_CHILD | WS_VISIBLE, S(22), S(322), S(406), S(18), hwnd, nullptr, nullptr, nullptr);
       SendMessageW(g.lblTip, WM_SETFONT, (WPARAM)g.fontSmall, TRUE);
+
+      HWND managerVersion = CreateWindowExW(0, L"STATIC", kManagerVersionLabel,
+          WS_CHILD | WS_VISIBLE, S(22), S(353), S(246), S(18), hwnd, nullptr, nullptr, nullptr);
+      SendMessageW(managerVersion, WM_SETFONT, (WPARAM)g.fontBody, TRUE);
+
+      g.lblUpdate = CreateWindowExW(0, L"STATIC", L"",
+          WS_CHILD | WS_VISIBLE, S(22), S(374), S(262), S(28), hwnd, nullptr, nullptr, nullptr);
+      SendMessageW(g.lblUpdate, WM_SETFONT, (WPARAM)g.fontSmall, TRUE);
+
+      g.btnUpdate = CreateWindowExW(0, L"BUTTON", L"检查更新",
+          WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+          S(298), S(353), S(128), S(32), hwnd, (HMENU)(INT_PTR)IDC_BTN_UPDATE, nullptr, nullptr);
+      SendMessageW(g.btnUpdate, WM_SETFONT, (WPARAM)g.fontBody, TRUE);
 
       ChangeWindowMessageFilterEx(hwnd, WM_TRAY, MSGFLT_ALLOW, nullptr);
       if (g.taskbarCreated) ChangeWindowMessageFilterEx(hwnd, g.taskbarCreated, MSGFLT_ALLOW, nullptr);
@@ -783,7 +885,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
   if (screenDc) ReleaseDC(nullptr, screenDc);
 
   DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-  RECT wr{0, 0, MulDiv(448, dpi, 96), MulDiv(356, dpi, 96)};
+  RECT wr{0, 0, MulDiv(448, dpi, 96), MulDiv(412, dpi, 96)};
   AdjustWindowRectEx(&wr, style, FALSE, 0);
   int w = wr.right - wr.left;
   int h = wr.bottom - wr.top;

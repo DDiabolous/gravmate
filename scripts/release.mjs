@@ -5,6 +5,11 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { fileURLToPath } from 'node:url';
+import {
+  buildCommitMessageFromChangelog,
+  buildReleaseNotesFromChangelog,
+  readChangelogSection,
+} from './read-changelog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -67,15 +72,19 @@ function buildDefaultReleaseNotes(version, prevTag) {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('- chore: release'));
 
-  const dmg = `GravMate-${version}-macOS-arm64.dmg`;
+  const dmgArm64 = `GravMate-${version}-macOS-arm64.dmg`;
+  const dmgX64 = `GravMate-${version}-macOS-x64.dmg`;
   const exe = `GravMate-${version}-Windows-x64-Setup.exe`;
+  const linuxTar = `GravMate-${version}-Linux-x64.tar.gz`;
 
   const lines = [
     `## GravMate v${version}`,
     '',
     '### 安装包',
-    `- **macOS (Apple Silicon, macOS 13+)**：下载 \`${dmg}\`，拖入「应用程序」。`,
+    `- **macOS (Apple Silicon, macOS 13+)**：下载 \`${dmgArm64}\`，拖入「应用程序」。`,
+    `- **macOS (Intel x64, macOS 13+)**：下载 \`${dmgX64}\`，拖入「应用程序」。`,
     `- **Windows (x64)**：运行 \`${exe}\` 完成安装。`,
+    `- **Linux (x64)**：解压 \`${linuxTar}\`，运行 \`./gravmate.sh\`。`,
     `- **CLI (npm)**：\`npm i -g gravmate@${version}\``,
   ];
 
@@ -88,6 +97,7 @@ function buildDefaultReleaseNotes(version, prevTag) {
 async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
+  const localesOnly = args.includes('--locales-only');
 
   if (args.includes('-h') || args.includes('--help')) {
     console.log(
@@ -96,9 +106,17 @@ async function main() {
         '',
         '用法:',
         '  npm run release',
-        '  npm run release -- --dry-run   # 演练模式，只打印命令不实际修改/发布',
+        '  npm run release -- --dry-run       # 演练模式，只打印命令不实际修改/发布',
+        '  npm run release -- --locales-only  # 仅更新远程词典包 (locales-dist)',
       ].join('\n'),
     );
+    return;
+  }
+
+  if (localesOnly) {
+    console.log(`\n${C.bold}${C.cyan}=== 更新远程词典包 ===${C.reset}${dryRun ? ` ${C.yellow}[DRY-RUN]${C.reset}` : ''}`);
+    run('npm', ['run', 'build:locales'], { dryRun, label: '更新远程词典包 (locales-dist)' });
+    console.log(`\n${C.green}${C.bold}✓ 词典包更新完成${dryRun ? ' [DRY-RUN]' : ''}！${C.reset}`);
     return;
   }
 
@@ -180,7 +198,12 @@ async function main() {
     // 2. Choose steps
     console.log(`\n${C.bold}2. 选择要执行的步骤${C.reset}`);
     const doChecks = await askYesNo(rl, '运行类型检查与单元测试 (typecheck + test)?', true);
-    const doBuildDesktop = await askYesNo(rl, '构建 CLI 与 macOS / Windows 安装包 (build:cli + build:desktop:all)?', true);
+    const doBuildLocales = await askYesNo(rl, '更新远程词典包 (npm run build:locales)?', true);
+    const doBuildDesktop = await askYesNo(
+      rl,
+      '构建 CLI 与 macOS (arm64/x64) / Windows / Linux 安装包 (build:cli + build:desktop:all)?',
+      true,
+    );
     const doSync = await askYesNo(rl, '同步本地运行时 (npm run sync)?', true);
     const doGit = await askYesNo(rl, `创建 Git commit、打 tag (v${targetVersion}) 并推送远程?`, true);
     const commitMsg = doGit
@@ -192,26 +215,36 @@ async function main() {
       ? await askYesNo(rl, `创建/更新 GitHub Release (v${targetVersion}) 并上传安装包?`, false)
       : false;
 
-    const dmgPath = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-macOS-arm64.dmg`);
+    const dmgArm64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-macOS-arm64.dmg`);
+    const dmgX64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-macOS-x64.dmg`);
     const exePath = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Windows-x64-Setup.exe`);
+    const linuxPath = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Linux-x64.tar.gz`);
 
+    let customNotesPath = '';
     let releaseNotesPath = '';
     if (doGithub) {
       const customNotes = await askText(
         rl,
-        'Release Notes 文件路径（直接回车自动生成）',
+        'Release Notes 文件路径（直接回车优先读取 CHANGELOG.md，否则自动生成）',
         '',
       );
-      releaseNotesPath = customNotes
-        ? path.resolve(ROOT, customNotes)
-        : path.join(ROOT, '.tmp', `release-v${targetVersion}.md`);
+      customNotesPath = customNotes ? path.resolve(ROOT, customNotes) : '';
+      releaseNotesPath = customNotesPath || path.join(ROOT, '.tmp', `release-v${targetVersion}.md`);
     }
+
+    const hasChangelogEntry = Boolean(readChangelogSection(targetVersion));
 
     // 3. Summary & final confirmation
     console.log(`\n${C.bold}3. 发布计划确认${C.reset}`);
     console.log(`  目标版本       : ${C.bold}v${targetVersion}${C.reset}${willBump ? ` (从 v${currentVersion} 升级)` : ' (保持不变)'}`);
+    console.log(
+      `  CHANGELOG.md   : ${hasChangelogEntry ? `${C.green}已找到 v${targetVersion} 更新说明${C.reset}` : `${C.yellow}未找到 v${targetVersion} 章节（将回退默认说明）${C.reset}`}`,
+    );
     console.log(`  类型检查+测试  : ${doChecks ? `${C.green}是${C.reset}` : '否'}`);
-    console.log(`  构建桌面安装包 : ${doBuildDesktop ? `${C.green}是${C.reset} (macOS .dmg + Windows Setup.exe)` : '否'}`);
+    console.log(`  更新远程词典包 : ${doBuildLocales ? `${C.green}是${C.reset} (locales-dist)` : '否'}`);
+    console.log(
+      `  构建桌面安装包 : ${doBuildDesktop ? `${C.green}是${C.reset} (macOS arm64/x64 .dmg + Windows Setup.exe + Linux .tar.gz)` : '否'}`,
+    );
     console.log(`  同步本地运行时 : ${doSync ? `${C.green}是${C.reset}` : '否'}`);
     console.log(`  Git 提交与推送 : ${doGit ? `${C.green}是${C.reset} (${commitMsg} / tag v${targetVersion})` : '否'}`);
     console.log(`  发布 npm 包    : ${doNpm ? `${C.green}是${C.reset}` : '否'}`);
@@ -238,9 +271,13 @@ async function main() {
       run('npm', ['test'], { dryRun, label: '运行单元测试' });
     }
 
+    if (doBuildLocales) {
+      run('npm', ['run', 'build:locales'], { dryRun, label: '更新远程词典包 (locales-dist)' });
+    }
+
     if (doBuildDesktop) {
       run('npm', ['run', 'build:cli'], { dryRun, label: '构建 CLI 与运行时' });
-      run('npm', ['run', 'build:desktop:all'], { dryRun, label: '构建 macOS DMG 与 Windows Setup.exe' });
+      run('npm', ['run', 'build:desktop:all'], { dryRun, label: '构建 macOS (arm64/x64)、Windows 与 Linux 安装包' });
     }
 
     if (doSync) {
@@ -253,7 +290,16 @@ async function main() {
       run('git', ['add', '-A'], { dryRun, label: '暂存变更' });
       const staged = dryRun ? 'changes' : capture('git', ['diff', '--cached', '--name-only']);
       if (staged) {
-        run('git', ['commit', '-m', commitMsg], { dryRun, label: '提交代码' });
+        const fullCommitMsg = buildCommitMessageFromChangelog(targetVersion, commitMsg);
+        const commitMsgFile = path.join(ROOT, '.tmp', `commit-msg-v${targetVersion}.txt`);
+        if (!dryRun) {
+          fs.mkdirSync(path.dirname(commitMsgFile), { recursive: true });
+          fs.writeFileSync(commitMsgFile, fullCommitMsg, 'utf8');
+        }
+        run('git', ['commit', '-F', path.relative(ROOT, commitMsgFile)], {
+          dryRun,
+          label: hasChangelogEntry ? '提交代码（附带 CHANGELOG.md 更新说明）' : '提交代码',
+        });
       } else {
         console.log(`${C.dim}工作区无新变更需要提交，跳过 git commit。${C.reset}`);
       }
@@ -279,7 +325,14 @@ async function main() {
 
     if (doGithub) {
       const tagName = `v${targetVersion}`;
-      if (!fs.existsSync(releaseNotesPath)) {
+      const changelogNotes = !customNotesPath ? buildReleaseNotesFromChangelog(targetVersion) : null;
+      if (changelogNotes) {
+        if (!dryRun) {
+          fs.mkdirSync(path.dirname(releaseNotesPath), { recursive: true });
+          fs.writeFileSync(releaseNotesPath, changelogNotes, 'utf8');
+        }
+        console.log(`${C.dim}已从 CHANGELOG.md 生成 Release Notes: ${path.relative(ROOT, releaseNotesPath)}${C.reset}`);
+      } else if (!fs.existsSync(releaseNotesPath)) {
         const notes = buildDefaultReleaseNotes(targetVersion, prevTag);
         if (!dryRun) {
           fs.mkdirSync(path.dirname(releaseNotesPath), { recursive: true });
@@ -288,7 +341,7 @@ async function main() {
         console.log(`${C.dim}已生成 Release Notes: ${path.relative(ROOT, releaseNotesPath)}${C.reset}`);
       }
 
-      const assets = [dmgPath, exePath].filter((p) => dryRun || fs.existsSync(p));
+      const assets = [dmgArm64Path, dmgX64Path, exePath, linuxPath].filter((p) => dryRun || fs.existsSync(p));
       if (!dryRun && assets.length === 0) {
         console.log(`${C.yellow}未在 .tmp/desktop-dist 找到安装包，将仅创建文字 Release。${C.reset}`);
       }

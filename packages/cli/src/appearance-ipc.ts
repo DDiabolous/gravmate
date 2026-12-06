@@ -32,7 +32,7 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
     const zlibMod = require('node:zlib');
     if (!electronMod || !electronMod.ipcMain || typeof electronMod.ipcMain.handle !== 'function') return;
 
-    const BUILTIN_THEMES = new Set(['default', 'gemini', 'aurora', 'orbit', 'forest', 'amber']);
+    const BUILTIN_THEMES = new Set(['default', 'gemini', 'aurora', 'sakura', 'forest', 'amber']);
     const VALID_PET_MODE = new Set(['in-app', 'desktop']);
     const VALID_PET_ACTIVITY = new Set(['quiet', 'normal', 'lively']);
     const MIME_BY_EXT = {
@@ -95,8 +95,10 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
     function sanitizePrefs(raw) {
       const src = raw && typeof raw === 'object' ? raw : {};
       let activeThemeId = sanitizeId(src.activeThemeId);
+      if (activeThemeId === 'orbit') activeThemeId = 'sakura';
       if (!activeThemeId) {
-        const legacy = sanitizeId(src.themePreset || src.visualTheme || '');
+        const rawLegacy = sanitizeId(src.themePreset || src.visualTheme || '');
+        const legacy = rawLegacy === 'orbit' ? 'sakura' : rawLegacy;
         activeThemeId = BUILTIN_THEMES.has(legacy) ? legacy : 'default';
       }
       const petId = sanitizeId(src.activePetId);
@@ -1290,10 +1292,11 @@ function __haReadSplashConfig() {
         const prefsPath = pathMod.join(haHome, 'preferences.json');
         if (!fsMod.existsSync(prefsPath)) return { mode: 'default', mediaFile: '', isVideo: false, playMode: 'full', splashDir: '' };
         const parsed = JSON.parse(fsMod.readFileSync(prefsPath, 'utf8'));
-        const activeThemeId = parsed && typeof parsed.activeThemeId === 'string' && parsed.activeThemeId.trim()
+        const rawActiveThemeId = parsed && typeof parsed.activeThemeId === 'string' && parsed.activeThemeId.trim()
             ? parsed.activeThemeId.trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64)
             : 'default';
-        if (activeThemeId === 'default' || activeThemeId === 'gemini' || activeThemeId === 'aurora' || activeThemeId === 'orbit' || activeThemeId === 'forest' || activeThemeId === 'amber') {
+        const activeThemeId = rawActiveThemeId === 'orbit' ? 'sakura' : rawActiveThemeId;
+        if (activeThemeId === 'default' || activeThemeId === 'gemini' || activeThemeId === 'aurora' || activeThemeId === 'sakura' || activeThemeId === 'forest' || activeThemeId === 'amber') {
             return { mode: activeThemeId, mediaFile: '', isVideo: false, playMode: 'full', splashDir: '' };
         }
         // Installed .gravmate-theme package
@@ -1312,8 +1315,9 @@ function __haReadSplashConfig() {
                 : [];
             return { mode: 'custom-media', mediaFile, isVideo, playMode, splashDir: themeDir, barColors: rawColors };
         }
-        const preset = typeof sp.preset === 'string' ? sp.preset : 'default';
-        const valid = preset === 'gemini' || preset === 'aurora' || preset === 'orbit' || preset === 'forest' || preset === 'amber' || preset === 'prism' || preset === 'minimal';
+        const rawPreset = typeof sp.preset === 'string' ? sp.preset : 'default';
+        const preset = rawPreset === 'orbit' ? 'sakura' : rawPreset;
+        const valid = preset === 'gemini' || preset === 'aurora' || preset === 'sakura' || preset === 'forest' || preset === 'amber' || preset === 'prism' || preset === 'minimal';
         return { mode: valid ? preset : 'default', mediaFile: '', isVideo: false, playMode: 'full', splashDir: '' };
     } catch (_) {
         return { mode: 'default', mediaFile: '', isVideo: false, playMode: 'full', splashDir: '' };
@@ -1816,48 +1820,56 @@ function __haGetSplashHtml(mode, foregroundColor, backgroundColor) {
         </body></html>\`;
     }
 
-    if (mode === 'orbit') {
+    if (mode === 'sakura') {
         return \`<!DOCTYPE html><html><head><style>\${commonStyle}
-          .orbit-box {
-            position: relative; width: 128px; height: 128px;
+          .sakura-bg {
+            position: fixed; inset: -25%;
+            background:
+              radial-gradient(46% 40% at 32% 38%, \${isDark ? 'rgba(244, 114, 182, 0.24)' : 'rgba(244, 114, 182, 0.15)'}, transparent 74%),
+              radial-gradient(42% 38% at 68% 54%, \${isDark ? 'rgba(251, 113, 133, 0.19)' : 'rgba(253, 164, 175, 0.14)'}, transparent 74%);
+            filter: blur(46px);
+            animation: ha-sakura-drift 7.5s ease-in-out infinite alternate;
+          }
+          .emblem-wrap {
+            position: relative; width: 96px; height: 96px;
             display: flex; align-items: center; justify-content: center;
           }
-          .track {
+          .ring {
             position: absolute; inset: 0; border-radius: 50%;
-            border: 1px solid \${isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)'};
-            animation: ha-spin 3.8s linear infinite;
+            border: 1.25px solid \${isDark ? 'rgba(249, 168, 212, 0.34)' : 'rgba(236, 72, 153, 0.26)'};
+            animation: ha-ring-pulse 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
           }
-          .track::after {
-            content: ''; position: absolute; top: -3.5px; left: 50%;
-            width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%;
-            background: \${isDark ? '#60A5FA' : '#2563EB'};
-            box-shadow: 0 0 12px \${isDark ? '#60A5FA' : 'rgba(37,99,235,0.6)'};
-          }
-          .track.t2 {
-            inset: 14px;
-            border-style: dashed;
-            border-color: \${isDark ? 'rgba(192,132,252,0.24)' : 'rgba(124,58,237,0.2)'};
-            animation-duration: 5.4s; animation-direction: reverse;
-          }
-          .track.t2::after {
-            width: 5px; height: 5px; top: -2.5px; margin-left: -2.5px;
-            background: \${isDark ? '#C084FC' : '#7C3AED'};
-            box-shadow: 0 0 10px \${isDark ? '#C084FC' : 'rgba(124,58,237,0.5)'};
+          .ring.r2 {
+            border-color: \${isDark ? 'rgba(253, 164, 175, 0.28)' : 'rgba(244, 114, 182, 0.22)'};
+            animation-delay: 0.95s;
           }
           .logo {
-            width: 48px; height: 48px;
-            animation: ha-logo-pop 640ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            width: 52px; height: 52px; position: relative; z-index: 2;
+            filter: drop-shadow(0 6px 20px \${isDark ? 'rgba(244, 114, 182, 0.38)' : 'rgba(236, 72, 153, 0.22)'});
+            animation: ha-logo-in 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards, ha-float 3.8s ease-in-out 700ms infinite;
           }
-          @keyframes ha-spin { to { transform: rotate(360deg); } }
-          @keyframes ha-logo-pop {
-            from { opacity: 0; transform: scale(0.72); }
-            to { opacity: 0.92; transform: scale(1); }
+          @keyframes ha-sakura-drift {
+            0% { transform: translate(-2%, -1.5%) scale(1); }
+            100% { transform: translate(2%, 1.5%) scale(1.05); }
+          }
+          @keyframes ha-ring-pulse {
+            0% { transform: scale(0.76); opacity: 0.6; }
+            100% { transform: scale(1.42); opacity: 0; }
+          }
+          @keyframes ha-logo-in {
+            from { opacity: 0; transform: scale(0.84) translateY(6px); }
+            to { opacity: 0.94; transform: scale(1) translateY(0); }
+          }
+          @keyframes ha-float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-3px); }
           }
         </style></head><body>
+          <div class="sakura-bg"></div>
           <div class="stage">
-            <div class="orbit-box">
-              <div class="track"></div>
-              <div class="track t2"></div>
+            <div class="emblem-wrap">
+              <div class="ring"></div>
+              <div class="ring r2"></div>
               <svg class="logo" viewBox="0 0 180 180" fill="none"><path d="\${logoPath}" fill="currentColor"/></svg>
             </div>
             <div class="wordmark">Antigravity</div>

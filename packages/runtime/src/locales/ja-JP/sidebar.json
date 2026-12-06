@@ -260,5 +260,15 @@
   "SSH Host": "SSH ホスト",
   "Keeps your checkout untouched": "チェックアウトを変更せずに保持",
   "Subtitles": "字幕",
-  "Decorations": "装飾"
+  "Decorations": "装飾",
+  "Create a project on this computer or remotely.": "このコンピュータ上またはリモートでプロジェクトを作成します。",
+  "Create Project": "プロジェクトを作成",
+  "Select Folder(s)": "フォルダーを選択",
+  "A project with the same folder exists": "同じフォルダーを含むプロジェクトが既に存在します",
+  "project": "プロジェクト",
+  "with the same folder exists": "に同じフォルダーが既に存在します",
+  "Project already exists": "プロジェクトは既に存在します",
+  "already exists for this folder. Would you like to continue using it or make a new one?": "はこのフォルダーに既に存在します。このまま使用しますか、それとも新しく作成しますか？",
+  "Create New": "新規作成",
+  "Use Existing": "既存を使用"
 }

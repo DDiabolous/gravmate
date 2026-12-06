@@ -1,4 +1,5 @@
 import path from 'node:path';
+import desktopPackage from '../../../package.json' with { type: 'json' };
 import { readManifest } from '../../cli/src/backup.ts';
 import {
   getAutostartStatus,
@@ -8,9 +9,24 @@ import {
 } from '../../cli/src/autostart.ts';
 import { locateAntigravityApp } from '../../cli/src/locator.ts';
 import { applyPatch, getStatus, restorePatch } from '../../cli/src/patcher.ts';
+import { restartAntigravityOnWindows } from '../../cli/src/windows-restart.ts';
+import { checkForDesktopUpdate } from './updates.ts';
 
 async function main() {
   const [operation, appPath, extraArg] = process.argv.slice(2);
+  if (operation === 'version') {
+    console.log(JSON.stringify({ version: desktopPackage.version }));
+    return;
+  }
+  if (operation === 'check-update') {
+    console.log(JSON.stringify(await checkForDesktopUpdate(desktopPackage.version)));
+    return;
+  }
+  if (operation === 'restart') {
+    const result = restartAntigravityOnWindows(appPath || undefined);
+    console.log(JSON.stringify({ ok: true, ...result }));
+    return;
+  }
   const validOps = new Set([
     'status',
     'apply',

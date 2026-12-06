@@ -1,6 +1,8 @@
 import { getLocaleBundle } from '../locales/index.ts';
 import { formatPluginText, resolvePluginLocale, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
+import { isSettingsColumn } from './appearance-settings-dom.ts';
+import { bindNativeTooltip } from './native-tooltip.ts';
 import {
   formatTokenCount,
   formatUsd,
@@ -19,11 +21,18 @@ const MODELS_PAGE_SUBTITLES = [
   '管理模型配额和积分。',
 ];
 
-const PLAN_HEADINGS = ['Plan', '计划', '方案'];
-const MODEL_QUOTA_HEADINGS = ['Model Quota', '模型配额'];
-const GEMINI_QUOTA_HEADINGS = ['Gemini Models', 'Gemini 模型'];
-const CLAUDE_QUOTA_HEADINGS = ['Claude and GPT models', 'Claude 和 GPT 模型'];
+const QUOTA_HEADINGS = [
+  'Model Quota', '模型配额', 'Gemini Models', 'Gemini 模型', 'Claude and GPT models', 'Claude 和 GPT 模型',
+  'No quota information available.',
+];
+const QUOTA_SECTION_SELECTOR = '[data-testid="models-quota-section"]';
+const MODELS_CONTENT_HEADINGS = ['Plan', 'Model Credits'];
+const SETTINGS_DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [aria-modal="true"]';
+const PAGE_BOUNDARY_SELECTOR = '[role="tabpanel"], [role="menu"], [role="tooltip"], [popover], [data-state][data-side]';
+const TEXT_SELECTOR = 'h1, h2, h3, h4, [role="heading"], p, div, span';
 const LAYOUT_ATTR = 'data-ha-usage-layout';
+const ORDER_ATTR = 'data-ha-usage-order';
+const LAYOUT_GAP_VAR = '--ha-usage-layout-gap';
 
 /** Anchor texts for the current locale, so the panel mounts under any translated UI. */
 function withLocaleTexts(config: RuntimeConfig, keys: readonly string[]): Set<string> {
@@ -46,15 +55,18 @@ const RANGES: Array<{ days: number; labelKey: PluginUiKey }> = [
 ];
 
 const SECTION_CSS = `
-[${LAYOUT_ATTR}="true"] {
+[${LAYOUT_ATTR}="block"] {
   display: flex !important;
   flex-direction: column !important;
-  row-gap: var(--ha-usage-layout-gap, 24px) !important;
+  row-gap: var(${LAYOUT_GAP_VAR}, 24px) !important;
 }
-[${LAYOUT_ATTR}="true"] > * {
+[${LAYOUT_ATTR}="block"] > * {
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
+[${LAYOUT_ATTR}] > [${ORDER_ATTR}="header"] { order: -3 !important; }
+[${LAYOUT_ATTR}] > #${SECTION_ID} { order: -2 !important; }
+[${LAYOUT_ATTR}] > [${ORDER_ATTR}="quota"] { order: -1 !important; }
 #${SECTION_ID} {
   margin-top: 0;
   margin-bottom: 0;
@@ -551,6 +563,10 @@ export class SettingsUsageInjector {
   private config: RuntimeConfig;
   private observer: MutationObserver | null = null;
   private rafScheduled = false;
+  private section: HTMLElement | null = null;
+  private layoutContainer: HTMLElement | null = null;
+  private refreshScope: HTMLElement | null = null;
+  private orderedChildren = new Map<HTMLElement, 'header' | 'quota'>();
   private rangeDays = 7;
   private payload: GlobalUsagePayload | null = null;
   private loading = false;
@@ -577,9 +593,8 @@ export class SettingsUsageInjector {
 
   public syncConfig(config: RuntimeConfig): void {
     this.config = { ...config };
-    const section = document.getElementById(SECTION_ID);
-    if (section) {
-      this.renderSection(section);
+    if (this.section?.isConnected) {
+      this.renderSection(this.section);
     }
   }
 
@@ -588,6 +603,8 @@ export class SettingsUsageInjector {
     this.observer.observe(document.body, {
       childList: true,
       subtree: true,
+      characterData: true,
+      attributeFilter: ['hidden', 'aria-hidden', 'open'],
     });
   }
 
@@ -626,185 +643,152 @@ export class SettingsUsageInjector {
     }
   }
 
-  private includesAnyText(text: string, keys: readonly string[]): boolean {
-    for (const candidate of withLocaleTexts(this.config, keys)) {
-      if (candidate && text.includes(candidate)) return true;
-    }
-    return false;
-  }
+  private findModelsPageAnchors(): {
+    container: HTMLElement;
+    refreshScope: HTMLElement;
+    headerChild: HTMLElement | null;
+    quotaChildren: Set<HTMLElement>;
+  } | null {
+    const subtitles = withLocaleTexts(this.config, MODELS_PAGE_SUBTITLES);
+    const quotaHeadings = withLocaleTexts(this.config, QUOTA_HEADINGS);
+    const contentHeadings = withLocaleTexts(this.config, MODELS_CONTENT_HEADINGS);
 
-  private isSettingsShell(text: string): boolean {
-    return (
-      this.includesAnyText(text, ['Appearance', '外观']) &&
-      this.includesAnyText(text, ['Shortcuts', 'Keybindings', '快捷键'])
-    );
-  }
+    for (const dialog of document.querySelectorAll<HTMLElement>(SETTINGS_DIALOG_SELECTOR)) {
+      const matches = (el: HTMLElement, texts: Set<string>): boolean =>
+        el.childElementCount === 0 &&
+        texts.has(el.textContent?.trim() ?? '') &&
+        el.closest(SETTINGS_DIALOG_SELECTOR) === dialog &&
+        !el.closest('[hidden], [aria-hidden="true"], [data-ha-ignore]') &&
+        el.checkVisibility({ visibilityProperty: true });
 
-  private findLowestCommonAncestor(a: HTMLElement, b: HTMLElement): HTMLElement | null {
-    const ancestors = new Set<HTMLElement>();
-    let cur: HTMLElement | null = a.parentElement;
-    while (cur && cur !== document.body) {
-      ancestors.add(cur);
-      cur = cur.parentElement;
-    }
-    cur = b.parentElement;
-    while (cur && cur !== document.body) {
-      if (ancestors.has(cur)) {
-        return this.isSettingsShell(cur.textContent ?? '') ? null : cur;
+      for (const subtitle of dialog.querySelectorAll<HTMLElement>(TEXT_SELECTOR)) {
+        // The subtitle identifies the actual settings page. Quota headings also appear in the composer.
+        if (!matches(subtitle, subtitles)) continue;
+        const page = subtitle.closest(PAGE_BOUNDARY_SELECTOR);
+        if (page && (!page.matches('[role="tabpanel"]') || !dialog.contains(page))) continue;
+
+        for (
+          let headerChild = subtitle;
+          headerChild.parentElement && headerChild.parentElement !== dialog;
+          headerChild = headerChild.parentElement
+        ) {
+          const container = headerChild.parentElement;
+          if (page && !page.contains(container)) break;
+          if (!isSettingsColumn(container)) continue;
+
+          // The native content column has its own spacing, separate from the page header.
+          const nativeQuota = Array.from(container.querySelectorAll<HTMLElement>(QUOTA_SECTION_SELECTOR)).find((el) =>
+            el.closest(PAGE_BOUNDARY_SELECTOR) === page &&
+            el.closest(SETTINGS_DIALOG_SELECTOR) === dialog &&
+            !el.closest('[hidden], [aria-hidden="true"], [data-ha-ignore]') &&
+            el.checkVisibility({ visibilityProperty: true }),
+          );
+          const nativeContent = nativeQuota?.parentElement;
+          if (nativeQuota && nativeContent && isSettingsColumn(nativeContent)) {
+            return {
+              container: nativeContent,
+              refreshScope: container,
+              headerChild: nativeContent === container ? headerChild : null,
+              quotaChildren: new Set([nativeQuota]),
+            };
+          }
+
+          const findQuotaChildren = (column: HTMLElement, excluded: HTMLElement | null): Set<HTMLElement> => {
+            const quotaChildren = new Set<HTMLElement>();
+            for (const child of column.children) {
+              if (!(child instanceof HTMLElement) || child === excluded) continue;
+              const labels = [child, ...child.querySelectorAll<HTMLElement>(TEXT_SELECTOR)];
+              const hasQuotaHeading = labels.some((el) =>
+                el.closest(PAGE_BOUNDARY_SELECTOR) === page && matches(el, quotaHeadings),
+              );
+              if (hasQuotaHeading) quotaChildren.add(child);
+            }
+            return quotaChildren;
+          };
+          const quotaChildren = findQuotaChildren(container, headerChild);
+          // Older layouts and accounts with a single quota section may lack the native marker.
+          const [column, otherQuotaChild] = quotaChildren;
+          if (column && !otherQuotaChild) {
+            const hasOtherSection = Array.from(column.querySelectorAll<HTMLElement>(TEXT_SELECTOR)).some((el) =>
+              el.closest(PAGE_BOUNDARY_SELECTOR) === page && matches(el, contentHeadings),
+            );
+            if (hasOtherSection && isSettingsColumn(column)) {
+              const nested = findQuotaChildren(column, null);
+              if (nested.size > 0) {
+                return { container: column, refreshScope: container, headerChild: null, quotaChildren: nested };
+              }
+            }
+          }
+          if (quotaChildren.size > 0) return { container, refreshScope: container, headerChild, quotaChildren };
+        }
       }
-      cur = cur.parentElement;
     }
     return null;
   }
 
-  private directChildOf(parent: HTMLElement, descendant: HTMLElement | null): HTMLElement | null {
-    if (!descendant || !parent.contains(descendant) || descendant === parent) return null;
-    let cur: HTMLElement | null = descendant;
-    while (cur && cur.parentElement !== parent) {
-      cur = cur.parentElement;
-    }
-    return cur && cur.parentElement === parent ? cur : null;
-  }
-
-  private findModelsPageAnchors(): {
-    container: HTMLElement;
-    headerChild: HTMLElement | null;
-    quotaChildren: Set<HTMLElement>;
-  } | null {
-    let subtitleEl: HTMLElement | null = null;
-    let planEl: HTMLElement | null = null;
-    let quotaEl: HTMLElement | null = null;
-    let geminiEl: HTMLElement | null = null;
-    let claudeEl: HTMLElement | null = null;
-
-    const subtitles = withLocaleTexts(this.config, MODELS_PAGE_SUBTITLES);
-    const planHeadings = withLocaleTexts(this.config, PLAN_HEADINGS);
-    const quotaHeadings = withLocaleTexts(this.config, MODEL_QUOTA_HEADINGS);
-    const geminiHeadings = withLocaleTexts(this.config, GEMINI_QUOTA_HEADINGS);
-    const claudeHeadings = withLocaleTexts(this.config, CLAUDE_QUOTA_HEADINGS);
-
-    for (const el of document.querySelectorAll<HTMLElement>('h1, h2, h3, p, div, span')) {
-      if (el.childElementCount > 0 || el.offsetParent === null) continue;
-      if (el.closest(`#${SECTION_ID}`)) continue;
-      const text = el.textContent?.trim() ?? '';
-      if (!text) continue;
-      if (!subtitleEl && subtitles.has(text)) subtitleEl = el;
-      else if (!planEl && planHeadings.has(text)) planEl = el;
-      else if (!quotaEl && quotaHeadings.has(text)) quotaEl = el;
-      else if (!geminiEl && geminiHeadings.has(text)) geminiEl = el;
-      else if (!claudeEl && claudeHeadings.has(text)) claudeEl = el;
-    }
-
-    if (!subtitleEl && !quotaEl && !geminiEl && !claudeEl) return null;
-
-    const firstQuotaAnchor = geminiEl ?? claudeEl ?? quotaEl;
-    let container: HTMLElement | null = null;
-
-    // Prefer the lowest common ancestor of Plan and Quota sections so they are direct sibling blocks
-    if (planEl && firstQuotaAnchor) {
-      container = this.findLowestCommonAncestor(planEl, firstQuotaAnchor);
-    } else if (subtitleEl && (planEl || firstQuotaAnchor)) {
-      container = this.findLowestCommonAncestor(subtitleEl, (planEl ?? firstQuotaAnchor)!);
-    }
-
-    if (!container) {
-      const anchor = subtitleEl ?? firstQuotaAnchor ?? planEl;
-      if (!anchor) return null;
-      let node: HTMLElement | null = anchor.parentElement;
-      for (let depth = 0; depth < 8 && node && node !== document.body; depth++) {
-        const txt = node.textContent ?? '';
-        if (this.isSettingsShell(txt)) break;
-        const cs = getComputedStyle(node);
-        const isVertical =
-          cs.display === 'block' ||
-          (cs.display.includes('flex') && cs.flexDirection.startsWith('column')) ||
-          cs.display.includes('grid');
-        if (isVertical && node.children.length >= 2) {
-          container = node;
-          if (node.children.length >= 3) break;
-        }
-        node = node.parentElement;
-      }
-    }
-
-    if (!container) return null;
-
-    const headerChild = this.directChildOf(container, subtitleEl);
-    const planChild = this.directChildOf(container, planEl);
-    const quotaChildren = new Set<HTMLElement>();
-    for (const qEl of [quotaEl, geminiEl, claudeEl]) {
-      const child = this.directChildOf(container, qEl);
-      if (child && child !== headerChild && child !== planChild) {
-        quotaChildren.add(child);
-      }
-    }
-
-    return { container, headerChild, quotaChildren };
-  }
-
   private applyModelsPageOrder(
     container: HTMLElement,
-    section: HTMLElement,
     headerChild: HTMLElement | null,
     quotaChildren: Set<HTMLElement>,
   ): void {
-    if (container.getAttribute(LAYOUT_ATTR) !== 'true') {
+    if (this.layoutContainer !== container) {
       const cs = getComputedStyle(container);
-      let gapPx = Number.parseFloat(cs.rowGap || '0');
-      if (!Number.isFinite(gapPx) || gapPx < 8) {
-        for (let i = 1; i < container.children.length; i++) {
-          const child = container.children[i];
-          if (!(child instanceof HTMLElement) || child === section) continue;
-          const mt = Number.parseFloat(getComputedStyle(child).marginTop || '0');
-          if (Number.isFinite(mt) && mt >= 8) {
-            gapPx = mt;
-            break;
-          }
-        }
+      const isBlock = !cs.display.includes('flex') && !cs.display.includes('grid');
+      if (isBlock) {
+        const margins = Array.from(container.children).slice(1);
+        const gapPx = margins
+          .map((child) => Number.parseFloat(getComputedStyle(child).marginTop))
+          .find((margin) => Number.isFinite(margin) && margin >= 8) ?? 24;
+        container.style.setProperty(LAYOUT_GAP_VAR, `${gapPx}px`);
       }
-      if (!Number.isFinite(gapPx) || gapPx < 8) gapPx = 24;
-      container.style.setProperty('--ha-usage-layout-gap', `${Math.round(gapPx)}px`);
-      container.setAttribute(LAYOUT_ATTR, 'true');
+      container.setAttribute(LAYOUT_ATTR, isBlock ? 'block' : 'native');
+      this.layoutContainer = container;
     }
 
-    const children = Array.from(container.children);
-    children.forEach((child, idx) => {
-      if (!(child instanceof HTMLElement)) return;
-      if (child === headerChild) {
-        child.style.order = '0';
-      } else if (child === section) {
-        child.style.order = '1';
-      } else if (quotaChildren.has(child)) {
-        child.style.order = '2';
-      } else {
-        child.style.order = String(10 + idx);
-      }
-    });
+    const order = new Map<HTMLElement, 'header' | 'quota'>();
+    if (headerChild) order.set(headerChild, 'header');
+    for (const child of quotaChildren) order.set(child, 'quota');
+    for (const child of this.orderedChildren.keys()) {
+      if (!order.has(child)) child.removeAttribute(ORDER_ATTR);
+    }
+    for (const [child, position] of order) {
+      if (this.orderedChildren.get(child) !== position) child.setAttribute(ORDER_ATTR, position);
+    }
+    this.orderedChildren = order;
+  }
+
+  private clearModelsPageOrder(): void {
+    this.layoutContainer?.removeAttribute(LAYOUT_ATTR);
+    this.layoutContainer?.style.removeProperty(LAYOUT_GAP_VAR);
+    this.layoutContainer = null;
+    for (const child of this.orderedChildren.keys()) child.removeAttribute(ORDER_ATTR);
+    this.orderedChildren.clear();
   }
 
   private ensureMounted(): void {
     const found = this.findModelsPageAnchors();
-    const existing = document.getElementById(SECTION_ID);
 
+    if (!found || found.container !== this.layoutContainer) {
+      this.clearModelsPageOrder();
+    }
     if (!found) {
-      if (existing) existing.remove();
+      this.refreshScope = null;
+      this.section?.remove();
+      this.section = null;
       return;
     }
 
     const { container, headerChild, quotaChildren } = found;
+    this.refreshScope = found.refreshScope;
+    this.applyModelsPageOrder(container, headerChild, quotaChildren);
+    if (this.section?.parentElement === container) return;
 
-    if (existing && existing.parentElement === container) {
-      this.applyModelsPageOrder(container, existing, headerChild, quotaChildren);
-      return;
-    }
-
-    if (existing) existing.remove();
-
+    this.section?.remove();
     const section = document.createElement('section');
     section.id = SECTION_ID;
     section.setAttribute('data-ha-ignore', 'true');
     container.appendChild(section);
-    this.applyModelsPageOrder(container, section, headerChild, quotaChildren);
+    this.section = section;
 
     this.renderSection(section);
     if (!this.payload || this.lastLoadedRange !== this.rangeDays) {
@@ -823,8 +807,8 @@ export class SettingsUsageInjector {
 
     this.loading = true;
     const requestedRange = this.rangeDays;
-    const section = document.getElementById(SECTION_ID);
-    if (section && !this.payload) {
+    const section = this.section;
+    if (section?.isConnected && !this.payload) {
       this.renderSection(section);
     }
 
@@ -838,8 +822,8 @@ export class SettingsUsageInjector {
       // Ignore IPC errors
     } finally {
       this.loading = false;
-      const currentSection = document.getElementById(SECTION_ID);
-      if (currentSection) {
+      const currentSection = this.section;
+      if (currentSection?.isConnected) {
         this.observer?.disconnect();
         try {
           this.renderSection(currentSection);
@@ -851,19 +835,12 @@ export class SettingsUsageInjector {
   }
 
   private readonly handleUnifiedRefreshClick = (event: MouseEvent): void => {
-    const section = document.getElementById(SECTION_ID);
+    const section = this.section;
     if (!section || !section.isConnected) return;
     const target = event.target instanceof Element ? event.target : null;
     const btn = target?.closest('button');
     if (!btn || section.contains(btn)) return;
-    let scope: HTMLElement | null = section.parentElement;
-    for (let depth = 0; depth < 4 && scope && scope !== document.body; depth++) {
-      if (scope.contains(btn)) break;
-      const next = scope.parentElement;
-      if (!next || this.isSettingsShell(next.textContent ?? '')) break;
-      scope = next;
-    }
-    if (!scope || !scope.contains(btn)) return;
+    if (!this.refreshScope?.contains(btn)) return;
     const label = `${btn.getAttribute('aria-label') ?? ''} ${btn.getAttribute('title') ?? ''} ${btn.textContent ?? ''}`;
     const isRefresh =
       /refresh|reload|刷新|重新加載|重新加载|更新|새로고침/i.test(label) ||
@@ -1394,7 +1371,7 @@ export class SettingsUsageInjector {
       seg.className = 'ha-models-seg';
       seg.style.flex = `${Math.max(weight, totalWeight * 0.012)} 1 0%`;
       seg.style.background = color;
-      seg.title = `${m.modelName} · ${sharePct.toFixed(1)}%`;
+      bindNativeTooltip(seg, `${m.modelName} · ${sharePct.toFixed(1)}%`);
       seg.addEventListener('mouseenter', () => setActive(idx));
       seg.addEventListener('mouseleave', () => setActive(null));
       stack.appendChild(seg);

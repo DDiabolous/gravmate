@@ -1483,9 +1483,9 @@ export class GeminiPetCompanion {
   }
 
   private resolveStateNativeFacing(sheet: CodexSheetData): PetIdleFacing {
-    if (this.state === 'drag') return sheet.rowFacing.pinched ?? sheet.defaultFacing;
+    if (this.state === 'drag') return sheet.rowFacing.drag ?? sheet.rowFacing.pinched ?? sheet.defaultFacing;
     if (this.state === 'think' || this.state === 'work') {
-      return sheet.rowFacing.working ?? sheet.defaultFacing;
+      return sheet.rowFacing[this.state] ?? sheet.rowFacing.working ?? sheet.defaultFacing;
     }
     return sheet.rowFacing[this.state] ?? sheet.defaultFacing;
   }

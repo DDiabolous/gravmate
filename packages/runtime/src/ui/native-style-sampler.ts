@@ -302,6 +302,19 @@ const CACHED_NATIVE_STYLES: Record<ColorScheme, NativeStyleSnapshot> = {
 };
 
 const TOOLTIP_STORAGE_KEY = 'gravmate:native-tooltip:v1';
+const CONTEXT_PANEL_SELECTOR = '[data-testid="context-usage-panel"]';
+const NATIVE_POPOVER_SELECTOR = '[data-popover-popup]';
+
+interface NativeContextPopoverMetrics {
+  backgroundColor: string;
+  backgroundImage: string;
+  backdropFilter: string;
+  color: string;
+  headingColor: string;
+  border: string;
+  borderRadius: string;
+  boxShadow: string;
+}
 
 function isNonEmptyBg(value: string | null | undefined): boolean {
   if (!value) return false;
@@ -317,6 +330,26 @@ function isHaElement(el: Element): boolean {
   );
 }
 
+function readContextPopoverMetrics(panel: HTMLElement): NativeContextPopoverMetrics | null {
+  const surface = panel.closest<HTMLElement>(NATIVE_POPOVER_SELECTOR);
+  if (!surface || isHaElement(surface) || !surface.checkVisibility({ visibilityProperty: true })) {
+    return null;
+  }
+
+  const style = getComputedStyle(surface);
+  const heading = panel.firstElementChild;
+  return {
+    backgroundColor: style.backgroundColor,
+    backgroundImage: style.backgroundImage,
+    backdropFilter: style.backdropFilter,
+    color: style.color,
+    headingColor: heading ? getComputedStyle(heading).color : style.color,
+    border: style.borderTop,
+    borderRadius: style.borderRadius,
+    boxShadow: style.boxShadow,
+  };
+}
+
 class NativeStyleSampler {
   private sampledTooltips: Partial<Record<ColorScheme, NativeTooltipMetrics>> = {};
   private tooltipObserver: MutationObserver | null = null;
@@ -330,6 +363,47 @@ class NativeStyleSampler {
     if (this.started || typeof document === 'undefined' || !document.body) return;
     this.started = true;
     this.ensureTooltipObserverIfNeeded();
+    this.observeContextPopover();
+  }
+
+  private observeContextPopover(): void {
+    const save = (globalThis as {
+      __GRAVMATE_SAVE_CONTEXT_STYLE__?: (scheme: ColorScheme, metrics: NativeContextPopoverMetrics) => void;
+    }).__GRAVMATE_SAVE_CONTEXT_STYLE__;
+    if (typeof save !== 'function') return;
+
+    const sampledSchemes = new Set<ColorScheme>();
+    let scheduled = false;
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        const scheme = this.getCurrentScheme();
+        if (sampledSchemes.has(scheme)) return;
+        const panel = document.querySelector<HTMLElement>(
+          `${NATIVE_POPOVER_SELECTOR} ${CONTEXT_PANEL_SELECTOR}`,
+        );
+        const metrics = panel && readContextPopoverMetrics(panel);
+        if (!metrics) return;
+        try {
+          save(scheme, metrics);
+          sampledSchemes.add(scheme);
+          if (sampledSchemes.size === 2) observer.disconnect();
+        } catch {
+          // Retry on the next opening if the cache could not be written.
+        }
+      });
+    };
+    const observer = new MutationObserver((records) => {
+      const panelAdded = records.some((record) => Array.from(record.addedNodes).some((node) =>
+        node instanceof HTMLElement &&
+        (node.matches(CONTEXT_PANEL_SELECTOR) || node.querySelector(CONTEXT_PANEL_SELECTOR)),
+      ));
+      if (panelAdded) schedule();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    schedule();
   }
 
   private ensureTooltipObserverIfNeeded(): void {

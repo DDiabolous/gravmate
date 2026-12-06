@@ -32,6 +32,7 @@ export interface MainWorldModelFamily {
 }
 
 export interface MainWorldSnapshot {
+  serviceReady: boolean;
   ready: boolean;
   user: MainWorldUserInfo | null;
   quotaGroups: MainWorldQuotaGroup[];
@@ -139,7 +140,7 @@ export function groupClientModelsIntoFamilies(
 
 const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
 (() => {
-  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 4) {
+  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 6) {
     return true;
   }
 
@@ -147,6 +148,8 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   let cachedGroups = [];
   let lastQuotaAt = 0;
   let quotaInflight = null;
+  let quotaOwner = '';
+  let quotaGeneration = 0;
 
   function getFiber(el) {
     if (!el || typeof el !== 'object') return null;
@@ -249,7 +252,14 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     return out;
   }
 
-  async function refreshQuota(service, force) {
+  async function refreshQuota(service, force, email) {
+    if (quotaOwner !== email) {
+      quotaOwner = email;
+      cachedGroups = [];
+      lastQuotaAt = 0;
+      quotaInflight = null;
+      quotaGeneration++;
+    }
     if (!service || typeof service.retrieveUserQuotaSummary !== 'function') {
       return cachedGroups;
     }
@@ -258,25 +268,27 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       return cachedGroups;
     }
     if (quotaInflight && !force) return quotaInflight;
+    const generation = ++quotaGeneration;
     quotaInflight = Promise.resolve()
       .then(() => service.retrieveUserQuotaSummary(force ? { forceRefresh: true } : {}))
       .then((reply) => {
         const raw = reply && reply.response ? reply.response.groups : (reply && reply.groups ? reply.groups : []);
         const parsed = normalizeQuotaGroups(raw);
+        if (generation !== quotaGeneration) return [];
         if (parsed.length > 0) {
           cachedGroups = parsed;
           lastQuotaAt = Date.now();
         }
         return cachedGroups;
       })
-      .catch(() => cachedGroups)
+      .catch(() => generation === quotaGeneration ? cachedGroups : [])
       .finally(() => {
-        quotaInflight = null;
+        if (generation === quotaGeneration) quotaInflight = null;
       });
     return quotaInflight;
   }
 
-  async function getSnapshot(forceQuota) {
+  async function getSnapshot(forceQuota, includeQuota) {
     const { store, service, cascadeCtx } = getContextObjects();
     if (!store && !service) {
       return { ready: false, user: null, quotaGroups: cachedGroups, selectedModelLabel: '', selectedModelId: '', rawModels: [] };
@@ -309,9 +321,10 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     const selectedModelLabel = String((sel && sel.label) || '');
     const selectedModelId = String((sel && sel.modelId) || '');
 
-    const quotaGroups = await refreshQuota(service, Boolean(forceQuota));
+    const quotaGroups = includeQuota && user && user.email ? await refreshQuota(service, Boolean(forceQuota), user.email.toLowerCase()) : [];
     return {
       ready: true,
+      serviceReady: Boolean(service),
       user,
       quotaGroups,
       selectedModelLabel,
@@ -364,7 +377,7 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       (state && state.userStatus && state.userStatus.cascadeModelConfigData && state.userStatus.cascadeModelConfigData.clientModelConfigs) || [];
 
     const targetCfg = clientConfigs.find((m) => m && m.modelId === targetModelId);
-    if (!targetCfg) return { ok: false };
+    if (!targetCfg || targetCfg.disabled) return { ok: false };
 
     // Walk up from model-selector-trigger or open model-selector-panel to find setSelectedModel
     const roots = [
@@ -397,10 +410,33 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     return { ok: false };
   }
 
+  function invalidateQuotaCache() {
+    quotaOwner = '';
+    cachedGroups = [];
+    lastQuotaAt = 0;
+    quotaInflight = null;
+    quotaGeneration++;
+    return true;
+  }
+
+  function navigateRoute(toPath) {
+    if (!toPath || typeof toPath !== 'string') return false;
+    const { router } = getContextObjects();
+    if (router && typeof router.navigate === 'function') {
+      try {
+        router.navigate({ to: toPath });
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   window.__haMainWorldBridge = {
-    version: 4,
+    version: 6,
     getSnapshot,
     selectModelById,
+    invalidateQuotaCache,
+    navigateRoute,
   };
   return true;
 })();
@@ -423,14 +459,15 @@ async function ensureMainWorldBridge(): Promise<ExecMainWorldFn | null> {
   return ready ? exec : null;
 }
 
-export async function fetchMainWorldSnapshot(forceQuota = false): Promise<MainWorldSnapshot | null> {
+export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = true): Promise<MainWorldSnapshot | null> {
   const exec = await ensureMainWorldBridge();
   if (!exec) return null;
   try {
     const raw = (await exec(
-      `window.__haMainWorldBridge ? window.__haMainWorldBridge.getSnapshot(${Boolean(forceQuota)}) : null`,
+      `window.__haMainWorldBridge ? window.__haMainWorldBridge.getSnapshot(${Boolean(forceQuota)}, ${Boolean(includeQuota)}) : null`,
     )) as {
       ready?: boolean;
+      serviceReady?: boolean;
       user?: MainWorldUserInfo | null;
       quotaGroups?: MainWorldQuotaGroup[];
       selectedModelLabel?: string;
@@ -441,6 +478,7 @@ export async function fetchMainWorldSnapshot(forceQuota = false): Promise<MainWo
     if (!raw || !raw.ready) return null;
     return {
       ready: true,
+      serviceReady: Boolean(raw.serviceReady),
       user: raw.user ?? null,
       quotaGroups: Array.isArray(raw.quotaGroups) ? raw.quotaGroups : [],
       selectedModelLabel: raw.selectedModelLabel ?? '',
@@ -469,5 +507,29 @@ export async function applyMainWorldModelById(
     };
   } catch {
     return { ok: false };
+  }
+}
+
+export async function invalidateMainWorldQuotaCache(): Promise<void> {
+  const exec = await ensureMainWorldBridge();
+  if (!exec) return;
+  try {
+    await exec('window.__haMainWorldBridge && window.__haMainWorldBridge.invalidateQuotaCache()');
+  } catch {
+    // Ignore bridge errors
+  }
+}
+
+export async function navigateMainWorldRoute(toPath: string): Promise<boolean> {
+  if (!toPath) return false;
+  const exec = await ensureMainWorldBridge();
+  if (!exec) return false;
+  try {
+    const ok = await exec(
+      `window.__haMainWorldBridge ? window.__haMainWorldBridge.navigateRoute(${JSON.stringify(toPath)}) : false`,
+    );
+    return Boolean(ok);
+  } catch {
+    return false;
   }
 }

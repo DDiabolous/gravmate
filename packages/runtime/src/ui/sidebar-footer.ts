@@ -1,3 +1,7 @@
+import { AccountPanel } from './account-panel.ts';
+import { accountManager, EVENT_ACCOUNTS_CHANGED } from './account-switch.ts';
+import { createSingleQuotaRing } from './quota-rings.ts';
+import { bindNativeTooltip } from './native-tooltip.ts';
 import {
   fetchMainWorldSnapshot,
   type MainWorldQuotaGroup,
@@ -198,13 +202,12 @@ html[${HTML_TAB_JUMP_ATTR}="true"] [aria-modal="true"] {
   user-select: none;
 }
 #${FOOTER_ID} .ha-sb-quota-card {
-  margin: 4px 6px;
-  padding: 8px 8px;
+  margin: 4px var(--ha-sb-inset-x, 2px);
+  padding: 6px 8px;
   border-radius: 10px;
   background: transparent;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   cursor: pointer;
   transition: background 0.15s ease;
 }
@@ -318,6 +321,59 @@ html[${HTML_TAB_JUMP_ATTR}="true"] [aria-modal="true"] {
   font-size: 10px;
   opacity: 0.46;
 }
+#${FOOTER_ID} .ha-sb-quota-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+#${FOOTER_ID} .ha-sb-quota-cell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 0;
+  min-width: 0;
+  background: transparent;
+}
+#${FOOTER_ID} .ha-sb-quota-nums {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#${FOOTER_ID} .ha-sb-quota-num-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+#${FOOTER_ID} .ha-sb-quota-num-lbl {
+  opacity: 0.48;
+  min-width: 16px;
+  white-space: nowrap;
+}
+#${FOOTER_ID} .ha-sb-quota-num-pct {
+  font-weight: 600;
+  opacity: 0.86;
+  min-width: 30px;
+  text-align: right;
+  white-space: nowrap;
+}
+#${FOOTER_ID} .ha-sb-quota-num-pct[data-level="warn"] {
+  color: #d97706;
+  opacity: 1;
+}
+html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-quota-num-pct[data-level="warn"] {
+  color: #fbbf24;
+}
+#${FOOTER_ID} .ha-sb-quota-num-pct[data-level="danger"] {
+  color: #dc2626;
+  opacity: 1;
+}
+html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-quota-num-pct[data-level="danger"] {
+  color: #f87171;
+}
 #${FOOTER_ID} .ha-sb-quota-empty {
   font-size: 11.5px;
   opacity: 0.55;
@@ -382,12 +438,12 @@ html[${HTML_TAB_JUMP_ATTR}="true"] [aria-modal="true"] {
   flex-direction: column;
   min-width: 0;
   flex: 1;
-  gap: 1px;
+  gap: 3px;
 }
 #${FOOTER_ID} .ha-sb-account-name-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 #${FOOTER_ID} .ha-sb-account-name {
@@ -399,14 +455,78 @@ html[${HTML_TAB_JUMP_ATTR}="true"] [aria-modal="true"] {
   text-overflow: ellipsis;
 }
 #${FOOTER_ID} .ha-sb-plan-pill {
-  font-size: 9.5px;
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 15px;
+  box-sizing: border-box;
+  font-size: 8.5px;
   font-weight: 600;
-  line-height: 1.2;
-  padding: 1px 5px;
-  border-radius: 9999px;
-  background: color-mix(in srgb, #3b82f6 12%, transparent);
-  color: color-mix(in srgb, #3b82f6 82%, currentColor);
+  line-height: 1;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(24, 24, 27, 0.12);
+  background: linear-gradient(180deg, #2c2c30 0%, #18181b 100%);
+  color: #f4f4f5;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.12);
   flex-shrink: 0;
+}
+html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-plan-pill {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.07) 100%);
+  color: #e4e4e7;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+}
+#${FOOTER_ID} .ha-sb-plan-pill[data-plan="ultra"] {
+  border-color: rgba(232, 195, 114, 0.52);
+  background: linear-gradient(145deg, #1d1a16 0%, #2d2417 55%, #141210 100%);
+  color: #edd08a;
+  letter-spacing: 0.10em;
+  padding: 0 5.5px;
+  text-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 188, 0.22),
+    0 1px 2.5px rgba(0, 0, 0, 0.22);
+}
+html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-plan-pill[data-plan="ultra"] {
+  border-color: rgba(242, 204, 118, 0.60);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 188, 0.24),
+    0 0 8px rgba(245, 158, 11, 0.18),
+    0 1px 3px rgba(0, 0, 0, 0.35);
+}
+#${FOOTER_ID} .ha-sb-plan-pill[data-plan="ultra"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 22%,
+    rgba(254, 243, 199, 0.34) 48%,
+    rgba(255, 255, 255, 0.48) 52%,
+    transparent 74%
+  );
+  transform: translateX(-140%);
+  animation: ha-sb-ultra-shimmer 6s ease-in-out infinite;
+}
+@keyframes ha-sb-ultra-shimmer {
+  0%, 72% { transform: translateX(-140%); }
+  100% { transform: translateX(150%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #${FOOTER_ID} .ha-sb-plan-pill[data-plan="ultra"]::after {
+    animation: none;
+    display: none;
+  }
 }
 #${FOOTER_ID} .ha-sb-account-email {
   font-size: 10.5px;
@@ -492,9 +612,32 @@ export class SidebarFooterInjector {
   private pendingSync = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private refreshing = false;
+  private refreshGeneration = 0;
   private quotaCache: QuotaCacheSnapshot | null = null;
   private accountCache: AccountCacheSnapshot | null = null;
   private hasAuthoritativePlan = false;
+
+  private readonly accountPanel = new AccountPanel(
+    (key, params) => this.t(key, params),
+    () => this.openSettings('account'),
+    () => {
+      this.quotaCache = null;
+      this.hasAuthoritativePlan = false;
+      saveJson(QUOTA_STORAGE_KEY, null);
+      void this.refreshFromMainWorld(true);
+    },
+  );
+
+  private readonly handleAccountsChanged = (event: Event): void => {
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    if (detail?.switchedAccount) {
+      this.quotaCache = null;
+      this.hasAuthoritativePlan = false;
+      saveJson(QUOTA_STORAGE_KEY, null);
+      void this.refreshFromMainWorld(true);
+    }
+    this.rerenderIfMounted();
+  };
 
   constructor(initialConfig: RuntimeConfig) {
     this.config = { ...initialConfig };
@@ -504,6 +647,7 @@ export class SidebarFooterInjector {
 
   public start(): void {
     this.ensureStyle();
+    window.addEventListener(EVENT_ACCOUNTS_CHANGED, this.handleAccountsChanged);
     window.addEventListener(EVENT_QUOTA_SCRAPED, this.handleExternalQuota as EventListener);
     window.addEventListener(EVENT_PLAN_SCRAPED, this.handleExternalPlan as EventListener);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
@@ -553,12 +697,14 @@ export class SidebarFooterInjector {
   };
 
   private readonly handleExternalQuota = (event: CustomEvent<QuotaGroupSnapshot[]>): void => {
+    if (accountManager.switching) return;
     const groups = event.detail;
     if (!Array.isArray(groups) || groups.length === 0) return;
     this.applyQuotaGroups(groups);
   };
 
   private readonly handleExternalPlan = (event: CustomEvent<string>): void => {
+    if (accountManager.switching) return;
     if (this.hasAuthoritativePlan || this.accountCache?.plan) return;
     const plan = typeof event.detail === 'string' ? shortenPlanName(event.detail) : '';
     if (!plan) return;
@@ -574,15 +720,24 @@ export class SidebarFooterInjector {
   };
 
   private async refreshFromMainWorld(forceQuota: boolean): Promise<void> {
-    if (this.refreshing && !forceQuota) return;
+    if ((this.refreshing && !forceQuota) || accountManager.switching) return;
+    const generation = ++this.refreshGeneration;
     this.refreshing = true;
     this.setSpinning(forceQuota);
     try {
       const snap = await fetchMainWorldSnapshot(forceQuota);
-      if (!snap) return;
+      if (!snap || accountManager.switching || generation !== this.refreshGeneration) return;
 
       let changed = false;
       if (snap.user && (snap.user.email || snap.user.name)) {
+        const emailChanged = Boolean(snap.user.email && snap.user.email.toLowerCase() !== this.accountCache?.email?.toLowerCase());
+        if (emailChanged) {
+          this.quotaCache = null;
+          this.accountCache = null;
+          this.hasAuthoritativePlan = false;
+          saveJson(QUOTA_STORAGE_KEY, null);
+          changed = true;
+        }
         const authoritativePlan = shortenPlanName(snap.user.plan);
         if (authoritativePlan) {
           this.hasAuthoritativePlan = true;
@@ -594,6 +749,15 @@ export class SidebarFooterInjector {
           avatarUrl: snap.user.avatarUrl || this.accountCache?.avatarUrl || '',
           updatedAt: Date.now(),
         };
+        if (nextAcc.email) {
+          void accountManager.autoEnrollCurrent({
+            email: nextAcc.email,
+            name: nextAcc.name,
+            avatarUrl: nextAcc.avatarUrl,
+            plan: nextAcc.plan,
+            planId: snap.user.planId,
+          });
+        }
         const prevKey = `${this.accountCache?.name}|${this.accountCache?.email}|${this.accountCache?.plan}|${this.accountCache?.avatarUrl}`;
         const nextKey = `${nextAcc.name}|${nextAcc.email}|${nextAcc.plan}|${nextAcc.avatarUrl}`;
         if (prevKey !== nextKey) {
@@ -618,8 +782,10 @@ export class SidebarFooterInjector {
         this.rerenderIfMounted();
       }
     } finally {
-      this.refreshing = false;
-      this.setSpinning(false);
+      if (generation === this.refreshGeneration) {
+        this.refreshing = false;
+        this.setSpinning(false);
+      }
     }
   }
 
@@ -737,6 +903,18 @@ export class SidebarFooterInjector {
     if (footer.parentElement !== mountParent || mountParent.lastElementChild !== footer) {
       mountParent.appendChild(footer);
     }
+    this.syncSidebarHorizontalInset(footer);
+  }
+
+  private syncSidebarHorizontalInset(footer: HTMLElement): void {
+    const footerRect = footer.getBoundingClientRect();
+    if (footerRect.width < 120) return;
+    const convRow = document.querySelector<HTMLElement>('[data-testid^="conversation-row-"]');
+    if (!convRow) return;
+    const rowRect = convRow.getBoundingClientRect();
+    if (rowRect.width < 80 || rowRect.right > footerRect.right + 4) return;
+    const rightInset = Math.max(0, Math.min(16, Math.round(footerRect.right - rowRect.right)));
+    footer.style.setProperty('--ha-sb-inset-x', `${rightInset}px`);
   }
 
   private openSettings(section?: 'models' | 'account'): void {
@@ -763,11 +941,19 @@ export class SidebarFooterInjector {
     const accountName = this.accountCache?.name?.toLowerCase() ?? '';
 
     const findTab = (): HTMLElement | null => {
-      const candidates = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '[role="dialog"] button, [role="dialog"] [role="button"], nav button, nav a, [role="tab"], aside button, button',
-        ),
-      ).filter((el) => !el.closest(`#${FOOTER_ID}`));
+      const dialogs = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="dialog"], dialog[open], [aria-modal="true"]'),
+      ).filter((d) => !d.closest('[data-ha-ignore]') && !d.hasAttribute('data-ha-ignore'));
+      if (dialogs.length === 0) return null;
+
+      const candidates: HTMLElement[] = [];
+      for (const dialog of dialogs) {
+        candidates.push(
+          ...Array.from(
+            dialog.querySelectorAll<HTMLElement>('button, a, [role="button"], [role="tab"]'),
+          ).filter((el) => !el.closest('[data-ha-ignore]')),
+        );
+      }
 
       return (
         candidates.find((el) => {
@@ -778,11 +964,7 @@ export class SidebarFooterInjector {
             if (accountEmail && lower.includes(accountEmail)) return true;
             if (accountPrefix && lower.includes(accountPrefix) && lower.includes('@')) return true;
             if (accountName && lower.includes(accountName) && el.querySelector('img')) return true;
-            if (
-              el.closest('[role="dialog"]') &&
-              lower.includes('@') &&
-              el.querySelector('img, svg, span')
-            ) {
+            if (lower.includes('@') && el.querySelector('img, svg, span')) {
               return true;
             }
           }
@@ -817,19 +999,19 @@ export class SidebarFooterInjector {
       tab.click();
       jumpObserver?.disconnect();
       jumpObserver = null;
-      if (section === 'models') {
-        // Wait up to a few frames for SettingsUsageInjector to mount & apply order before revealing
+      if (section === 'models' || section === 'account') {
+        const waitId = section === 'models' ? 'ha-settings-usage-section' : 'ha-settings-accounts-section';
         let frames = 0;
-        const waitUsageMount = () => {
+        const waitSectionMount = () => {
           frames += 1;
-          if (document.getElementById('ha-settings-usage-section') || frames >= 8) {
+          if (document.getElementById(waitId) || frames >= 10) {
             clearTimeout(safetyTimer);
             cleanup();
             return;
           }
-          requestAnimationFrame(waitUsageMount);
+          requestAnimationFrame(waitSectionMount);
         };
-        requestAnimationFrame(waitUsageMount);
+        requestAnimationFrame(waitSectionMount);
       } else {
         // Reveal right after React commits the target tab on the next animation frame
         requestAnimationFrame(() => {
@@ -869,10 +1051,6 @@ export class SidebarFooterInjector {
       : item.resetText
         ? formatCompactCountdown(parseResetDurationMs(item.resetText) ?? 0)
         : '';
-
-    row.title = compactReset
-      ? `${label}: ${item.pctLeft}% · ${compactReset}`
-      : `${label}: ${item.pctLeft}%`;
 
     const meta = document.createElement('div');
     meta.className = 'ha-sb-limit-meta';
@@ -918,48 +1096,15 @@ export class SidebarFooterInjector {
     quotaCard.className = 'ha-sb-quota-card';
     quotaCard.setAttribute('role', 'button');
     quotaCard.setAttribute('tabindex', '0');
-    quotaCard.title = this.t('sidebar.quota.openSettings');
+    quotaCard.setAttribute('aria-label', this.t('sidebar.quota.openSettings'));
+    bindNativeTooltip(quotaCard);
     quotaCard.addEventListener('click', () => this.openSettings('models'));
     quotaCard.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        this.openSettings('models');
+        quotaCard.click();
       }
     });
-
-    const head = document.createElement('div');
-    head.className = 'ha-sb-quota-head';
-    const title = document.createElement('span');
-    title.className = 'ha-sb-quota-title';
-    title.textContent = this.t('sidebar.quota.title');
-
-    const refreshBtn = document.createElement('button');
-    refreshBtn.type = 'button';
-    refreshBtn.className = 'ha-sb-refresh-btn';
-    refreshBtn.title = this.t('usage.refresh');
-    refreshBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void this.refreshFromMainWorld(true);
-    });
-
-    const refreshSvg = document.createElementNS(svgNS, 'svg');
-    refreshSvg.setAttribute('width', '12');
-    refreshSvg.setAttribute('height', '12');
-    refreshSvg.setAttribute('viewBox', '0 0 24 24');
-    refreshSvg.setAttribute('fill', 'none');
-    refreshSvg.setAttribute('stroke', 'currentColor');
-    refreshSvg.setAttribute('stroke-width', '2.1');
-    refreshSvg.setAttribute('stroke-linecap', 'round');
-    refreshSvg.setAttribute('stroke-linejoin', 'round');
-    const rPath1 = document.createElementNS(svgNS, 'path');
-    rPath1.setAttribute('d', 'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8');
-    const rPath2 = document.createElementNS(svgNS, 'path');
-    rPath2.setAttribute('d', 'M21 3v5h-5');
-    refreshSvg.append(rPath1, rPath2);
-    refreshBtn.appendChild(refreshSvg);
-
-    head.append(title, refreshBtn);
-    quotaCard.appendChild(head);
 
     const groups = this.quotaCache?.groups ?? [];
     if (groups.length === 0) {
@@ -968,26 +1113,74 @@ export class SidebarFooterInjector {
       empty.textContent = this.t('sidebar.quota.syncHint');
       quotaCard.appendChild(empty);
     } else {
-      const groupsWrap = document.createElement('div');
-      groupsWrap.className = 'ha-sb-quota-groups';
-      for (const g of groups) {
-        const gEl = document.createElement('div');
-        gEl.className = 'ha-sb-quota-group';
+      const grid = document.createElement('div');
+      grid.className = 'ha-sb-quota-grid';
+      const weekShort =
+        this.config.locale === 'zh-CN'
+          ? '周'
+          : this.config.locale === 'zh-TW'
+            ? '週'
+            : this.config.locale === 'ja-JP'
+              ? '週'
+              : this.config.locale === 'ko-KR'
+                ? '주'
+                : '7d';
 
-        const gName = document.createElement('div');
-        gName.className = 'ha-sb-group-name';
-        gName.textContent = this.resolveGroupTitle(g);
-        gEl.appendChild(gName);
+      const buildCell = (kind: 'gemini' | 'claude-gpt') => {
+        const snapGroup = groups.find((g) => g.id === kind) ?? null;
+        const mwGroup = snapGroup
+          ? {
+              id: snapGroup.id,
+              displayName: snapGroup.displayName || '',
+              fiveHour: snapGroup.fiveHour
+                ? { pctLeft: snapGroup.fiveHour.pctLeft, resetAtMs: snapGroup.fiveHour.resetAtMs ?? null }
+                : null,
+              weekly: snapGroup.weekly
+                ? { pctLeft: snapGroup.weekly.pctLeft, resetAtMs: snapGroup.weekly.resetAtMs ?? null }
+                : null,
+            }
+          : null;
 
-        if (g.fiveHour) {
-          gEl.appendChild(this.createLimitRow(this.t('sidebar.quota.fiveHour'), g.fiveHour));
-        }
-        if (g.weekly) {
-          gEl.appendChild(this.createLimitRow(this.t('sidebar.quota.weekly'), g.weekly));
-        }
-        groupsWrap.appendChild(gEl);
-      }
-      quotaCard.appendChild(groupsWrap);
+        const cell = document.createElement('div');
+        cell.className = 'ha-sb-quota-cell';
+
+        const ring = createSingleQuotaRing(kind, mwGroup, {
+          size: 26,
+          locale: this.config.locale,
+        });
+        cell.appendChild(ring);
+
+        const nums = document.createElement('div');
+        nums.className = 'ha-sb-quota-nums';
+
+        const addNumRow = (lblText: string, limit: QuotaLimitItem | null) => {
+          const r = document.createElement('div');
+          r.className = 'ha-sb-quota-num-row';
+          const lbl = document.createElement('span');
+          lbl.className = 'ha-sb-quota-num-lbl';
+          lbl.textContent = lblText;
+          const pct = document.createElement('span');
+          pct.className = 'ha-sb-quota-num-pct';
+          if (limit) {
+            pct.dataset.level = limit.pctLeft > 40 ? 'ok' : limit.pctLeft > 15 ? 'warn' : 'danger';
+            pct.textContent = `${limit.pctLeft}%`;
+          } else {
+            pct.style.opacity = '0.36';
+            pct.textContent = '—';
+          }
+          r.append(lbl, pct);
+          nums.appendChild(r);
+        };
+
+        addNumRow('5h', snapGroup?.fiveHour ?? null);
+        addNumRow(weekShort, snapGroup?.weekly ?? null);
+
+        cell.appendChild(nums);
+        return cell;
+      };
+
+      grid.append(buildCell('gemini'), buildCell('claude-gpt'));
+      quotaCard.appendChild(grid);
     }
 
     // 2. Real-time Account Info + Native Settings Proxy Bar
@@ -997,8 +1190,21 @@ export class SidebarFooterInjector {
     const accountBtn = document.createElement('button');
     accountBtn.type = 'button';
     accountBtn.className = 'ha-sb-account-btn';
-    accountBtn.title = this.t('sidebar.account.openAccount');
-    accountBtn.addEventListener('click', () => this.openSettings('account'));
+    bindNativeTooltip(accountBtn, this.t('sidebar.account.manage'));
+    accountBtn.addEventListener('click', () => {
+      const liveGroups = (this.quotaCache?.groups ?? []).map((g) => ({
+        id: g.id,
+        displayName: g.displayName || '',
+        fiveHour: g.fiveHour ? { pctLeft: g.fiveHour.pctLeft, resetAtMs: g.fiveHour.resetAtMs ?? null } : null,
+        weekly: g.weekly ? { pctLeft: g.weekly.pctLeft, resetAtMs: g.weekly.resetAtMs ?? null } : null,
+      }));
+      this.accountPanel.toggle(
+        accountBtn,
+        this.accountCache
+          ? { ...this.accountCache, quotaGroups: liveGroups, locale: this.config.locale }
+          : null,
+      );
+    });
 
     const avatar = document.createElement('span');
     avatar.className = 'ha-sb-avatar';
@@ -1033,6 +1239,7 @@ export class SidebarFooterInjector {
     if (this.accountCache?.plan) {
       const planPill = document.createElement('span');
       planPill.className = 'ha-sb-plan-pill';
+      planPill.dataset.plan = this.accountCache.plan.trim().toLowerCase();
       planPill.textContent = this.accountCache.plan;
       nameRow.appendChild(planPill);
     }
@@ -1045,13 +1252,23 @@ export class SidebarFooterInjector {
       meta.appendChild(emailSpan);
     }
 
+    if (accountManager.switching) {
+      const status = document.createElement('span');
+      status.className = 'ha-sb-account-email';
+      status.setAttribute('role', 'status');
+      status.textContent = this.t('sidebar.account.switch.switching', {
+        email: accountManager.switchingEmail || '',
+      });
+      bindNativeTooltip(status, status.textContent);
+      meta.appendChild(status);
+    }
     accountBtn.append(avatar, meta);
 
     const settingsBtn = document.createElement('button');
     settingsBtn.type = 'button';
     settingsBtn.className = 'ha-sb-settings-btn';
-    settingsBtn.title = this.t('sidebar.account.settings');
     settingsBtn.setAttribute('aria-label', this.t('sidebar.account.settings'));
+    bindNativeTooltip(settingsBtn);
     settingsBtn.addEventListener('click', () => this.openSettings());
 
     const gearSvg = document.createElementNS(svgNS, 'svg');
@@ -1078,5 +1295,6 @@ export class SidebarFooterInjector {
 
     accountBar.append(accountBtn, settingsBtn);
     container.append(quotaCard, accountBar);
+    this.accountPanel.sync(accountBtn);
   }
 }

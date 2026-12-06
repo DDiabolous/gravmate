@@ -71,13 +71,13 @@
 | `splash.type` | No | `"media"` \| `"builtin"` |
 | `splash.file` | If `media` | Relative path inside zip (`.mp4/.webm/.gif/.webp/.png/.jpg/.jpeg/.avif`, `<= 50 MB`) |
 | `splash.playMode` | No | `"full"` (play to completion, default) \| `"until-ready"` (dissolve when app ready) |
-| `splash.preset` | If `builtin` | `"default" \| "gemini" \| "aurora" \| "orbit" \| "forest" \| "amber" \| "prism" \| "minimal"` |
+| `splash.preset` | If `builtin` | `"default" \| "gemini" \| "aurora" \| "sakura" \| "forest" \| "amber" \| "prism" \| "minimal"` |
 | `background.type` | No | `"image"` \| `"builtin"` \| `"none"` |
 | `background.lightFile` / `darkFile` / `file` | If `image` | Relative path (`<= 15 MB`); `lightFile`/`darkFile` override `file` per color scheme |
 | `background.opacity` | No | Number `0.05` – `0.85` (default `0.26`) |
 | `background.blur` | No | Number `0` – `24` px (default `0`) |
-| `background.ambientOrbs` | No | Boolean — enable slow drifting ambient glow clouds (default `false` for custom image themes; `true` for `aurora`/`forest`/`amber`, `false` for `gemini`/`orbit`) |
-| `composer.style` | No | `"default" \| "starlight" \| "aurora" \| "orbit" \| "forest" \| "amber" \| "custom" \| "image"` |
+| `background.ambientOrbs` | No | Boolean — enable slow drifting ambient glow clouds (default `false` for custom image themes; `true` for `aurora`/`sakura`/`forest`/`amber`, `false` for `gemini`) |
+| `composer.style` | No | `"default" \| "starlight" \| "aurora" \| "sakura" \| "forest" \| "amber" \| "custom" \| "image"` |
 | `composer.colors` | No | Array of 2–5 hex colors for flowing border gradient |
 | `composer.frameImage` | No | 9-slice border PNG/WebP (`frameSlice` default `28`, `frameWidth` default `14`, `frameOutset` default `6`) |
 | `composer.corners` | No | `{ tl?, tr?, bl?, br?, size? }` (`size` default `28` px) |

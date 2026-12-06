@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "version": "1.1.0",
+  "generatedAt": "2026-12-06T16:31:03.559Z",
+  "locales": {
+    "zh-CN": {
+      "sha256": "fa9e995056f49181b41123aee995e8af8ecdb03e0822aa69786b762bba5235d3",
+      "file": "zh-CN.json"
+    },
+    "zh-TW": {
+      "sha256": "dce9d5a6d4f0fef005aa410ce33e26f5d188fc9d596da9cebb5fd9ce643e6963",
+      "file": "zh-TW.json"
+    },
+    "ja-JP": {
+      "sha256": "24b7d8a8e275773f10205e8580368c55f209e35193232ee9f0d3bb07a2e2ad35",
+      "file": "ja-JP.json"
+    },
+    "ko-KR": {
+      "sha256": "ce8d3232bb4da61c1d35fa53c87d1b49aba0e73fe59e225e384de599fe31ef59",
+      "file": "ko-KR.json"
+    }
+  },
+  "menuLabels": {
+    "sha256": "97fdaf3094da4921f45b63792ad929c8001b06a7a78f1a388e46cbbd8eb107b1",
+    "file": "menu-labels.json"
+  }
+}

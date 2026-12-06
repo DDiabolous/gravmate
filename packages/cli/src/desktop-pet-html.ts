@@ -415,8 +415,8 @@ export const DESKTOP_PET_HTML = `<!DOCTYPE html>
     function resolveRowFacing() {
       if (!codexSheet) return 'front';
       const rf = codexSheet.rowFacing || {};
-      if (state === 'drag') return rf.pinched || codexSheet.defaultFacing;
-      if (state === 'think' || state === 'work') return rf.working || codexSheet.defaultFacing;
+      if (state === 'drag') return rf.drag || rf.pinched || codexSheet.defaultFacing;
+      if (state === 'think' || state === 'work') return rf[state] || rf.working || codexSheet.defaultFacing;
       return rf[state] || codexSheet.defaultFacing;
     }
 

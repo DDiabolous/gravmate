@@ -9,6 +9,7 @@ export class I18nEngine {
   private matcher: TextMatcher;
 
   private observer: MutationObserver | null = null;
+  private rootNode: Node | null = null;
   private enabled = true;
 
   // Track active nodes so we can restore original English instantly on disable
@@ -29,6 +30,7 @@ export class I18nEngine {
   start(root: Node = document.body): void {
     if (!root) return;
     this.stop();
+    this.rootNode = root;
 
     this.rescan(root);
 
@@ -92,12 +94,24 @@ export class I18nEngine {
     this.rescan();
   }
 
+  /** Hot-reload an updated bundle for the active locale (or switch if locale differs). */
+  updateBundle(bundle: LocaleBundle, root?: Node): void {
+    if (this.matcher.locale !== bundle.locale) {
+      this.setLocale(bundle);
+      return;
+    }
+    if (this.enabled) this.restoreAll();
+    this.matcher = new TextMatcher(bundle);
+    this.rescan(root);
+  }
+
   getLocale(): string {
     return this.matcher.locale;
   }
 
-  rescan(root: Node = document.body): void {
+  rescan(root: Node = this.rootNode ?? document.body): void {
     if (!root || !this.enabled) return;
+    this.rootNode = root;
     this.walkAndTranslate(root);
   }
 

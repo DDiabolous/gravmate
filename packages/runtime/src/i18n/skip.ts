@@ -39,10 +39,13 @@ const MODEL_MENU_SCOPE_SELECTOR = [
   '[data-testid="sidecar-model-option"]',
   '[id^="orchestrator-picker-"]',
 ].join(',');
+const ONBOARDING_DATA_NOTICE_SELECTOR =
+  'span:has(> a[href="https://antigravity.google/terms"]):has(> a[href="https://policies.google.com/privacy"])';
 
 export function resolveElementScope(el: Element | null): string | undefined {
   if (!el) return undefined;
   if (el.closest(MODEL_MENU_SCOPE_SELECTOR)) return 'model-selector';
+  if (el.matches(ONBOARDING_DATA_NOTICE_SELECTOR)) return 'onboarding-data-notice';
   return undefined;
 }
 

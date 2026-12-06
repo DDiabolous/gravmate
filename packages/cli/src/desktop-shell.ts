@@ -1,8 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   APPEARANCE_IPC_MARKER,
   buildMainProcessAppearanceIpcSnippet,
   patchLoadingOverlaySource,
 } from './appearance-ipc.ts';
+import { installAccountSwitchIpc } from './account-switch-ipc.ts';
+import {
+  LOCALE_HOT_UPDATE_BLOCK_RE,
+  LOCALE_HOT_UPDATE_IPC_MARKER,
+  buildMainProcessLocaleHotUpdateIpcSnippet,
+} from './locale-hot-update-ipc.ts';
 import { prependProxyBootstrapToMain } from './network-proxy-ipc.ts';
 import { buildMainProcessUsageIpcSnippet } from './session-usage-ipc.ts';
 import { DESKTOP_SHELL_DATA } from './desktop-shell-data.ts';
@@ -31,16 +39,62 @@ function menuLocaleFragments(locale: string) {
   };
 }
 
+function readBuiltinGeneratedAt(): string {
+  const candidates = [
+    path.resolve(import.meta.dirname, '../../locales-dist/manifest.json'),
+    path.resolve(import.meta.dirname, '../locales-dist/manifest.json'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { generatedAt?: string };
+        if (typeof parsed?.generatedAt === 'string') return parsed.generatedAt;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return '1970-01-01T00:00:00.000Z';
+}
+
 function buildMenuHelper(locale: string): string {
   const data = DESKTOP_SHELL_DATA[locale]!;
   const f = data.menuFragments ?? {};
   const aboutPrefix = `${f.about ?? data.menuLabels.About ?? '关于'} `;
   const hidePrefix = `${f.hide ?? '隐藏'} `;
   const quitPrefix = `${f.quit ?? data.menuLabels.Quit ?? '退出'} `;
+  const builtinGeneratedAt = readBuiltinGeneratedAt();
   return `
+function gravmateLoadExternalMenuLabels(locale, builtinGeneratedAt) {
+    try {
+        const fsMod = require('node:fs');
+        const osMod = require('node:os');
+        const pathMod = require('node:path');
+        const home = process.env.GRAVMATE_HOME_DIR || pathMod.join(osMod.homedir(), '.gravmate');
+        const localesDir = pathMod.join(home, 'locales');
+        const manifestPath = pathMod.join(localesDir, 'manifest.json');
+        const menuPath = pathMod.join(localesDir, 'menu-labels.json');
+        if (!fsMod.existsSync(manifestPath) || !fsMod.existsSync(menuPath)) return null;
+        const manifest = JSON.parse(fsMod.readFileSync(manifestPath, 'utf8'));
+        const cachedMs = Date.parse(manifest && manifest.generatedAt);
+        const builtinMs = Date.parse(builtinGeneratedAt);
+        if (!Number.isFinite(cachedMs) || cachedMs <= (Number.isFinite(builtinMs) ? builtinMs : 0)) return null;
+        const allMenu = JSON.parse(fsMod.readFileSync(menuPath, 'utf8'));
+        const entry = allMenu && allMenu[locale];
+        return entry && entry.menuLabels && typeof entry.menuLabels === 'object' ? entry.menuLabels : null;
+    } catch {
+        return null;
+    }
+}
 function gravmateLocalizeMenu(menu) {
     const name = electron_1.app.name;
     const labels = new Map(Object.entries(${JSON.stringify(data.menuLabels)}));
+    const extLabels = gravmateLoadExternalMenuLabels(${JSON.stringify(locale)}, ${JSON.stringify(builtinGeneratedAt)});
+    if (extLabels) {
+        for (const [k, v] of Object.entries(extLabels)) {
+            if (typeof v === 'string' && v) labels.set(k, v);
+        }
+    }
     labels.set('About ' + name, '${aboutPrefix}' + name);
     labels.set('Hide ' + name, '${hidePrefix}' + name);
     labels.set('Quit ' + name, '${quitPrefix}' + name);
@@ -115,7 +169,7 @@ export function localizeDesktopShell(file: string, source: string, locale?: stri
     source = source.replaceAll(english, () => localized);
   }
   if (file === 'dist/main.js') {
-    source = prependProxyBootstrapToMain(source);
+    source = installAccountSwitchIpc(prependProxyBootstrapToMain(source));
     source = source.replace(USAGE_IPC_BLOCK_RE, '');
     if (!source.includes('__GRAVMATE_USAGE_IPC_INSTALLED__')) {
       source += buildMainProcessUsageIpcSnippet();
@@ -123,6 +177,10 @@ export function localizeDesktopShell(file: string, source: string, locale?: stri
     source = source.replace(APPEARANCE_IPC_BLOCK_RE, '');
     if (!source.includes(APPEARANCE_IPC_MARKER)) {
       source += buildMainProcessAppearanceIpcSnippet();
+    }
+    source = source.replace(LOCALE_HOT_UPDATE_BLOCK_RE, '');
+    if (!source.includes(LOCALE_HOT_UPDATE_IPC_MARKER)) {
+      source += buildMainProcessLocaleHotUpdateIpcSnippet();
     }
   }
   return source;

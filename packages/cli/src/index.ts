@@ -10,6 +10,7 @@ import {
 } from './autostart.ts';
 import { listGravMatePets, syncCodexPetsToGravMate } from './codex-pet-sync.ts';
 import { applyPatch, getStatus, inspectApp, restorePatch, syncRuntime } from './patcher.ts';
+import { restartAntigravityOnWindows } from './windows-restart.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -102,10 +103,26 @@ program
       console.log('\n提示: 可在「设置 → 外观」中随时切换简体中文 / 繁體中文 / English / 日本語 / 한국어。');
       console.log('窗口内语言即时切换；桌面菜单与弹窗由本次 --locale 决定，切换需重新 apply。');
       if (process.platform === 'darwin') {
-        console.log('注意: macOS 修改 .app 内资源可能影响应用原有签名；如需还原，随时运行 ha restore。');
-      } else {
-        console.log('提示: 如需还原原始应用文件，随时运行 ha restore。');
+        console.log('注意: macOS 修改 .app 内资源可能影响应用原有签名。');
       }
+      const runFromSource = process.env.npm_package_name === 'gravmate-monorepo'
+        && process.env.npm_lifecycle_event === 'gravmate';
+      const restoreCommand = runFromSource ? 'npm run gravmate -- restore' : 'gravmate restore';
+      console.log(`提示: 如需还原原始应用文件，请完全退出 Antigravity 后运行 ${restoreCommand}。`);
+    } catch (err) {
+      console.error(`错误: ${(err as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command('restart')
+  .description('正常退出并重新打开 Antigravity，未运行时直接打开（Windows）')
+  .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
+  .action((opts: { appPath?: string }) => {
+    try {
+      const { restarted } = restartAntigravityOnWindows(opts.appPath);
+      console.log(restarted ? '已重启 Antigravity。' : '已打开 Antigravity。');
     } catch (err) {
       console.error(`错误: ${(err as Error).message}`);
       process.exitCode = 1;

@@ -92,17 +92,17 @@ gemini-pet.zip
 - `type`: `"media"` (local video/GIF/image) or `"builtin"` (reuse a built-in animation)
 - `file`: relative filename inside the pack (`.mp4` / `.webm` / `.gif` / `.webp`)
 - `playMode`: `"full"` (plays through then dissolves over 680ms, default) or `"until-ready"` (dissolves as soon as the main UI is ready)
-- `preset`: when `type: "builtin"`, one of `"default" | "gemini" | "aurora" | "orbit" | "forest" | "prism" | "minimal"`
+- `preset`: when `type: "builtin"`, one of `"default" | "gemini" | "aurora" | "sakura" | "forest" | "amber" | "prism" | "minimal"`
 
 ### 2. `background` (App Background)
 - `type`: `"image"` | `"builtin"` | `"none"`
 - `lightFile` / `darkFile` / `file`: separate light/dark images or a single shared image; automatically blended with `multiply` (light) / `screen` (dark) to keep text legible
 - `opacity`: `0.05` – `0.85` (default `0.26`)
 - `blur`: `0` – `24` (in px, default `0`)
-- `ambientOrbs`: `boolean` (optional; enables slow drifting ambient glow clouds — defaults to `false` for custom image themes, `true` for `aurora`/`forest`/`amber`, and `false` for `gemini`/`orbit`)
+- `ambientOrbs`: `boolean` (optional; enables slow drifting ambient glow clouds — defaults to `false` for custom image themes, `true` for `aurora`/`sakura`/`forest`/`amber`, and `false` for `gemini`)
 
 ### 3. `composer` (Composer Input Decoration)
-- **Pure CSS ring**: `style` can be `"starlight" | "aurora" | "orbit" | "nebula"`, or provide `colors: ["#color1", "#color2", ...]` to generate a flowing prismatic gradient ring
+- **Pure CSS ring**: `style` can be `"starlight" | "aurora" | "sakura" | "forest" | "amber"`, or provide `colors: ["#color1", "#color2", ...]` to generate a flowing prismatic gradient ring
 - **9-slice border frame**: provide `frameImage`, `frameSlice` (slice inset in px, default `28`), `frameWidth` (rendered border width, default `14`), `frameOutset` (outward expansion in px, default `6`)
 - **Corner stickers**: `corners` supports transparent `tl` / `tr` / `bl` / `br` images and `size` (default `28` px); can be layered with CSS rings or 9-slice frames
 

@@ -84,7 +84,7 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
     const isRuntimeEntry = hasPreload ? isCandidatePreload : isCandidateEntryHtml;
 
     if (!hasPreload && !checkHasMatchingFile(header as { files?: Record<string, unknown> }, isRuntimeEntry)) {
-      throw new Error('在 app.asar 中未找到 dist/preload.js 或 index.html 入口文件，请运行 ha inspect 检查应用结构。');
+      throw new Error('在 app.asar 中未找到 dist/preload.js 或 index.html 入口文件，请使用 inspect 子命令检查应用结构。');
     }
 
     const { patchedFiles } = patchAsarInPlace(

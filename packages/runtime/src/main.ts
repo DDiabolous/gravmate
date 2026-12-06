@@ -4,15 +4,19 @@ import { TextMatcher } from './i18n/matcher.ts';
 import {
   DEFAULT_LOCALE,
   EN_LOCALE,
+  applyDynamicLocaleBundle,
   getMatcherBundle,
   isLocalizationEnabled,
   normalizeLocale,
 } from './locales/index.ts';
-import type { RuntimeConfig } from './types.ts';
+import type { LocaleBundle, RuntimeConfig } from './types.ts';
+import { resumeAccountSwitchOverlay } from './ui/account-switch.ts';
 import { AppearanceManager } from './ui/appearance-manager.ts';
 import { ComposerContextIndicator } from './ui/composer-context.ts';
 import { GeminiPetCompanion } from './ui/gemini-pet.ts';
+import { HeaderAppearanceButton } from './ui/header-appearance-btn.ts';
 import { ModelSelectorEnhancer } from './ui/model-selector.ts';
+import { SettingsAccountsInjector } from './ui/settings-accounts.ts';
 import { SettingsAppearanceInjector } from './ui/settings-appearance.ts';
 import { SettingsLanguageInjector } from './ui/settings-language.ts';
 import { SettingsUsageInjector } from './ui/settings-usage.ts';
@@ -76,18 +80,42 @@ function bootstrap(): void {
 
   engine.setEnabled(config.enabled);
 
+  const refreshLocaleFromHost = async (locale: string) => {
+    if (!isLocalizationEnabled(locale)) return;
+    const invoke = globalWindow.__GRAVMATE_IPC_INVOKE__ as
+      | ((channel: string, ...args: unknown[]) => Promise<unknown>)
+      | undefined;
+    if (typeof invoke !== 'function') return;
+    try {
+      const res = (await invoke('gravmate:get-locale-bundle', locale)) as
+        | { bundle?: LocaleBundle }
+        | null
+        | undefined;
+      if (!res?.bundle) return;
+      const merged = applyDynamicLocaleBundle(locale, res.bundle);
+      if (merged && config.enabled && normalizeLocale(config.locale) === merged.locale) {
+        engine.updateBundle(merged);
+      }
+    } catch {
+      // Ignore host IPC errors; built-in bundle stays active
+    }
+  };
+
   const applyConfig = (next: RuntimeConfig) => {
     const locale = normalizeLocale(next.locale);
     config = { ...next, locale, enabled: isLocalizationEnabled(locale) };
     saveConfig(config);
     engine.setLocale(getMatcherBundle(config.locale));
     engine.setEnabled(config.enabled);
+    void refreshLocaleFromHost(config.locale);
     settingsLanguage.syncConfig(config);
     settingsAppearance.syncConfig(config);
     geminiPet.syncConfig(config);
     composerContext.syncConfig(config);
     settingsUsage.syncConfig(config);
+    settingsAccounts.syncConfig(config);
     sidebarFooter.syncConfig(config);
+    headerAppearanceBtn.syncConfig(config);
     modelSelector.syncConfig(config);
   };
 
@@ -102,7 +130,9 @@ function bootstrap(): void {
 
   const composerContext = new ComposerContextIndicator(config);
   const settingsUsage = new SettingsUsageInjector(config);
+  const settingsAccounts = new SettingsAccountsInjector(config);
   const sidebarFooter = new SidebarFooterInjector(config);
+  const headerAppearanceBtn = new HeaderAppearanceButton(config);
   const modelSelector = new ModelSelectorEnhancer(config);
 
   let mounted = false;
@@ -120,8 +150,28 @@ function bootstrap(): void {
     geminiPet.start();
     composerContext.start();
     settingsUsage.start();
+    settingsAccounts.start();
     sidebarFooter.start();
+    headerAppearanceBtn.start();
     modelSelector.start();
+    void resumeAccountSwitchOverlay();
+    void refreshLocaleFromHost(config.locale);
+
+    const onIpc = globalWindow.__GRAVMATE_IPC_ON__ as
+      | ((channel: string, listener: (...args: unknown[]) => void) => () => void)
+      | undefined;
+    if (typeof onIpc === 'function') {
+      onIpc('gravmate:locale-updated', (_event: unknown, payload: unknown) => {
+        const updatedLocales = (payload as { locales?: unknown } | undefined)?.locales;
+        if (
+          Array.isArray(updatedLocales) &&
+          config.enabled &&
+          updatedLocales.includes(normalizeLocale(config.locale))
+        ) {
+          void refreshLocaleFromHost(config.locale);
+        }
+      });
+    }
   };
 
   if (document.readyState === 'loading') {

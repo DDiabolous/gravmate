@@ -7,7 +7,7 @@
 
   <h1>GravMate</h1>
 
-  <p><strong>让 Antigravity 2.0 更顺手。切换界面语言和主题、养一只互动桌宠，也能随时查看上下文与用量。</strong></p>
+  <p><strong>让 Antigravity 2.0 更顺手。多语言界面与词典热更新、免重启无感切号、双色动态主题、互动桌宠与本地用量配额一览。</strong></p>
 
   <p>
     <strong>简体中文</strong> &nbsp;|&nbsp; <a href="README.en.md">English</a>
@@ -38,9 +38,16 @@
 <table>
   <tr>
     <td colspan="2" align="center">
-      <img src="docs/images/hero-workspace.png" alt="GravMate 深色模式完整工作区：Gemini 星耀主题、多语言本地化、侧边栏配额底栏与互动宠物" width="840" />
+      <img src="docs/images/hero-workspace.png" alt="GravMate 深色模式完整工作区：Gemini 星耀主题、多语言本地化、顶栏外观入口、侧边栏双配额环与互动宠物" width="840" />
       <br />
-      <sub><strong>深色模式 · Gemini 星耀主题工作区</strong> — 星海背景、流光输入框、侧边栏配额与 Gemini 互动宠物</sub>
+      <sub><strong>深色模式 · Gemini 星耀主题工作区</strong> — 星海背景、顶栏外观快捷入口、侧边栏双配额环与 Gemini 互动宠物</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/images/accounts-panel.png" alt="深色模式多账号无感切换管理面板与双配额环" width="840" />
+      <br />
+      <sub><strong>多账号管理与免重启热切换</strong> — 「我的账号」统一卡片、各账号双配额环、浏览器登录添加与一键无感切换</sub>
     </td>
   </tr>
   <tr>
@@ -59,7 +66,7 @@
     <td align="center" width="50%">
       <img src="docs/images/appearance-settings.png" alt="深色模式外观与宠物伴侣设置面板" width="410" />
       <br />
-      <sub><strong>外观与宠物伴侣设置</strong><br />原生像素级对齐控件、5 种语言即时切换、5 套双色主题与宠物模式</sub>
+      <sub><strong>外观与宠物伴侣设置</strong><br />原生像素级对齐控件、5 种语言与词典热更新、5 套双色主题与宠物模式</sub>
     </td>
   </tr>
 </table>
@@ -68,19 +75,27 @@
 
 ## 核心功能
 
-### 五种界面语言
+### 五种界面语言与词典热更新
 
 在 **设置 → 外观** 即时切换简体中文、繁體中文、English、日本語和 한국어。侧边栏、对话区、设置、模型选择和任务步骤会随之更新。桌面原生菜单、更新提示和退出确认等弹窗使用应用补丁时指定的语言，修改后重新应用补丁即可。
 
+应用启动时会在后台自动检查最新远程词典包并缓存至 `~/.gravmate/locales/`，无需重新应用补丁即可即时生效。
+
+### 多账号管理与免重启无感切换
+
+- **侧边栏快捷切号**。点击侧边栏底部账号即可弹出「我的账号」快捷面板，在已保存的账号间一键切换，或直接添加账号、打开账号设置。
+- **免重启热切换**。在 **设置 → 我的账号** 中点击「切换」，无需重启 Antigravity，自动保留当前会话与历史上下文，并带有原生确认框与主题过渡遮罩。
+- **浏览器登录与双配额环**。点击卡片底部「+ 添加账号」通过浏览器完成 OAuth 登录；每个账号旁实时展示 Gemini 与 Claude / GPT 双配额环（悬停查看 5 小时与每周重置倒计时），并支持一键刷新全部账号配额或移除本地凭据。
+
 ### 动态主题与自定义外观
 
-在 **设置 → 外观 → 主题** 切换预设或预览启动动画。五套主题均适配浅色和深色模式，也可以随时切回「原生默认」。
+点击窗口顶部栏的调色盘图标，或在 **设置 → 外观 → 主题** 中切换预设与预览启动动画。五套主题均适配浅色和深色模式，也可以随时切回「原生默认」。
 
 | 主题 | 视觉风格 |
 | --- | --- |
 | **Gemini 星耀** | 星海背景、流光输入框和顶部星辉丝带 |
 | **柔光极光** | 青蓝、靛紫和柔粉色光晕缓慢漫游 |
-| **星轨网格** | 点阵网格与柔和的角落光影 |
+| **浅樱柔雾** | 柔粉樱雾背景、樱瓣流光输入框与柔和光晕 |
 | **静谧森雾** | 翡翠、薄荷与晨光色的动态薄雾 |
 | **琥珀流光** | 暖金、蜜橙与香槟色的流动光晕 |
 
@@ -99,7 +114,7 @@
 | **输入框** | 上下文占比与剩余空间、历史消息和工具等分类占用、压缩次数、会话参考费用，以及实时输出速度和首字延迟（TTFT） |
 | **每轮回复** | 本轮净消耗 token、缓存命中率、生成与工具耗时、参考费用和重试次数。掉缓存后的历史上下文重传会从本轮净新增用量中剔除 |
 | **设置 → 模型与用量** | 今日、7 天、30 天与全部用量汇总，26 周活跃热力图、24 小时分时活跃和分模型占比 |
-| **侧边栏底部** | Gemini 与 Claude / GPT 的 5 小时和每周剩余配额、重置倒计时，以及账号与设置入口 |
+| **侧边栏底部** | Gemini 与 Claude / GPT 紧凑双配额环（5 小时与每周剩余百分比、悬停查看重置倒计时），以及快捷账号切换面板与设置入口 |
 
 用量统计只读本地 SQLite 会话数据库 `~/.gemini/antigravity/conversations/*.db`，统计数据保留在本机。模型选择器保留原生模型与思考强度选项，并隐藏底部的用量和升级横幅。
 
@@ -119,7 +134,7 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 
 | 方式 | 适用平台 | 使用场景 |
 | --- | --- | --- |
-| **独立客户端**（免装 Node.js） | macOS Apple 芯片 / Windows x64 / Linux x64 | 图形管理器或 Linux 便携脚本 |
+| **独立客户端**（免装 Node.js） | macOS Apple 芯片 / Intel · Windows x64 · Linux x64 | 图形管理器（内置检查更新）或 Linux 便携脚本 |
 | **npm 包**（`gravmate`） | macOS / Windows / Linux | 终端一键管理（Linux 推荐），需 Node.js 22+ |
 | **从源码运行** | macOS / Windows / Linux | 修改词典、二次开发或本地启动，需 Node.js 22+ |
 
@@ -127,9 +142,9 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 
 在 [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) 查看已发布的安装包，也可以按[开发与打包](#开发与打包)自行构建。
 
-- **macOS（Apple 芯片，macOS 13+）**：打开 DMG，将 **GravMate** 拖入「应用程序」，从菜单栏打开管理器，可应用补丁、还原原版、重启 Antigravity 与开启更新自动恢复。
-- **Windows（x64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。左键打开面板，右键可应用或还原补丁、刷新状态、切换自动恢复与代理优化，或退出管理器。
-- **Linux（x64）**：便携包可从源码构建。解压后运行 `./gravmate.sh`。已安装 `zenity` 时显示图形菜单，否则使用终端菜单。
+- **macOS（Apple 芯片 / Intel，macOS 13+）**：打开对应架构的 DMG，将 **GravMate** 拖入「应用程序」，从菜单栏打开管理器，可应用补丁、还原原版、重启 Antigravity、开启更新自动恢复以及一键检查 GravMate 更新。
+- **Windows（x64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。左键打开面板，右键可应用或还原补丁、刷新状态、切换自动恢复与代理优化、检查更新，或退出管理器。
+- **Linux（x64）**：下载或构建便携包，解压后运行 `./gravmate.sh`。已安装 `zenity` 时显示图形菜单（支持检查更新），否则使用终端菜单。
 
 > 从 CLI 切换过来时，如已启用后台监听，请先执行 `gravmate autostart uninstall`。
 
@@ -139,6 +154,7 @@ npm install -g gravmate
 gravmate status
 gravmate apply --locale zh-CN
 ```
+- Windows 优雅重启 / 打开 Antigravity：`gravmate restart`
 - 还原原始应用：`gravmate restore`
 - 卸载 CLI：`gravmate autostart uninstall && npm uninstall -g gravmate`
 
@@ -217,7 +233,8 @@ npm run gravmate -- watch
 <summary>点击展开完整目录结构</summary>
 
 ```text
-assets/gemini/                      # 官方标准示例包（gemini-theme.zip / gemini-pet.zip 及源码）
+assets/gemini/                      # 官方标准示例包（gemini-theme.zip / gemini-pet.zip）
+locales-dist/                       # 远程词典热更新构建产物（manifest.json 与各语言 bundle）
 docs/
 ├── images/                         # 浅/深双色 Logo 与深色星耀主题文档截图
 ├── theme-spec.md                   # 标准主题包与宠物包 (.zip) 规范文档（中文）
@@ -229,18 +246,21 @@ packages/
 │       ├── bridge/main-world.ts    # Main World React/Redux 原生配额与账号状态桥
 │       ├── i18n/                   # 文本匹配器、跳过规则、MutationObserver 引擎
 │       ├── locales/                # en / zh-CN / zh-TW / ja-JP / ko-KR 词典与插件 UI 文案
-│       └── ui/                     # 外观与主题、互动宠物、原生风格控件、上下文与用量看板、侧边栏底栏
+│       └── ui/                     # 外观与主题、顶栏快捷入口、互动宠物、多账号热切换、双配额环、用量看板与侧边栏底栏
 ├── cli/                            # 跨平台 CLI（npm 包：gravmate）
 │   └── src/
 │       ├── locator.ts              # macOS / Windows / Linux 安装路径与版本自动探测
 │       ├── patcher.ts / backup.ts  # app.asar 备份、注入、校验与无损还原
 │       ├── desktop-shell.ts        # 原生桌面菜单、启动页与弹窗补丁
 │       ├── appearance-ipc.ts       # 主题与宠物包导入、Codex 宠物导入、桌宠窗口与状态 IPC
+│       ├── account-switch-ipc.ts   # 多账号凭据存储、OAuth 授权、Token/JSON 导入导出与免重启热切换 IPC
+│       ├── locale-hot-update-ipc.ts # 远程词典包后台检查与热更新 IPC
 │       ├── session-usage-ipc.ts    # 主进程 node:sqlite 只读遥测 IPC
+│       ├── windows-restart.ts      # Windows 优雅重启 Antigravity 命令
 │       └── autostart.ts            # 跨平台更新监听与自启管理（watch / autostart）
 └── desktop/                        # 免 Node.js 独立客户端（GravMate）
-    ├── src/                        # macOS 原生 Swift 菜单栏客户端 + 跨平台 patch-helper.ts
-    └── scripts/                    # macOS、Windows 和 Linux 打包脚本
+    ├── src/                        # macOS 原生 Swift 菜单栏客户端、Windows 原生客户端、更新检测与 patch-helper.ts
+    └── scripts/                    # macOS (arm64/x64)、Windows 和 Linux 打包脚本
 ```
 
 </details>
@@ -251,25 +271,28 @@ packages/
 # 类型检查、构建、单元测试与同步运行时
 npm run typecheck && npm run build && npm test && npm run sync
 
-# 打包 npm 包到 .tmp/npm-dist/gravmate-1.0.1.tgz
+# 打包 npm 包到 .tmp/npm-dist/gravmate-1.1.0.tgz
 npm run pack:cli
 
-# 分别构建 macOS / Windows 客户端到 .tmp/desktop-dist/
+# 分别构建 macOS (arm64 / x64) / Windows / Linux 客户端到 .tmp/desktop-dist/
 npm run build:desktop
+npm run build:desktop:x64
 npm run build:desktop:win
+npm run build:desktop:linux
 
-# 或一次性构建 macOS + Windows 安装包
+# 或一次性构建全平台安装包
 npm run build:desktop:all
 
-# 构建 Linux x64 便携包
-bash packages/desktop/scripts/build-linux.sh
+# 单独更新远程词典热更新包（locales-dist/）
+npm run build:locales
 ```
 
 桌面产物位于 `.tmp/desktop-dist/`，均包含 Node.js 运行时和构建好的补丁。
 
-- macOS：`GravMate-1.0.1-macOS-arm64.dmg`
-- Windows：`GravMate-1.0.1-Windows-x64-Setup.exe`
-- Linux：`GravMate-1.0.1-Linux-x64.tar.gz`
+- macOS（Apple 芯片）：`GravMate-1.1.0-macOS-arm64.dmg`
+- macOS（Intel）：`GravMate-1.1.0-macOS-x64.dmg`
+- Windows：`GravMate-1.1.0-Windows-x64-Setup.exe`
+- Linux：`GravMate-1.1.0-Linux-x64.tar.gz`
 
 ## 开源协议
 

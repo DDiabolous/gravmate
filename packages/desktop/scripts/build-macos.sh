@@ -2,15 +2,32 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
-if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
-  echo '此构建需要 Apple 芯片 Mac。' >&2
+if [[ "$(uname -s)" != Darwin ]]; then
+  echo '此构建需要在 macOS 上运行。' >&2
   exit 1
 fi
 
+target_arch="${1:-arm64}"
+case "$target_arch" in
+  arm64)
+    swift_target="arm64-apple-macos13.0"
+    node_release="node-v24.22.0-darwin-arm64"
+    node_sha="6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5"
+    ;;
+  x64|x86_64)
+    target_arch="x64"
+    swift_target="x86_64-apple-macos13.0"
+    node_release="node-v24.22.0-darwin-x64"
+    node_sha="495e3f273c645f3c4677d438304cdfc701729ea5dec5728f5c8e76a2dece4b91"
+    ;;
+  *)
+    echo "不支持的 macOS 架构: $target_arch（仅支持 arm64 或 x64）" >&2
+    exit 1
+    ;;
+esac
+
 version="$(node -p 'require("./package.json").version')"
 output_dir="$PWD/.tmp/desktop-dist"
-node_release=node-v24.22.0-darwin-arm64
-node_sha=6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5
 node_archive="$PWD/.tmp/${node_release}.tar.gz"
 mkdir -p "$PWD/.tmp"
 staging="$(mktemp -d "$PWD/.tmp/desktop-build.XXXXXX")"
@@ -93,13 +110,13 @@ for (const directory of packageDirs) {
 }
 NODE
 
-swiftc -O -parse-as-library -target arm64-apple-macos13.0 "$desktop/src/main.swift" "$desktop/src/GravMateMark.swift" -o "$contents/MacOS/GravMate"
+swiftc -O -parse-as-library -target "$swift_target" "$desktop/src/main.swift" "$desktop/src/GravMateMark.swift" -o "$contents/MacOS/GravMate"
 codesign --force --sign - "$contents/Helpers/node"
 codesign --force --sign - "$bundle_path"
 codesign --verify --deep --strict "$bundle_path"
 
 ln -s /Applications "$staging/image/Applications"
-dmg="GravMate-${version}-macOS-arm64.dmg"
+dmg="GravMate-${version}-macOS-${target_arch}.dmg"
 hdiutil create -volname "GravMate" -srcfolder "$staging/image" -format UDZO "$staging/$dmg"
 hdiutil verify "$staging/$dmg"
 mv -f "$staging/$dmg" "$output_dir/$dmg"

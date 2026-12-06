@@ -7,3 +7,5 @@ dist/
 .DS_Store
 .tmp/
 .idea/
+assets/gemini/gemini-pet/
+assets/gemini/gemini-theme/

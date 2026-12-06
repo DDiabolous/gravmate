@@ -19,6 +19,9 @@ export const zhCN: LocaleBundle = {
     'model-selector': {
       New: '最新',
     },
+    'onboarding-data-notice': {
+      and: '和',
+    },
   },
   patterns: patterns as PatternRule[],
 };

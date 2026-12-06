@@ -7,7 +7,7 @@
 
   <h1>GravMate</h1>
 
-  <p><strong>Make Antigravity 2.0 yours with a localized interface, animated themes, an interactive desktop pet, and local usage stats.</strong></p>
+  <p><strong>Make Antigravity 2.0 yours with live localization &amp; hot-updated dictionaries, zero-restart multi-account switching, animated themes, an interactive pet, and local usage analytics.</strong></p>
 
   <p>
     <a href="README.md">简体中文</a> &nbsp;|&nbsp; <strong>English</strong>
@@ -38,9 +38,16 @@
 <table>
   <tr>
     <td colspan="2" align="center">
-      <img src="docs/images/hero-workspace.png" alt="GravMate Dark Mode Workspace with Gemini Starlight Theme & Pet Companion" width="840" />
+      <img src="docs/images/hero-workspace.png" alt="GravMate Dark Mode Workspace with Gemini Starlight Theme, Header Appearance Button, Dual Quota Rings & Pet Companion" width="840" />
       <br />
-      <sub><strong>Dark Mode · Gemini Starlight Workspace</strong> — Starfield backdrop, glowing composer, sidebar quotas, and the Gemini pet</sub>
+      <sub><strong>Dark Mode · Gemini Starlight Workspace</strong> — Starfield backdrop, header appearance shortcut, compact dual quota rings, and the Gemini pet</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/images/accounts-panel.png" alt="Dark Mode Multi-Account Manager with Zero-Restart Switching and Dual Quota Rings" width="840" />
+      <br />
+      <sub><strong>Multi-Account Manager &amp; Zero-Restart Switching</strong> — Unified "My Accounts" card, per-account dual quota rings, browser sign-in &amp; one-click hot-switching</sub>
     </td>
   </tr>
   <tr>
@@ -59,7 +66,7 @@
     <td align="center" width="50%">
       <img src="docs/images/appearance-settings.png" alt="Dark Mode Settings Appearance and Pet Companion Controls" width="410" />
       <br />
-      <sub><strong>Appearance &amp; Pet Settings</strong><br />Native-matched controls, live 5-locale switching, 5 Light/Dark themes &amp; pet modes</sub>
+      <sub><strong>Appearance &amp; Pet Settings</strong><br />Native-matched controls, live 5-locale switching &amp; hot-updated dictionaries, 5 Light/Dark themes &amp; pet modes</sub>
     </td>
   </tr>
 </table>
@@ -68,19 +75,27 @@
 
 ## Key Features
 
-### Five interface languages
+### Five interface languages & dictionary hot-updates
 
 Switch live between Simplified Chinese, Traditional Chinese, English, Japanese, and Korean in **Settings → Appearance**. The sidebar, chat, settings, model picker, and task steps update in place. Native desktop menus and dialogs use the language selected when applying the patch. Reapply the patch to change their language.
 
+On startup, GravMate automatically checks for newer remote locale bundles in the background and caches them under `~/.gravmate/locales/`, applying updated translations without requiring a re-patch.
+
+### Multi-account management & zero-restart switching
+
+- **Quick switcher in the sidebar.** Click your account row in the sidebar footer to open the quick account popover, switch between saved accounts, add an account, or jump straight to account settings.
+- **Hot-switch without restarting.** In **Settings → My Accounts**, click **Switch** to change accounts seamlessly without restarting Antigravity, preserving your active conversation and history context with native confirmations and a themed transition overlay.
+- **Browser sign-in & live quota rings.** Click **+ Add account** at the bottom of the card to sign in via browser OAuth. Each account shows live Gemini and Claude/GPT dual quota rings (hover for 5-hour and weekly reset countdowns), with one-click quota refresh and local credential removal.
+
 ### Animated themes and custom appearance
 
-Choose a theme or preview its startup animation in **Settings → Appearance → Theme**. The five themes adapt to light and dark mode, and the **Default** option restores Antigravity’s original appearance.
+Click the palette button in the window header, or open **Settings → Appearance → Theme** to choose a preset or preview its startup animation. All five themes adapt to light and dark mode, and the **Default** option restores Antigravity’s original appearance.
 
 | Theme | Visual style |
 | --- | --- |
 | **Gemini Starlight** | Starfield backdrop, glowing composer outline, and starlight ribbon |
 | **Soft Aurora** | Slowly drifting cyan, violet, and rose glows |
-| **Stellar Orbit** | Dot-matrix grid with soft corner lighting |
+| **Sakura** | Soft cherry-blossom mist backdrop with sakura petal composer glow |
 | **Sage Mist** | Drifting emerald and mint with hints of morning light |
 | **Amber Glow** | Warm amber, honey, and champagne glows |
 
@@ -99,7 +114,7 @@ A custom ZIP theme can bundle a startup image or video, separate light and dark 
 | **Composer** | Context used and remaining, a breakdown by category, compactions, estimated session cost, live output speed, and time to first token (TTFT) |
 | **Per-turn reply badge** | Net tokens, cache hits, generation and tool time, estimated cost, and retries. When a cache miss causes history to be resent, those historical tokens are excluded from the turn’s net usage |
 | **Settings → Models & Usage** | Usage for today, 7 days, 30 days, or all time, plus a 26-week activity heatmap, hourly activity, and per-model shares |
-| **Sidebar footer** | Gemini and Claude/GPT 5-hour and weekly remaining quotas, reset countdowns, the account badge, and a shortcut to Settings |
+| **Sidebar footer** | Compact dual quota rings for Gemini and Claude/GPT (5-hour and weekly remaining percentages with hover reset countdowns), quick account switcher popover, and a shortcut to Settings |
 
 Usage analytics read the local SQLite conversation database at `~/.gemini/antigravity/conversations/*.db`. Usage data stays on the device. The model picker keeps its native model and reasoning controls while hiding the footer’s usage and upgrade banners.
 
@@ -119,7 +134,7 @@ Choose any of the three entry points below. They manage the same Antigravity ins
 
 | Method | Platform | Best For |
 | --- | --- | --- |
-| **Standalone Client** (bundled Node.js) | macOS Apple silicon / Windows x64 / Linux x64 | Desktop manager or portable Linux launcher |
+| **Standalone Client** (bundled Node.js) | macOS Apple silicon / Intel · Windows x64 · Linux x64 | Desktop manager (with built-in update check) or portable Linux launcher |
 | **npm Package** (`gravmate`) | macOS / Windows / Linux | Terminal workflow (recommended for Linux, requires Node.js 22+) |
 | **From Source** | macOS / Windows / Linux | Customizing dictionaries, development &amp; local runs |
 
@@ -127,9 +142,9 @@ Choose any of the three entry points below. They manage the same Antigravity ins
 
 Check [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) for published installers, or [build a package from source](#development--packaging).
 
-- **macOS (Apple silicon, macOS 13+)**. Open the DMG and drag **GravMate** to Applications. Use the menu bar manager to apply or restore the patch, restart Antigravity, or enable automatic re-patching.
-- **Windows (x64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Left-click to reopen it, or right-click to apply or restore a patch, refresh status, toggle recovery or proxy forwarding, or quit.
-- **Linux (x64)**. Build and unpack the portable archive, then run `./gravmate.sh`. It opens a graphical menu if `zenity` is available, or a terminal menu otherwise.
+- **macOS (Apple silicon / Intel, macOS 13+)**. Open the DMG for your architecture and drag **GravMate** to Applications. Use the menu bar manager to apply or restore the patch, restart Antigravity, enable automatic re-patching, or check for GravMate updates.
+- **Windows (x64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Left-click to reopen it, or right-click to apply or restore a patch, refresh status, toggle recovery or proxy forwarding, check for updates, or quit.
+- **Linux (x64)**. Download or build and unpack the portable archive, then run `./gravmate.sh`. It opens a graphical menu (with update check) if `zenity` is available, or a terminal menu otherwise.
 
 ### Option 2: npm Package
 ```bash
@@ -137,6 +152,7 @@ npm install -g gravmate
 gravmate status
 gravmate apply --locale zh-CN
 ```
+- Restart / open Antigravity on Windows: `gravmate restart`
 - Restore original app: `gravmate restore`
 - Uninstall CLI: `gravmate autostart uninstall && npm uninstall -g gravmate`
 
@@ -213,7 +229,8 @@ Open this repository in an agent that supports project-level skills, or install 
 <summary>Click to expand repository layout</summary>
 
 ```text
-assets/gemini/                      # Official sample packs (gemini-theme.zip / gemini-pet.zip & sources)
+assets/gemini/                      # Official sample packs (gemini-theme.zip / gemini-pet.zip)
+locales-dist/                       # Built remote locale bundles for background hot-updates (manifest.json + bundles)
 docs/
 ├── images/                         # Adaptive logos & dark-mode Gemini Starlight screenshots
 ├── theme-spec.en.md                # Standard Theme & Pet Pack (.zip) Specification (English)
@@ -225,18 +242,21 @@ packages/
 │       ├── bridge/main-world.ts    # Main-world React/Redux bridge for native quota & account state
 │       ├── i18n/                   # Text matcher, skip guards, and MutationObserver engine
 │       ├── locales/                # en / zh-CN / zh-TW / ja-JP / ko-KR dictionaries & UI copy
-│       └── ui/                     # Appearance/themes, pet companion, native-matched UI, usage dashboard, sidebar footer
+│       └── ui/                     # Themes, header shortcut, pet companion, multi-account switcher, dual quota rings, usage dashboard & sidebar footer
 ├── cli/                            # Cross-platform CLI (npm package: gravmate)
 │   └── src/
 │       ├── locator.ts              # macOS / Windows / Linux installation & version auto-detection
 │       ├── patcher.ts / backup.ts  # app.asar backup, injection, verification, and lossless restore
 │       ├── desktop-shell.ts        # Native desktop menu, splash overlay, and dialog patches
 │       ├── appearance-ipc.ts       # Theme and pet imports, Codex pet discovery, and floating pet IPC
+│       ├── account-switch-ipc.ts   # Multi-account storage, OAuth login, Token/JSON import-export & zero-restart switch IPC
+│       ├── locale-hot-update-ipc.ts # Background remote dictionary check & hot-update IPC
 │       ├── session-usage-ipc.ts    # Main-process read-only node:sqlite telemetry IPC
+│       ├── windows-restart.ts      # Graceful Antigravity restart helper on Windows
 │       └── autostart.ts            # Cross-platform watcher & login auto-heal (watch / autostart)
 └── desktop/                        # Node.js-free standalone clients (GravMate)
-    ├── src/                        # macOS native Swift menu bar app + cross-platform patch-helper.ts
-    └── scripts/                    # macOS, Windows, and Linux packaging scripts
+    ├── src/                        # macOS native Swift menu bar app, Windows native client, update checker & patch-helper.ts
+    └── scripts/                    # macOS (arm64/x64), Windows, and Linux packaging scripts
 ```
 
 </details>
@@ -247,25 +267,28 @@ packages/
 # Typecheck, build, test, and sync runtime
 npm run typecheck && npm run build && npm test && npm run sync
 
-# Pack npm tarball to .tmp/npm-dist/gravmate-1.0.1.tgz
+# Pack npm tarball to .tmp/npm-dist/gravmate-1.1.0.tgz
 npm run pack:cli
 
-# Build macOS / Windows standalone clients to .tmp/desktop-dist/
+# Build macOS (arm64 / x64) / Windows / Linux standalone clients to .tmp/desktop-dist/
 npm run build:desktop
+npm run build:desktop:x64
 npm run build:desktop:win
+npm run build:desktop:linux
 
-# Or build both macOS & Windows installers at once
+# Or build all platform installers at once
 npm run build:desktop:all
 
-# Build the portable Linux x64 package
-bash packages/desktop/scripts/build-linux.sh
+# Rebuild remote hot-update locale bundles (locales-dist/)
+npm run build:locales
 ```
 
 Desktop packages are written to `.tmp/desktop-dist/` and include Node.js and the built patch.
 
-- macOS: `GravMate-1.0.1-macOS-arm64.dmg`
-- Windows: `GravMate-1.0.1-Windows-x64-Setup.exe`
-- Linux: `GravMate-1.0.1-Linux-x64.tar.gz`
+- macOS (Apple silicon): `GravMate-1.1.0-macOS-arm64.dmg`
+- macOS (Intel): `GravMate-1.1.0-macOS-x64.dmg`
+- Windows: `GravMate-1.1.0-Windows-x64-Setup.exe`
+- Linux: `GravMate-1.1.0-Linux-x64.tar.gz`
 
 ## License
 

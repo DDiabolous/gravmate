@@ -260,5 +260,15 @@
   "SSH Host": "SSH 호스트",
   "Keeps your checkout untouched": "체크아웃을 변경하지 않고 유지",
   "Subtitles": "자막",
-  "Decorations": "장식"
+  "Decorations": "장식",
+  "Create a project on this computer or remotely.": "이 컴퓨터 또는 원격에서 프로젝트를 만듭니다.",
+  "Create Project": "프로젝트 만들기",
+  "Select Folder(s)": "폴더 선택",
+  "A project with the same folder exists": "동일한 폴더를 포함하는 프로젝트가 이미 있습니다",
+  "project": "프로젝트",
+  "with the same folder exists": "에 동일한 폴더가 이미 있습니다",
+  "Project already exists": "프로젝트가 이미 있습니다",
+  "already exists for this folder. Would you like to continue using it or make a new one?": "이(가) 이 폴더에 이미 있습니다. 계속 사용하시겠습니까, 아니면 새로 만드시겠습니까?",
+  "Create New": "새로 만들기",
+  "Use Existing": "기존 항목 사용"
 }

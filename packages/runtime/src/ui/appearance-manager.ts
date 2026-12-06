@@ -1,3 +1,5 @@
+import { BACKDROP_ID, THEME_BACKDROP_GRADIENTS } from './appearance-backdrop.ts';
+import { hasCenterLoadingIndicator, hasVisibleWorkspaceEditor, isVisibleWorkspaceElement } from './workspace-readiness.ts';
 import {
   GEMINI_SPLASH_PORTRAIT_DATA_URL,
   GEMINI_THEME_BG_DARK_DATA_URL,
@@ -9,7 +11,7 @@ export type StartupAnimationId =
   | 'gemini'
   | 'custom-media'
   | 'aurora'
-  | 'orbit'
+  | 'sakura'
   | 'forest'
   | 'amber'
   | 'prism'
@@ -18,16 +20,16 @@ export type VisualThemeId =
   | 'default'
   | 'gemini'
   | 'aurora'
-  | 'orbit'
+  | 'sakura'
   | 'forest'
   | 'amber'
   | 'image';
-export type BuiltinThemeId = 'default' | 'gemini' | 'aurora' | 'orbit' | 'forest' | 'amber';
+export type BuiltinThemeId = 'default' | 'gemini' | 'aurora' | 'sakura' | 'forest' | 'amber';
 export type ComposerEffectId =
   | 'default'
   | 'starlight'
   | 'aurora'
-  | 'orbit'
+  | 'sakura'
   | 'forest'
   | 'amber'
   | 'custom'
@@ -65,7 +67,7 @@ export const BUILTIN_THEME_IDS: readonly BuiltinThemeId[] = [
   'default',
   'gemini',
   'aurora',
-  'orbit',
+  'sakura',
   'forest',
   'amber',
 ];
@@ -79,6 +81,64 @@ const GEMINI_STARLIGHT_BADGE_DATA_URL =
       '</linearGradient></defs>' +
       '<path d="M12 1.5 L14.4 9.6 L22.5 12 L14.4 14.4 L12 22.5 L9.6 14.4 L1.5 12 L9.6 9.6 Z" fill="url(#g)" stroke="#ffffff" stroke-opacity="0.7" stroke-width="0.7"/>' +
       '<circle cx="18.8" cy="5.2" r="1.4" fill="#F5B951"/>' +
+    '</svg>',
+  );
+
+const AURORA_BADGE_DATA_URL =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+      '<defs><linearGradient id="ag" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="#38BDF8"/><stop offset="55%" stop-color="#818CF8"/><stop offset="100%" stop-color="#F472B6"/>' +
+      '</linearGradient></defs>' +
+      '<path d="M11 2.2 L13.1 9.1 L20 11.2 L13.1 13.3 L11 20.2 L8.9 13.3 L2 11.2 L8.9 9.1 Z" fill="url(#ag)" stroke="#ffffff" stroke-opacity="0.65" stroke-width="0.7"/>' +
+      '<path d="M18.5 3.5 L19.3 6 L21.8 6.8 L19.3 7.6 L18.5 10.1 L17.7 7.6 L15.2 6.8 L17.7 6 Z" fill="#38BDF8"/>' +
+    '</svg>',
+  );
+
+const SAKURA_BADGE_DATA_URL =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+      '<defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="#FDA4AF"/><stop offset="55%" stop-color="#F472B6"/><stop offset="100%" stop-color="#EC4899"/>' +
+      '</linearGradient></defs>' +
+      '<g fill="url(#sg)" stroke="#ffffff" stroke-opacity="0.65" stroke-width="0.5">' +
+      '<path d="M12 10.8 C10.4 8.2 9.2 5.4 10.2 3.3 C10.6 2.4 11.4 2.8 12 3.8 C12.6 2.8 13.4 2.4 13.8 3.3 C14.8 5.4 13.6 8.2 12 10.8 Z"/>' +
+      '<path d="M12 10.8 C10.4 8.2 9.2 5.4 10.2 3.3 C10.6 2.4 11.4 2.8 12 3.8 C12.6 2.8 13.4 2.4 13.8 3.3 C14.8 5.4 13.6 8.2 12 10.8 Z" transform="rotate(72 12 12)"/>' +
+      '<path d="M12 10.8 C10.4 8.2 9.2 5.4 10.2 3.3 C10.6 2.4 11.4 2.8 12 3.8 C12.6 2.8 13.4 2.4 13.8 3.3 C14.8 5.4 13.6 8.2 12 10.8 Z" transform="rotate(144 12 12)"/>' +
+      '<path d="M12 10.8 C10.4 8.2 9.2 5.4 10.2 3.3 C10.6 2.4 11.4 2.8 12 3.8 C12.6 2.8 13.4 2.4 13.8 3.3 C14.8 5.4 13.6 8.2 12 10.8 Z" transform="rotate(216 12 12)"/>' +
+      '<path d="M12 10.8 C10.4 8.2 9.2 5.4 10.2 3.3 C10.6 2.4 11.4 2.8 12 3.8 C12.6 2.8 13.4 2.4 13.8 3.3 C14.8 5.4 13.6 8.2 12 10.8 Z" transform="rotate(288 12 12)"/>' +
+      '</g>' +
+      '<circle cx="12" cy="12" r="2.1" fill="#FFF1F5"/>' +
+    '</svg>',
+  );
+
+const FOREST_BADGE_DATA_URL =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+      '<defs><linearGradient id="fg" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="#A3E635"/><stop offset="55%" stop-color="#34D399"/><stop offset="100%" stop-color="#059669"/>' +
+      '</linearGradient></defs>' +
+      '<path d="M12 13.4 C11.4 8.2 7.2 5 3 5 C3 10 6.4 13.4 11.8 13.4 Z" fill="url(#fg)" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.6"/>' +
+      '<path d="M12.2 14.2 C12.8 8.6 17 5.2 21 5.2 C21 10.4 17.6 14.2 12.2 14.2 Z" fill="#10B981" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.6"/>' +
+      '<path d="M12 20.5 V12.4" stroke="#059669" stroke-width="1.9" stroke-linecap="round"/>' +
+    '</svg>',
+  );
+
+const AMBER_BADGE_DATA_URL =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+      '<defs><linearGradient id="amg" x1="0" y1="0" x2="1" y2="1">' +
+      '<stop offset="0%" stop-color="#FDE047"/><stop offset="52%" stop-color="#F59E0B"/><stop offset="100%" stop-color="#EA580C"/>' +
+      '</linearGradient></defs>' +
+      '<circle cx="12" cy="12" r="5" fill="url(#amg)" stroke="#ffffff" stroke-opacity="0.7" stroke-width="0.7"/>' +
+      '<g stroke="#F59E0B" stroke-width="1.7" stroke-linecap="round">' +
+      '<path d="M12 2.4 V5.2"/><path d="M12 18.8 V21.6"/><path d="M2.4 12 H5.2"/><path d="M18.8 12 H21.6"/>' +
+      '<path d="M5.2 5.2 L7.2 7.2"/><path d="M16.8 16.8 L18.8 18.8"/><path d="M18.8 5.2 L16.8 7.2"/><path d="M7.2 16.8 L5.2 18.8"/>' +
+      '</g>' +
     '</svg>',
   );
 
@@ -137,24 +197,28 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
       darkText: '#e0f2fe',
       darkBorder: 'rgba(125, 211, 252, 0.44)',
       darkShadow: '0 6px 22px rgba(8, 18, 42, 0.54)',
+      badgeDataUrl: AURORA_BADGE_DATA_URL,
+      badgeSize: 15,
     },
   },
-  orbit: {
-    id: 'orbit',
-    swatch: 'radial-gradient(circle at 2px 2px, rgba(59,130,246,0.72) 1.1px, transparent 0), linear-gradient(135deg, rgba(59,130,246,0.16), rgba(99,102,241,0.14))',
-    splash: 'orbit',
-    background: 'orbit',
-    ambientOrbs: false,
-    composer: 'orbit',
+  sakura: {
+    id: 'sakura',
+    swatch: 'linear-gradient(135deg, #db2777, #ec4899 42%, #f472b6 74%, #fda4af)',
+    splash: 'sakura',
+    background: 'sakura',
+    ambientOrbs: true,
+    composer: 'sakura',
     bubble: {
-      lightBg: 'rgba(249, 251, 254, 0.95)',
-      lightText: '#0f172a',
-      lightBorder: 'rgba(59, 130, 246, 0.28)',
-      lightShadow: '0 4px 14px rgba(37, 99, 235, 0.10)',
-      darkBg: 'rgba(15, 23, 42, 0.94)',
-      darkText: '#e2e8f0',
-      darkBorder: 'rgba(96, 165, 250, 0.32)',
-      darkShadow: '0 6px 20px rgba(2, 6, 23, 0.48)',
+      lightBg: 'rgba(255, 246, 250, 0.94)',
+      lightText: '#3b0d22',
+      lightBorder: 'rgba(244, 114, 182, 0.42)',
+      lightShadow: '0 4px 16px rgba(236, 72, 153, 0.16)',
+      darkBg: 'rgba(36, 15, 26, 0.93)',
+      darkText: '#fce7f3',
+      darkBorder: 'rgba(249, 168, 212, 0.44)',
+      darkShadow: '0 6px 22px rgba(28, 6, 18, 0.54)',
+      badgeDataUrl: SAKURA_BADGE_DATA_URL,
+      badgeSize: 15,
     },
   },
   forest: {
@@ -173,6 +237,8 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
       darkText: '#dcfce7',
       darkBorder: 'rgba(52, 211, 153, 0.44)',
       darkShadow: '0 6px 22px rgba(2, 18, 13, 0.54)',
+      badgeDataUrl: FOREST_BADGE_DATA_URL,
+      badgeSize: 15,
     },
   },
   amber: {
@@ -191,6 +257,8 @@ export const BUILTIN_THEMES: Record<BuiltinThemeId, BuiltinThemeDefinition> = {
       darkText: '#fef3c7',
       darkBorder: 'rgba(251, 191, 36, 0.44)',
       darkShadow: '0 6px 22px rgba(24, 12, 4, 0.54)',
+      badgeDataUrl: AMBER_BADGE_DATA_URL,
+      badgeSize: 15,
     },
   },
 };
@@ -316,7 +384,6 @@ export interface AppearancePreferences {
 
 const STORAGE_KEY = 'gravmate:appearance:v1';
 const STYLE_ID = 'ha-appearance-theme-style';
-const BACKDROP_ID = 'ha-theme-backdrop';
 const COMPOSER_DECO_ID = 'ha-composer-deco';
 const PREVIEW_ID = 'ha-splash-preview-overlay';
 
@@ -357,8 +424,10 @@ export function isBuiltinThemeId(id: string): id is BuiltinThemeId {
 export function sanitizeAppearancePrefs(raw: unknown): AppearancePreferences {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   let activeThemeId = sanitizeThemeOrPetId(src.activeThemeId);
+  if (activeThemeId === 'orbit') activeThemeId = 'sakura';
   if (!activeThemeId) {
-    const legacy = sanitizeThemeOrPetId(src.themePreset ?? src.visualTheme);
+    const rawLegacy = sanitizeThemeOrPetId(src.themePreset ?? src.visualTheme);
+    const legacy = rawLegacy === 'orbit' ? 'sakura' : rawLegacy;
     activeThemeId = isBuiltinThemeId(legacy) ? legacy : 'default';
   }
   const activePetId = sanitizeThemeOrPetId(src.activePetId) || 'gemini';
@@ -428,7 +497,7 @@ const THEME_CSS = `
 
 html[data-ha-theme="gemini"] #${BACKDROP_ID},
 html[data-ha-theme="aurora"] #${BACKDROP_ID},
-html[data-ha-theme="orbit"] #${BACKDROP_ID},
+html[data-ha-theme="sakura"] #${BACKDROP_ID},
 html[data-ha-theme="forest"] #${BACKDROP_ID},
 html[data-ha-theme="amber"] #${BACKDROP_ID},
 html[data-ha-theme="image"] #${BACKDROP_ID} {
@@ -493,7 +562,7 @@ html[data-ha-ambient-orbs="false"] #${BACKDROP_ID} .ha-bg-orb {
 
 /* Preset 1: Soft Aurora (large, ultra-soft, slow irregular drifting color clouds) */
 html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(160deg, rgba(238, 247, 255, 0.34), rgba(246, 242, 255, 0.26) 55%, rgba(253, 242, 248, 0.20));
+  background: ${THEME_BACKDROP_GRADIENTS.aurora.light};
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -516,7 +585,7 @@ html[data-ha-theme="aurora"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-b
   animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(160deg, rgba(12, 22, 48, 0.24), rgba(22, 16, 48, 0.18));
+  background: ${THEME_BACKDROP_GRADIENTS.aurora.dark};
 }
 html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -539,49 +608,57 @@ html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg
   animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 
-/* Preset 2: Stellar Orbit (crisp dot matrix blueprint; ambientOrbs disabled by default) */
-html[data-ha-theme="orbit"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background-image:
-    radial-gradient(circle at 1px 1px, rgba(15, 23, 42, 0.11) 1px, transparent 0),
-    radial-gradient(56% 48% at 88% 8%, rgba(59, 130, 246, 0.075), transparent 72%),
-    radial-gradient(44% 40% at 12% 92%, rgba(99, 102, 241, 0.055), transparent 72%);
-  background-size: 22px 22px, 100% 100%, 100% 100%;
-  -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.62) 58%, rgba(0, 0, 0, 1) 100%);
-  mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.62) 58%, rgba(0, 0, 0, 1) 100%);
+/* Preset 2: Sakura (large, ultra-soft drifting warm sakura & peach-blush mist clouds) */
+html[data-ha-theme="sakura"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
+  background: ${THEME_BACKDROP_GRADIENTS.sakura.light};
 }
-html[data-ha-theme="orbit"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-2 {
+html[data-ha-theme="sakura"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.09) 0%, transparent 74%);
-  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
+  background: radial-gradient(closest-side, rgba(244, 114, 182, 0.13) 0%, rgba(244, 114, 182, 0.045) 46%, transparent 74%);
+  animation: ha-orb-wander-1 55s ease-in-out infinite alternate;
 }
-html[data-ha-theme="orbit"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-4 {
+html[data-ha-theme="sakura"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(99, 102, 241, 0.08) 0%, transparent 74%);
-  animation: ha-orb-wander-4 89s ease-in-out infinite alternate;
+  background: radial-gradient(closest-side, rgba(253, 164, 175, 0.12) 0%, rgba(253, 164, 175, 0.04) 48%, transparent 74%);
+  animation: ha-orb-wander-2 69s ease-in-out infinite alternate;
 }
-html[data-ha-theme="orbit"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background-image:
-    radial-gradient(circle at 1px 1px, rgba(226, 232, 240, 0.12) 1px, transparent 0),
-    radial-gradient(56% 48% at 88% 8%, rgba(96, 165, 250, 0.12), transparent 72%),
-    radial-gradient(44% 40% at 12% 92%, rgba(129, 140, 248, 0.09), transparent 72%);
-  background-size: 22px 22px, 100% 100%, 100% 100%;
-  -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0.66) 58%, rgba(0, 0, 0, 1) 100%);
-  mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0.66) 58%, rgba(0, 0, 0, 1) 100%);
-}
-html[data-ha-theme="orbit"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
+html[data-ha-theme="sakura"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(96, 165, 250, 0.12) 0%, transparent 74%);
-  animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
+  background: radial-gradient(closest-side, rgba(236, 72, 153, 0.10) 0%, rgba(244, 114, 182, 0.035) 48%, transparent 74%);
+  animation: ha-orb-wander-3 81s ease-in-out infinite alternate;
 }
-html[data-ha-theme="orbit"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
+html[data-ha-theme="sakura"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(129, 140, 248, 0.10) 0%, transparent 74%);
-  animation: ha-orb-wander-4 89s ease-in-out infinite alternate;
+  background: radial-gradient(closest-side, rgba(251, 207, 232, 0.14) 0%, rgba(253, 186, 116, 0.035) 50%, transparent 74%);
+  animation: ha-orb-wander-4 95s ease-in-out infinite alternate;
+}
+html[data-ha-theme="sakura"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
+  background: ${THEME_BACKDROP_GRADIENTS.sakura.dark};
+}
+html[data-ha-theme="sakura"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
+  display: block;
+  background: radial-gradient(closest-side, rgba(244, 114, 182, 0.16) 0%, rgba(244, 114, 182, 0.055) 46%, transparent 74%);
+  animation: ha-orb-wander-1 55s ease-in-out infinite alternate;
+}
+html[data-ha-theme="sakura"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
+  display: block;
+  background: radial-gradient(closest-side, rgba(251, 113, 133, 0.13) 0%, rgba(251, 113, 133, 0.045) 48%, transparent 74%);
+  animation: ha-orb-wander-2 69s ease-in-out infinite alternate;
+}
+html[data-ha-theme="sakura"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-3 {
+  display: block;
+  background: radial-gradient(closest-side, rgba(236, 72, 153, 0.14) 0%, rgba(236, 72, 153, 0.048) 48%, transparent 74%);
+  animation: ha-orb-wander-3 81s ease-in-out infinite alternate;
+}
+html[data-ha-theme="sakura"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
+  display: block;
+  background: radial-gradient(closest-side, rgba(190, 24, 93, 0.13) 0%, transparent 74%);
+  animation: ha-orb-wander-4 95s ease-in-out infinite alternate;
 }
 
 /* Preset 3: Sage Mist (large, ultra-soft drifting forest mist & sunbeam clouds) */
 html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(232, 248, 240, 0.38), rgba(241, 250, 244, 0.28) 54%, rgba(246, 251, 236, 0.22));
+  background: ${THEME_BACKDROP_GRADIENTS.forest.light};
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -604,7 +681,7 @@ html[data-ha-theme="forest"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-b
   animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(6, 28, 22, 0.28), rgba(8, 24, 24, 0.20));
+  background: ${THEME_BACKDROP_GRADIENTS.forest.dark};
 }
 html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -666,7 +743,7 @@ html[data-ha-theme="forest"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg
 
 /* Preset 4: Amber Glow (large, ultra-soft drifting warm-gold, honey, apricot & champagne clouds) */
 html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(255, 249, 236, 0.38), rgba(254, 244, 224, 0.28) 54%, rgba(255, 242, 230, 0.22));
+  background: ${THEME_BACKDROP_GRADIENTS.amber.light};
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -689,7 +766,7 @@ html[data-ha-theme="amber"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg
   animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(34, 20, 8, 0.28), rgba(28, 16, 10, 0.20));
+  background: ${THEME_BACKDROP_GRADIENTS.amber.dark};
 }
 html[data-ha-theme="amber"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -747,7 +824,7 @@ html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-preset {
   z-index: 2;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(243, 238, 255, 0.30), rgba(253, 244, 255, 0.16) 50%, rgba(255, 248, 238, 0.24));
+  background: ${THEME_BACKDROP_GRADIENTS.gemini.light};
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -782,7 +859,7 @@ html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-b
   animation: ha-bg-star-twinkle 4.8s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset {
-  background: linear-gradient(155deg, rgba(20, 18, 56, 0.26), rgba(32, 16, 58, 0.16) 52%, rgba(16, 20, 48, 0.22));
+  background: ${THEME_BACKDROP_GRADIENTS.gemini.dark};
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
@@ -916,14 +993,14 @@ html[data-ha-composer-fx="default"] #${COMPOSER_DECO_ID} {
 }
 #${COMPOSER_DECO_ID} .ha-cd-ring {
   position: absolute;
-  inset: -2.5px;
-  border-radius: calc(var(--ha-cd-radius, 24px) + 2.5px);
+  inset: -1.5px;
+  border-radius: calc(var(--ha-cd-radius, 24px) + 1.5px);
   padding: 2px;
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
-  opacity: 0.72;
+  opacity: 0.78;
   transition: opacity 220ms ease, padding 220ms ease;
 }
 #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-ring {
@@ -994,6 +1071,146 @@ html[data-ha-composer-fx="default"] #${COMPOSER_DECO_ID} {
   pointer-events: none;
   user-select: none;
 }
+#${COMPOSER_DECO_ID} .ha-cd-sakura {
+  position: absolute;
+  display: none;
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+  user-select: none;
+}
+#${COMPOSER_DECO_ID} .ha-cd-sun {
+  position: absolute;
+  display: none;
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Global Theme Accent Tokens & Micro-Touchpoints (Gemini / Aurora / Sakura / Forest / Amber) */
+html[data-ha-theme="gemini"] {
+  --ha-accent: #8B5CF6;
+  --ha-selection-bg: rgba(139, 92, 246, 0.22);
+  --ha-scrollbar-thumb: rgba(139, 92, 246, 0.22);
+  --ha-scrollbar-thumb-hover: rgba(168, 85, 247, 0.44);
+  --ha-send-bg: linear-gradient(135deg, #6366F1, #A855F7 52%, #EC4899 88%, #F5B951);
+  --ha-send-shadow: 0 3px 12px rgba(139, 92, 246, 0.36);
+  --ha-send-shadow-hover: 0 5px 16px rgba(168, 85, 247, 0.50);
+}
+html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] {
+  --ha-accent: #C084FC;
+  --ha-selection-bg: rgba(192, 132, 252, 0.28);
+  --ha-scrollbar-thumb: rgba(192, 132, 252, 0.24);
+  --ha-scrollbar-thumb-hover: rgba(244, 114, 208, 0.48);
+}
+html[data-ha-theme="aurora"] {
+  --ha-accent: #6366F1;
+  --ha-selection-bg: rgba(99, 102, 241, 0.20);
+  --ha-scrollbar-thumb: rgba(99, 102, 241, 0.20);
+  --ha-scrollbar-thumb-hover: rgba(56, 189, 248, 0.44);
+  --ha-send-bg: linear-gradient(135deg, #38BDF8, #6366F1 54%, #C084FC);
+  --ha-send-shadow: 0 3px 12px rgba(99, 102, 241, 0.34);
+  --ha-send-shadow-hover: 0 5px 16px rgba(99, 102, 241, 0.48);
+}
+html[data-ha-theme="aurora"][data-ha-color-scheme="dark"] {
+  --ha-accent: #818CF8;
+  --ha-selection-bg: rgba(129, 140, 248, 0.28);
+  --ha-scrollbar-thumb: rgba(125, 211, 252, 0.22);
+  --ha-scrollbar-thumb-hover: rgba(129, 140, 248, 0.46);
+}
+html[data-ha-theme="sakura"] {
+  --ha-accent: #EC4899;
+  --ha-selection-bg: rgba(244, 114, 182, 0.22);
+  --ha-scrollbar-thumb: rgba(244, 114, 182, 0.24);
+  --ha-scrollbar-thumb-hover: rgba(236, 72, 153, 0.46);
+  --ha-send-bg: linear-gradient(135deg, #DB2777, #EC4899 48%, #F472B6 82%, #FDA4AF);
+  --ha-send-shadow: 0 3px 12px rgba(236, 72, 153, 0.34);
+  --ha-send-shadow-hover: 0 5px 16px rgba(236, 72, 153, 0.48);
+}
+html[data-ha-theme="sakura"][data-ha-color-scheme="dark"] {
+  --ha-accent: #F472B6;
+  --ha-selection-bg: rgba(244, 114, 182, 0.28);
+  --ha-scrollbar-thumb: rgba(249, 168, 212, 0.22);
+  --ha-scrollbar-thumb-hover: rgba(244, 114, 182, 0.48);
+}
+html[data-ha-theme="forest"] {
+  --ha-accent: #10B981;
+  --ha-selection-bg: rgba(16, 185, 129, 0.20);
+  --ha-scrollbar-thumb: rgba(16, 185, 129, 0.22);
+  --ha-scrollbar-thumb-hover: rgba(16, 185, 129, 0.44);
+  --ha-send-bg: linear-gradient(135deg, #059669, #10B981 55%, #34D399);
+  --ha-send-shadow: 0 3px 12px rgba(16, 185, 129, 0.34);
+  --ha-send-shadow-hover: 0 5px 16px rgba(16, 185, 129, 0.48);
+}
+html[data-ha-theme="forest"][data-ha-color-scheme="dark"] {
+  --ha-accent: #34D399;
+  --ha-selection-bg: rgba(52, 211, 153, 0.26);
+  --ha-scrollbar-thumb: rgba(52, 211, 153, 0.22);
+  --ha-scrollbar-thumb-hover: rgba(52, 211, 153, 0.46);
+}
+html[data-ha-theme="amber"] {
+  --ha-accent: #F59E0B;
+  --ha-selection-bg: rgba(245, 158, 11, 0.22);
+  --ha-scrollbar-thumb: rgba(245, 158, 11, 0.24);
+  --ha-scrollbar-thumb-hover: rgba(245, 158, 11, 0.46);
+  --ha-send-bg: linear-gradient(135deg, #D97706, #F59E0B 55%, #FBBF24);
+  --ha-send-shadow: 0 3px 12px rgba(245, 158, 11, 0.36);
+  --ha-send-shadow-hover: 0 5px 16px rgba(245, 158, 11, 0.50);
+}
+html[data-ha-theme="amber"][data-ha-color-scheme="dark"] {
+  --ha-accent: #FBBF24;
+  --ha-selection-bg: rgba(251, 191, 36, 0.28);
+  --ha-scrollbar-thumb: rgba(251, 191, 36, 0.22);
+  --ha-scrollbar-thumb-hover: rgba(251, 191, 36, 0.46);
+}
+
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) ::selection {
+  background: var(--ha-selection-bg);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) [contenteditable="true"],
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) textarea,
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) input {
+  caret-color: var(--ha-accent);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) ::-webkit-scrollbar-thumb {
+  background-color: var(--ha-scrollbar-thumb);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ha-scrollbar-thumb-hover);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) .ha-composer-context-ring-btn:not([data-level="warn"]):not([data-level="danger"]) .ha-ctx-fill {
+  stroke: var(--ha-accent);
+}
+
+/* Eliminate double-border ghosting on themed composer container */
+html[data-ha-composer-fx]:not([data-ha-composer-fx="default"]) [data-ha-composer-themed="true"] {
+  border-color: transparent !important;
+}
+
+/* Themed Send Button + Upward Arrow (active/enabled send button only — never touch disabled or voice buttons) */
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) [data-ha-send-btn="true"]:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--ha-send-bg) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  box-shadow: var(--ha-send-shadow) !important;
+  transition: transform 160ms ease, filter 160ms ease, box-shadow 180ms ease, opacity 160ms ease !important;
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) [data-ha-send-btn="true"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  filter: brightness(1.07);
+  box-shadow: var(--ha-send-shadow-hover) !important;
+  transform: translateY(-0.5px);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) [data-ha-send-btn="true"]:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.95);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) [data-ha-send-btn="true"][data-ha-send-arrow="true"]:not(:disabled):not([aria-disabled="true"]) svg {
+  transform: rotate(-90deg);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) [data-ha-send-btn="true"][data-ha-send-arrow="true"]:hover:not(:disabled):not([aria-disabled="true"]) svg {
+  transform: translateY(-1.2px) rotate(-90deg);
+}
 html[data-ha-composer-fx="custom"] #${COMPOSER_DECO_ID} .ha-cd-ring {
   background: var(--ha-cd-custom-gradient, linear-gradient(120deg, #7C8CFF, #F472D0));
   background-size: 220% 220%;
@@ -1052,11 +1269,21 @@ html[data-ha-composer-fx="aurora"] #${COMPOSER_DECO_ID} .ha-cd-ring {
   padding: 2px;
   animation: ha-cd-flow 8.5s ease-in-out infinite;
 }
+html[data-ha-composer-fx="aurora"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-ring {
+  opacity: 1;
+  animation-duration: 5.5s;
+}
 html[data-ha-composer-fx="aurora"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.14), 0 4px 18px rgba(56, 189, 248, 0.18), 0 0 22px rgba(168, 85, 247, 0.12);
 }
+html[data-ha-composer-fx="aurora"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(99, 102, 241, 0.24), 0 6px 24px rgba(99, 102, 241, 0.26), 0 0 32px rgba(192, 132, 252, 0.20);
+}
 html[data-ha-composer-fx="aurora"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.22), 0 4px 22px rgba(99, 102, 241, 0.28), 0 0 26px rgba(168, 85, 247, 0.18);
+}
+html[data-ha-composer-fx="aurora"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(125, 211, 252, 0.34), 0 6px 28px rgba(99, 102, 241, 0.38), 0 0 36px rgba(244, 114, 182, 0.24);
 }
 html[data-ha-composer-fx="aurora"] #${COMPOSER_DECO_ID} .ha-cd-spark {
   display: block;
@@ -1077,25 +1304,49 @@ html[data-ha-composer-fx="aurora"] #${COMPOSER_DECO_ID} .ha-cd-spark.s2 {
   text-shadow: 0 0 8px rgba(192, 132, 252, 0.85);
 }
 
-/* Composer Frame: Stellar Orbit (crisp 1.25px slate-cobalt precision hairline + minimalist star) */
-html[data-ha-composer-fx="orbit"] #${COMPOSER_DECO_ID} .ha-cd-ring {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.80), rgba(99, 102, 241, 0.66) 52%, rgba(56, 189, 248, 0.76));
-  padding: 1.25px;
+/* Composer Frame: Sakura (2px warm rose-peach flow + pink star & cherry blossom charm) */
+html[data-ha-composer-fx="sakura"] #${COMPOSER_DECO_ID} .ha-cd-ring {
+  background: linear-gradient(128deg, #DB2777, #EC4899 36%, #F472B6 68%, #FDA4AF);
+  background-size: 230% 230%;
+  padding: 2px;
+  animation: ha-cd-flow 10s ease-in-out infinite;
 }
-html[data-ha-composer-fx="orbit"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID} .ha-cd-glow {
-  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.09), 0 4px 12px rgba(59, 130, 246, 0.10);
+html[data-ha-composer-fx="sakura"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-ring {
+  opacity: 1;
+  animation-duration: 6.2s;
 }
-html[data-ha-composer-fx="orbit"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-glow {
-  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.16), 0 4px 16px rgba(59, 130, 246, 0.18);
+html[data-ha-composer-fx="sakura"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID} .ha-cd-glow {
+  box-shadow: 0 0 0 1px rgba(236, 72, 153, 0.15), 0 4px 18px rgba(244, 114, 182, 0.18), 0 0 22px rgba(253, 164, 175, 0.14);
 }
-html[data-ha-composer-fx="orbit"] #${COMPOSER_DECO_ID} .ha-cd-spark.s1 {
+html[data-ha-composer-fx="sakura"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(236, 72, 153, 0.26), 0 6px 24px rgba(244, 114, 182, 0.28), 0 0 32px rgba(253, 164, 175, 0.22);
+}
+html[data-ha-composer-fx="sakura"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-glow {
+  box-shadow: 0 0 0 1px rgba(249, 168, 212, 0.24), 0 4px 22px rgba(236, 72, 153, 0.28), 0 0 26px rgba(251, 113, 133, 0.18);
+}
+html[data-ha-composer-fx="sakura"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(249, 168, 212, 0.36), 0 6px 28px rgba(236, 72, 153, 0.38), 0 0 36px rgba(253, 164, 175, 0.24);
+}
+html[data-ha-composer-fx="sakura"] #${COMPOSER_DECO_ID} .ha-cd-spark.s1 {
   display: block;
-  top: -6px;
-  right: 20px;
-  font-size: 9.5px;
-  color: #60A5FA;
-  animation: ha-cd-twinkle 3.8s ease-in-out infinite;
-  text-shadow: 0 0 8px rgba(59, 130, 246, 0.75);
+  top: -7px;
+  right: 18px;
+  color: #EC4899;
+  animation: ha-cd-twinkle 3.5s ease-in-out infinite;
+  text-shadow: 0 0 9px rgba(244, 114, 182, 0.85);
+}
+html[data-ha-composer-fx="sakura"] #${COMPOSER_DECO_ID} .ha-cd-sakura {
+  display: block;
+  bottom: -7px;
+  left: 18px;
+  color: #F472B6;
+  filter: drop-shadow(0 0 6px rgba(236, 72, 153, 0.48));
+  transform-origin: 50% 50%;
+  animation: ha-cd-sakura-sway 4.8s ease-in-out infinite;
+}
+html[data-ha-composer-fx="sakura"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-sakura {
+  color: #F9A8D4;
+  filter: drop-shadow(0 0 7px rgba(244, 114, 182, 0.65));
 }
 
 /* Composer Frame: Sage Mist (2px lush jade-mint hairline + emerald star & botanical sprout charm) */
@@ -1105,11 +1356,21 @@ html[data-ha-composer-fx="forest"] #${COMPOSER_DECO_ID} .ha-cd-ring {
   padding: 2px;
   animation: ha-cd-flow 10s ease-in-out infinite;
 }
+html[data-ha-composer-fx="forest"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-ring {
+  opacity: 1;
+  animation-duration: 6.2s;
+}
 html[data-ha-composer-fx="forest"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.14), 0 4px 18px rgba(16, 185, 129, 0.16), 0 0 22px rgba(52, 211, 153, 0.12);
 }
+html[data-ha-composer-fx="forest"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.25), 0 6px 24px rgba(16, 185, 129, 0.26), 0 0 32px rgba(52, 211, 153, 0.20);
+}
 html[data-ha-composer-fx="forest"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.22), 0 4px 22px rgba(16, 185, 129, 0.26), 0 0 26px rgba(20, 184, 166, 0.16);
+}
+html[data-ha-composer-fx="forest"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(52, 211, 153, 0.34), 0 6px 28px rgba(16, 185, 129, 0.36), 0 0 36px rgba(52, 211, 153, 0.22);
 }
 html[data-ha-composer-fx="forest"] #${COMPOSER_DECO_ID} .ha-cd-spark.s1 {
   display: block;
@@ -1133,18 +1394,28 @@ html[data-ha-composer-fx="forest"][data-ha-color-scheme="dark"] #${COMPOSER_DECO
   filter: drop-shadow(0 0 7px rgba(52, 211, 153, 0.65));
 }
 
-/* Composer Frame: Amber Glow (2px warm golden-amber hairline + sunlit sparkle) */
+/* Composer Frame: Amber Glow (2px warm golden-amber hairline + sunlit sparkle & warm sun charm) */
 html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-ring {
   background: linear-gradient(128deg, #D97706, #F59E0B 36%, #FBBF24 68%, #FB923C);
   background-size: 230% 230%;
   padding: 2px;
   animation: ha-cd-flow 10s ease-in-out infinite;
 }
+html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-ring {
+  opacity: 1;
+  animation-duration: 6.2s;
+}
 html[data-ha-composer-fx="amber"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.16), 0 4px 18px rgba(245, 158, 11, 0.18), 0 0 22px rgba(251, 191, 36, 0.14);
 }
+html[data-ha-composer-fx="amber"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(245, 158, 11, 0.26), 0 6px 24px rgba(245, 158, 11, 0.28), 0 0 32px rgba(251, 191, 36, 0.22);
+}
 html[data-ha-composer-fx="amber"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.24), 0 4px 22px rgba(245, 158, 11, 0.28), 0 0 26px rgba(251, 146, 60, 0.18);
+}
+html[data-ha-composer-fx="amber"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(251, 191, 36, 0.36), 0 6px 28px rgba(245, 158, 11, 0.38), 0 0 36px rgba(251, 146, 60, 0.24);
 }
 html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-spark.s1 {
   display: block;
@@ -1154,13 +1425,18 @@ html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-spark.s1 {
   animation: ha-cd-twinkle 3.4s ease-in-out infinite;
   text-shadow: 0 0 9px rgba(251, 191, 36, 0.85);
 }
-html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-spark.s2 {
+html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-sun {
   display: block;
   bottom: -7px;
   left: 18px;
-  color: #FB923C;
-  animation: ha-cd-twinkle 4.2s ease-in-out 1.1s infinite;
-  text-shadow: 0 0 8px rgba(245, 158, 11, 0.72);
+  color: #F59E0B;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.52));
+  transform-origin: 50% 50%;
+  animation: ha-cd-sun-pulse 5.2s ease-in-out infinite;
+}
+html[data-ha-composer-fx="amber"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-sun {
+  color: #FBBF24;
+  filter: drop-shadow(0 0 7px rgba(251, 191, 36, 0.68));
 }
 
 @keyframes ha-cd-flow {
@@ -1174,6 +1450,14 @@ html[data-ha-composer-fx="amber"] #${COMPOSER_DECO_ID} .ha-cd-spark.s2 {
 @keyframes ha-cd-leaf-sway {
   0%, 100% { transform: rotate(-6deg) scale(0.95); opacity: 0.82; }
   50% { transform: rotate(7deg) scale(1.06); opacity: 1; }
+}
+@keyframes ha-cd-sakura-sway {
+  0%, 100% { transform: rotate(-10deg) scale(0.95); opacity: 0.86; }
+  50% { transform: rotate(12deg) scale(1.07); opacity: 1; }
+}
+@keyframes ha-cd-sun-pulse {
+  0%, 100% { transform: rotate(0deg) scale(0.94); opacity: 0.85; }
+  50% { transform: rotate(22deg) scale(1.08); opacity: 1; }
 }
 
 /* Startup Animation Preview Overlay */
@@ -1341,6 +1625,8 @@ export class AppearanceManager {
   private composerObserver: MutationObserver | null = null;
   private composerResizeObserver: ResizeObserver | null = null;
   private observedComposerEl: HTMLElement | null = null;
+  private themedComposerEl: HTMLElement | null = null;
+  private themedSendBtnEl: HTMLButtonElement | null = null;
   private composerRafId: number | null = null;
   private seasonalPillRafId: number | null = null;
   private composerBurstUntil = 0;
@@ -1788,17 +2074,17 @@ export class AppearanceManager {
           <div class="ha-pv-wordmark">Antigravity</div>
         </div>
       `;
-    } else if (mode === 'orbit') {
+    } else if (mode === 'sakura') {
       overlay.innerHTML = `
+        <div style="position:fixed;inset:-25%;background:
+          radial-gradient(46% 40% at 32% 38%, ${isDark ? 'rgba(244,114,182,0.24)' : 'rgba(244,114,182,0.15)'}, transparent 74%),
+          radial-gradient(42% 38% at 68% 54%, ${isDark ? 'rgba(251,113,133,0.19)' : 'rgba(253,164,175,0.14)'}, transparent 74%);
+          filter:blur(46px);animation:ha-pv-aurora-drift 7.5s ease-in-out infinite alternate;"></div>
         <div class="ha-pv-stage">
-          <div style="position:relative;width:128px;height:128px;display:flex;align-items:center;justify-content:center">
-            <div style="position:absolute;inset:0;border-radius:50%;border:1px solid ${isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)'};animation:ha-pv-spin 3.8s linear infinite">
-              <div style="position:absolute;top:-3.5px;left:50%;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:${isDark ? '#60A5FA' : '#2563EB'};box-shadow:0 0 12px ${isDark ? '#60A5FA' : 'rgba(37,99,235,0.6)'}"></div>
-            </div>
-            <div style="position:absolute;inset:14px;border-radius:50%;border:1px dashed ${isDark ? 'rgba(192,132,252,0.24)' : 'rgba(124,58,237,0.2)'};animation:ha-pv-spin 5.4s linear reverse infinite">
-              <div style="position:absolute;top:-2.5px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:${isDark ? '#C084FC' : '#7C3AED'};box-shadow:0 0 10px ${isDark ? '#C084FC' : 'rgba(124,58,237,0.5)'}"></div>
-            </div>
-            <div style="width:48px;height:48px;animation:ha-pv-logo-in 640ms cubic-bezier(0.16,1,0.3,1) forwards">${logoSvg}</div>
+          <div style="position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center">
+            <div style="position:absolute;inset:0;border-radius:50%;border:1.25px solid ${isDark ? 'rgba(249,168,212,0.34)' : 'rgba(236,72,153,0.26)'};animation:ha-pv-ring-pulse 2.8s cubic-bezier(0.16,1,0.3,1) infinite"></div>
+            <div style="position:absolute;inset:0;border-radius:50%;border:1.25px solid ${isDark ? 'rgba(253,164,175,0.28)' : 'rgba(244,114,182,0.22)'};animation:ha-pv-ring-pulse 2.8s cubic-bezier(0.16,1,0.3,1) 0.95s infinite"></div>
+            <div style="width:52px;height:52px;position:relative;z-index:2;filter:drop-shadow(0 6px 20px ${isDark ? 'rgba(244,114,182,0.38)' : 'rgba(236,72,153,0.22)'});animation:ha-pv-logo-in 700ms cubic-bezier(0.16,1,0.3,1) forwards, ha-pv-float 3.8s ease-in-out 700ms infinite">${logoSvg}</div>
           </div>
           <div class="ha-pv-wordmark">Antigravity</div>
         </div>
@@ -2001,56 +2287,14 @@ export class AppearanceManager {
       }
     };
 
-    const isVisible = (el: Element | null): boolean => {
-      if (!el || el.closest('[data-ha-ignore="true"]')) return false;
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) return false;
-      try {
-        const style = getComputedStyle(el);
-        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
-          return false;
-        }
-      } catch {
-        // ignore
-      }
-      return true;
-    };
-
-    const hasCenterLoadingIndicator = (): boolean => {
-      const vw = window.innerWidth || 1280;
-      const vh = window.innerHeight || 800;
-      const candidates = document.querySelectorAll(
-        '[role="progressbar"], .animate-spin, [data-testid*="loading" i], [aria-label*="loading" i], [aria-busy="true"]',
-      );
-      for (const el of candidates) {
-        if (!isVisible(el)) continue;
-        const rect = el.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        const nearCenter = Math.abs(cx - vw / 2) < vw * 0.28 && Math.abs(cy - vh / 2) < vh * 0.28;
-        const coversScreen = rect.width >= vw * 0.45 && rect.height >= vh * 0.45;
-        if (nearCenter || coversScreen) return true;
-      }
-      return false;
-    };
-
     const isAppShellReady = (): boolean => {
-      // Never dismiss the startup overlay while a centered/full-screen React loading animation is active
       if (hasCenterLoadingIndicator()) return false;
-
-      // Workspace is ready once the main composer / editor is visibly mounted
-      for (const el of document.querySelectorAll('[contenteditable="true"], textarea')) {
-        if (!isVisible(el)) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width >= 100 && rect.height >= 20) {
-          return true;
-        }
-      }
+      if (hasVisibleWorkspaceEditor()) return true;
 
       // Also release on explicit sign-in / onboarding screens (never match generic toolbar or loading buttons)
       const authBtnRe = /^(sign\s*in|log\s*in|continue|get\s*started|登录|开始使用|继续)/i;
       for (const btn of document.querySelectorAll('button')) {
-        if (!isVisible(btn)) continue;
+        if (!isVisibleWorkspaceElement(btn)) continue;
         const rect = btn.getBoundingClientRect();
         if (rect.width < 60 || rect.height < 24) continue;
         const text = btn.textContent?.trim() ?? '';
@@ -2252,6 +2496,29 @@ export class AppearanceManager {
         '<path d="M8.2 9.4C8.6 5.6 11.4 3.4 14.2 3.4C14.2 6.8 11.9 9.4 8.2 9.4Z" fill="currentColor" fill-opacity="0.72"/>' +
         '<path d="M8 14.2V8.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>' +
         '</svg>';
+      const sakura = document.createElement('span');
+      sakura.className = 'ha-cd-sakura';
+      sakura.innerHTML =
+        '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+        '<g fill="currentColor" fill-opacity="0.92">' +
+        '<path d="M8 7.2C6.9 5.4 6.1 3.5 6.8 2.1C7.1 1.5 7.6 1.8 8 2.5C8.4 1.8 8.9 1.5 9.2 2.1C9.9 3.5 9.1 5.4 8 7.2Z"/>' +
+        '<path d="M8 7.2C6.9 5.4 6.1 3.5 6.8 2.1C7.1 1.5 7.6 1.8 8 2.5C8.4 1.8 8.9 1.5 9.2 2.1C9.9 3.5 9.1 5.4 8 7.2Z" transform="rotate(72 8 8)"/>' +
+        '<path d="M8 7.2C6.9 5.4 6.1 3.5 6.8 2.1C7.1 1.5 7.6 1.8 8 2.5C8.4 1.8 8.9 1.5 9.2 2.1C9.9 3.5 9.1 5.4 8 7.2Z" transform="rotate(144 8 8)"/>' +
+        '<path d="M8 7.2C6.9 5.4 6.1 3.5 6.8 2.1C7.1 1.5 7.6 1.8 8 2.5C8.4 1.8 8.9 1.5 9.2 2.1C9.9 3.5 9.1 5.4 8 7.2Z" transform="rotate(216 8 8)"/>' +
+        '<path d="M8 7.2C6.9 5.4 6.1 3.5 6.8 2.1C7.1 1.5 7.6 1.8 8 2.5C8.4 1.8 8.9 1.5 9.2 2.1C9.9 3.5 9.1 5.4 8 7.2Z" transform="rotate(288 8 8)"/>' +
+        '</g>' +
+        '<circle cx="8" cy="8" r="1.45" fill="#FFF1F5"/>' +
+        '</svg>';
+      const sun = document.createElement('span');
+      sun.className = 'ha-cd-sun';
+      sun.innerHTML =
+        '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+        '<circle cx="8" cy="8" r="3.2" fill="currentColor" fill-opacity="0.92"/>' +
+        '<g stroke="currentColor" stroke-width="1.3" stroke-linecap="round">' +
+        '<path d="M8 1.6V3.4"/><path d="M8 12.6V14.4"/><path d="M1.6 8H3.4"/><path d="M12.6 8H14.4"/>' +
+        '<path d="M3.4 3.4L4.7 4.7"/><path d="M11.3 11.3L12.6 12.6"/><path d="M12.6 3.4L11.3 4.7"/><path d="M4.7 11.3L3.4 12.6"/>' +
+        '</g>' +
+        '</svg>';
 
       const corners = (['tl', 'tr', 'bl', 'br'] as const).map((pos) => {
         const img = document.createElement('img');
@@ -2261,7 +2528,7 @@ export class AppearanceManager {
         return img;
       });
 
-      deco.append(glow, ring, imageFrame, s1, s2, leaf, ...corners);
+      deco.append(glow, ring, imageFrame, s1, s2, leaf, sakura, sun, ...corners);
       document.body.appendChild(deco);
     }
     this.composerDecoEl = deco;
@@ -2320,11 +2587,140 @@ export class AppearanceManager {
     }
   }
 
+  private clearComposerTheming(): void {
+    if (this.themedComposerEl) {
+      this.themedComposerEl.removeAttribute('data-ha-composer-themed');
+      this.themedComposerEl = null;
+    }
+    if (this.themedSendBtnEl) {
+      this.themedSendBtnEl.removeAttribute('data-ha-send-btn');
+      this.themedSendBtnEl.removeAttribute('data-ha-send-arrow');
+      this.themedSendBtnEl = null;
+    }
+  }
+
+  private isSaturatedBg(bg: string): boolean {
+    const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+    if (!m) return false;
+    const alpha = m[4] === undefined ? 1 : Number.parseFloat(m[4]);
+    if (!Number.isFinite(alpha) || alpha < 0.2) return false;
+    const r = Number(m[1]);
+    const g = Number(m[2]);
+    const b = Number(m[3]);
+    return Math.max(r, g, b) - Math.min(r, g, b) >= 24;
+  }
+
+  private findComposerSendButton(
+    composer: HTMLElement,
+    composerRect: DOMRect,
+  ): { btn: HTMLButtonElement; isArrow: boolean } | null {
+    const buttons = composer.querySelectorAll<HTMLButtonElement>('button');
+    const EXCLUDE_RE =
+      /\b(mic|microphone|voice|dictat\w*|speech|speak|transcrib\w*|audio|record\w*|live|talk|stop|cancel|abort|pause|attach|upload|image|file|plus|add)\b|语音|麦克风|录音|听写|说话|停止|取消|中止|暂停|附件|上传|音声|マイク|음성|마이크/i;
+    const SEND_RE = /\b(send|submit)\b|发送|送信|전송/i;
+
+    let explicitMatch: HTMLButtonElement | null = null;
+    let fallbackMatch: HTMLButtonElement | null = null;
+    let fallbackX = -1;
+
+    for (const btn of buttons) {
+      if (btn.closest('[data-ha-ignore="true"]')) continue;
+      // Only theme an actively enabled Send button (when input has content).
+      if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
+      const rect = btn.getBoundingClientRect();
+      if (rect.width < 22 || rect.width > 54 || rect.height < 22 || rect.height > 54) continue;
+      if (Math.abs(rect.width - rect.height) > 8) continue;
+      // The primary send button is always the rightmost action circle in the composer.
+      if (composerRect.right - rect.right > 28) continue;
+
+      const svg = btn.querySelector('svg');
+      if (!svg) continue;
+      if ((btn.textContent || '').trim().length > 0) continue;
+
+      const cs = getComputedStyle(btn);
+      if (cs.visibility === 'hidden' || cs.pointerEvents === 'none' || Number.parseFloat(cs.opacity) < 0.1) {
+        continue;
+      }
+      const radius = Number.parseFloat(cs.borderTopLeftRadius) || 0;
+      if (radius < Math.min(rect.width, rect.height) * 0.35) continue;
+
+      const label = [
+        btn.getAttribute('aria-label') || '',
+        btn.getAttribute('title') || '',
+        btn.getAttribute('data-testid') || '',
+      ].join(' ');
+      const svgClass = typeof svg.className === 'string' ? svg.className : svg.getAttribute('class') || '';
+
+      if (EXCLUDE_RE.test(label) || /\b(mic|audio|waveform|volume|sparkle|square|stop)\b/i.test(svgClass)) {
+        continue;
+      }
+
+      const hasNonArrowShapes = Boolean(svg.querySelector('rect, circle, ellipse'));
+      const pathDs = Array.from(svg.querySelectorAll('path'))
+        .map((p) => p.getAttribute('d') || '')
+        .join(' ');
+      // Microphone icons always contain elliptical arcs (a/A) for the capsule/cradle; straight arrows never do.
+      const hasArcs = /[aA]/.test(pathDs);
+      if (hasNonArrowShapes || hasArcs) continue;
+
+      if (SEND_RE.test(label) || /\b(arrow-right|arrow-up|send)\b/i.test(svgClass)) {
+        explicitMatch = btn;
+        break;
+      }
+
+      const alreadyThemed = btn.getAttribute('data-ha-send-btn') === 'true';
+      if ((alreadyThemed || this.isSaturatedBg(cs.backgroundColor)) && rect.right > fallbackX) {
+        fallbackX = rect.right;
+        fallbackMatch = btn;
+      }
+    }
+
+    const btn = explicitMatch ?? fallbackMatch;
+    if (!btn) return null;
+
+    const svg = btn.querySelector('svg');
+    const svgClass = svg ? (typeof svg.className === 'string' ? svg.className : svg.getAttribute('class') || '') : '';
+    const isAlreadyUp = /\barrow-up\b/i.test(svgClass);
+    const isArrow = !isAlreadyUp;
+    return { btn, isArrow };
+  }
+
+  private syncComposerTheming(composer: HTMLElement, composerRect: DOMRect): void {
+    if (this.themedComposerEl !== composer) {
+      this.themedComposerEl?.removeAttribute('data-ha-composer-themed');
+      this.themedComposerEl = composer;
+    }
+    composer.setAttribute('data-ha-composer-themed', 'true');
+
+    const found = this.findComposerSendButton(composer, composerRect);
+    if (!found) {
+      if (this.themedSendBtnEl) {
+        this.themedSendBtnEl.removeAttribute('data-ha-send-btn');
+        this.themedSendBtnEl.removeAttribute('data-ha-send-arrow');
+        this.themedSendBtnEl = null;
+      }
+      return;
+    }
+
+    if (this.themedSendBtnEl && this.themedSendBtnEl !== found.btn) {
+      this.themedSendBtnEl.removeAttribute('data-ha-send-btn');
+      this.themedSendBtnEl.removeAttribute('data-ha-send-arrow');
+    }
+    this.themedSendBtnEl = found.btn;
+    found.btn.setAttribute('data-ha-send-btn', 'true');
+    if (found.isArrow) {
+      found.btn.setAttribute('data-ha-send-arrow', 'true');
+    } else {
+      found.btn.removeAttribute('data-ha-send-arrow');
+    }
+  }
+
   private syncComposerDeco(): void {
     const deco = this.composerDecoEl ?? this.ensureComposerDeco();
     if (!deco) return;
     if (this.activeComposerFx === 'default') {
       deco.classList.remove('ha-cd-visible');
+      this.clearComposerTheming();
       this.lastComposerDecoKey = '';
       return;
     }
@@ -2332,6 +2728,7 @@ export class AppearanceManager {
     const composer = this.findComposerContainer();
     if (!composer) {
       deco.classList.remove('ha-cd-visible');
+      this.clearComposerTheming();
       this.lastComposerDecoKey = '';
       return;
     }
@@ -2346,9 +2743,12 @@ export class AppearanceManager {
       rect.bottom <= window.innerHeight + 20;
     if (!visible) {
       deco.classList.remove('ha-cd-visible');
+      this.clearComposerTheming();
       this.lastComposerDecoKey = '';
       return;
     }
+
+    this.syncComposerTheming(composer, rect);
 
     const cs = getComputedStyle(composer);
     const left = Math.round(rect.left);

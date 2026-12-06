@@ -52,6 +52,48 @@ toggle_proxy_enabled() {
   "$NODE_BIN" -e "const fs = require('node:fs'), path = require('node:path'); const p = process.argv[1]; fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify({ mode: process.argv[2], customUrl: '' }, null, 2) + '\n', 'utf8');" "$cfg" "$next_mode"
 }
 
+check_update() {
+  local mode="$1" result error latest url message
+  if [[ "$mode" == "gui" ]]; then
+    result="$(
+      {
+        { run_helper check-update >&3; echo 100; } |
+          zenity --progress --pulsate --auto-close --no-cancel --title="检查 GravMate 更新" \
+            --text="正在检查更新…" >/dev/null 2>&1 || true
+      } 3>&1
+    )"
+  else
+    echo "正在检查更新…"
+    result="$(run_helper check-update)"
+  fi
+  error="$(parse_json_field "$result" 'd.error')"
+  latest="$(parse_json_field "$result" 'd.latestVersion')"
+  url="$(parse_json_field "$result" 'd.updateAvailable === true ? d.releaseUrl : ""')"
+
+  if [[ -n "$error" ]]; then
+    message="$error"
+  elif [[ -z "$latest" ]]; then
+    message="检查更新失败，请稍后重试。"
+  elif [[ -n "$url" ]]; then
+    message="发现新版本 $latest"
+  else
+    message="没有可用更新。"
+  fi
+
+  if [[ "$mode" == "tui" ]]; then
+    printf '%s\n' "$message"
+    if [[ -n "$url" ]]; then printf '下载地址：%s\n' "$url"; fi
+    read -r -p "按回车继续..." _ || true
+  elif [[ -n "$url" ]]; then
+    if zenity --question --no-markup --title="GravMate 更新" --text="$message" \
+        --ok-label="前往下载" --cancel-label="关闭" 2>/dev/null; then
+      xdg-open "$url" >/dev/null 2>&1 || zenity --info --no-markup --title="下载 GravMate" --text="$url" 2>/dev/null || true
+    fi
+  else
+    zenity --info --no-markup --title="GravMate 更新" --text="$message" 2>/dev/null || true
+  fi
+}
+
 run_gui_zenity() {
   while true; do
     local status_json auto_json err ver app_path is_patched updated has_backup auto_on summary auto_label
@@ -92,15 +134,16 @@ run_gui_zenity() {
 
     local choice
     choice="$(zenity --list --radiolist \
-      --title="GravMate" \
+      --title="GravMate $manager_version" \
       --text="$summary" \
-      --width=480 --height=370 \
+      --width=480 --height=395 \
       --column="选择" --column="操作" --column="说明" \
       TRUE "apply" "应用插件（请先退出 Antigravity）" \
       FALSE "restore" "还原为原生 Antigravity" \
       FALSE "autostart" "$auto_label" \
       FALSE "proxy" "$proxy_label" \
       FALSE "browse" "选择自定义 Antigravity 安装目录" \
+      FALSE "update" "检查 GravMate 更新" \
       2>/dev/null || true)"
 
     [[ -z "$choice" ]] && break
@@ -151,6 +194,7 @@ run_gui_zenity() {
         picked="$(zenity --file-selection --directory --title="选择 Antigravity 安装目录" 2>/dev/null || true)"
         [[ -n "$picked" ]] && CUSTOM_APP_PATH="$picked"
         ;;
+      update) check_update gui ;;
     esac
   done
 }
@@ -159,7 +203,7 @@ run_tui() {
   while true; do
     clear || true
     echo "=========================================="
-    echo "         GravMate (Linux)"
+    echo "         GravMate $manager_version (Linux)"
     echo "=========================================="
     local status_json auto_json err
     status_json="$(run_helper status "$CUSTOM_APP_PATH")"
@@ -180,9 +224,10 @@ run_tui() {
     echo "  3) 开启/关闭后台自动恢复 (systemd)"
     echo "  4) 开启/关闭自动代理优化（免 TUN）"
     echo "  5) 指定自定义安装目录"
+    echo "  6) 检查 GravMate 更新"
     echo "  0) 退出"
     echo ""
-    read -r -p "请选择 [0-5]: " choice || break
+    read -r -p "请选择 [0-6]: " choice || break
     case "$choice" in
       1) run_helper apply "$CUSTOM_APP_PATH"; read -r -p "按回车继续..." _ ;;
       2) run_helper restore "$CUSTOM_APP_PATH"; read -r -p "按回车继续..." _ ;;
@@ -200,6 +245,7 @@ run_tui() {
         read -r -p "按回车继续..." _
         ;;
       5) read -r -p "请输入 Antigravity 安装目录: " CUSTOM_APP_PATH ;;
+      6) check_update tui ;;
       0) break ;;
     esac
   done
@@ -208,6 +254,9 @@ run_tui() {
 if [[ $# -gt 0 ]]; then
   exec "$NODE_BIN" "$CLI_MJS" "$@"
 fi
+
+manager_version="$(parse_json_field "$(run_helper version)" 'd.version')"
+manager_version="${manager_version:-（版本未知）}"
 
 if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
   run_gui_zenity

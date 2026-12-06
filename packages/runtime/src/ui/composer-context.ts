@@ -13,6 +13,7 @@ import {
   type ThroughputSummary,
   type TurnTokenSummary,
 } from './context-usage-parser.ts';
+import { nativeStyleSampler } from './native-style-sampler.ts';
 
 const COMPOSER_GROUP_CLASS = 'ha-composer-metrics-group';
 const RING_BTN_CLASS = 'ha-composer-context-ring-btn';
@@ -23,9 +24,8 @@ const STYLE_ID = 'ha-composer-context-style';
 const IPC_CHANNEL = 'gravmate:get-session-usage';
 const POLL_INTERVAL_MS = 2500;
 const SYNC_DEBOUNCE_MS = 120;
-const HOVER_OPEN_DELAY_MS = 350;
-const HOVER_SKIP_DELAY_MS = 200;
-const HOVER_CLOSE_DELAY_MS = 140;
+const HOVER_OPEN_DELAY_MS = 700;
+const HOVER_CLOSE_DELAY_MS = 180;
 const MODEL_TRIGGER_SELECTOR = '[data-testid="model-selector-trigger"]';
 const FEEDBACK_GOOD_LABELS = [
   'Good response',
@@ -79,7 +79,15 @@ const BADGE_CSS = `
   background: color-mix(in srgb, currentColor 8%, transparent);
   color: color-mix(in srgb, currentColor 92%, transparent);
 }
-.${RING_BTN_CLASS}:focus-visible {
+.${SPEED_BADGE_CLASS},
+.${REPLY_BADGE_CLASS} {
+  appearance: none;
+  border: 0;
+  background: transparent;
+}
+.${RING_BTN_CLASS}:focus-visible,
+.${SPEED_BADGE_CLASS}:focus-visible,
+.${REPLY_BADGE_CLASS}:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 22%, transparent);
 }
 .${RING_BTN_CLASS}[data-level="warn"] {
@@ -122,13 +130,14 @@ const BADGE_CSS = `
   white-space: nowrap;
   flex-shrink: 0;
   user-select: none;
-  cursor: default;
+  cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
 .${SPEED_BADGE_CLASS}[data-live="true"] {
   color: color-mix(in srgb, currentColor 84%, transparent);
 }
-.${SPEED_BADGE_CLASS}:hover {
+.${SPEED_BADGE_CLASS}:hover,
+.${SPEED_BADGE_CLASS}[aria-expanded="true"] {
   background: color-mix(in srgb, currentColor 7%, transparent);
   color: color-mix(in srgb, currentColor 90%, transparent);
 }
@@ -154,22 +163,36 @@ const BADGE_CSS = `
   white-space: nowrap;
   flex-shrink: 0;
   user-select: none;
-  cursor: default;
+  cursor: pointer;
   transition: color 0.15s ease, background 0.15s ease;
 }
-.${REPLY_BADGE_CLASS}:hover {
+.${REPLY_BADGE_CLASS}:hover,
+.${REPLY_BADGE_CLASS}[aria-expanded="true"] {
   color: color-mix(in srgb, currentColor 84%, transparent);
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
 #${POPOVER_ID} {
+  /* Fallbacks measured with the Antigravity 2.38.0 desktop popover stylesheet. */
+  --ha-pop-bg: rgb(255 255 255);
+  --ha-pop-fg: rgb(10 10 12);
+  --ha-pop-border: rgb(10 10 12 / 6.7%);
+  --ha-pop-highlight: rgb(255 255 255);
+  --ha-pop-shadow: 0 14px 34px -10px rgb(10 10 12 / 6%), 0 2px 6px -1px rgb(10 10 12 / 2.4%);
+  --ha-pop-text-secondary: #555b64;
+  --ha-pop-divider: rgb(15 23 42 / 9%);
+  --ha-pop-chart-neutral: #7b828e;
+  --ha-pop-warning: #895000;
+  --ha-pop-danger: #b4222a;
   position: fixed;
   z-index: 2147482000;
   min-width: 232px;
   max-width: 292px;
   padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, currentColor 8%, transparent);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
+  border-radius: var(--nux-radius-md, 12px);
+  border: 1px solid var(--border, var(--ha-pop-border));
+  background: var(--card, var(--ha-pop-bg));
+  color: var(--foreground, var(--ha-pop-fg));
+  box-shadow: var(--shadow-md, var(--ha-pop-shadow));
   box-sizing: border-box;
   font-size: 12.5px;
   font-weight: 400;
@@ -183,16 +206,31 @@ const BADGE_CSS = `
   will-change: opacity, transform;
   pointer-events: none;
 }
-#${POPOVER_ID}[data-theme="dark"] {
-  border-color: color-mix(in srgb, currentColor 12%, transparent);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.22);
+html[data-ha-color-scheme="dark"] #${POPOVER_ID},
+html:not([data-ha-color-scheme]) #${POPOVER_ID}[data-theme="dark"] {
+  --ha-pop-bg: rgb(19 19 23);
+  --ha-pop-fg: rgb(255 255 255);
+  --ha-pop-border: rgb(255 255 255 / 8.6%);
+  --ha-pop-highlight: rgb(255 255 255 / 8.6%);
+  --ha-pop-shadow: 0 20px 44px -12px rgb(0 0 0 / 37.6%), 0 3px 10px -2px rgb(0 0 0 / 27.5%);
+  --ha-pop-text-secondary: #b4b8c0;
+  --ha-pop-divider: rgb(255 255 255 / 10%);
+  --ha-pop-chart-neutral: #9ca2ad;
+  --ha-pop-warning: #f1c477;
+  --ha-pop-danger: #ff9b9f;
 }
-html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #${POPOVER_ID} {
-  background: var(--ha-bubble-bg) !important;
-  border-color: var(--ha-bubble-border);
-  box-shadow: var(--ha-bubble-shadow);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+body[data-agy-theme] #${POPOVER_ID} {
+  background: var(--glass, var(--ha-pop-bg));
+  border-color: var(--glass-border, var(--ha-pop-border));
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: inset 0 1px 0 var(--glass-highlight, var(--ha-pop-highlight)),
+              var(--glass-shadow, var(--ha-pop-shadow));
+}
+@media (prefers-reduced-transparency: reduce) {
+  body[data-agy-theme] #${POPOVER_ID} {
+    background: var(--card, var(--ha-pop-bg));
+    backdrop-filter: none;
+  }
 }
 #${POPOVER_ID}[data-placement="bottom"] {
   transform: translateY(-4px) scale(0.97);
@@ -225,10 +263,10 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #
   font-weight: 500;
 }
 #${POPOVER_ID} .ha-pop-pct[data-level="warn"] {
-  color: #d97706;
+  color: var(--ha-pop-warning);
 }
 #${POPOVER_ID} .ha-pop-pct[data-level="danger"] {
-  color: #dc2626;
+  color: var(--ha-pop-danger);
 }
 #${POPOVER_ID} .ha-pop-bar {
   width: 100%;
@@ -252,8 +290,11 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #
   font-weight: 500;
 }
 #${POPOVER_ID} .ha-pop-muted {
-  opacity: 0.52;
+  color: var(--ha-pop-text-secondary);
   font-weight: 400;
+}
+#${POPOVER_ID} :is(.ha-pop-bar-seg, .ha-pop-dot) {
+  background: color-mix(in srgb, var(--ha-pop-category-color) 74%, var(--ha-pop-chart-neutral));
 }
 #${POPOVER_ID} .ha-pop-bar-seg {
   height: 100%;
@@ -284,12 +325,11 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #
 #${POPOVER_ID} .ha-pop-bd-val {
   text-align: right;
   font-weight: 400;
-  opacity: 0.92;
 }
 #${POPOVER_ID} .ha-pop-bd-pct {
   text-align: right;
   font-size: 11.5px;
-  opacity: 0.48;
+  color: var(--ha-pop-text-secondary);
 }
 #${POPOVER_ID} .ha-pop-key-dot {
   display: inline-flex;
@@ -306,9 +346,9 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #
 #${POPOVER_ID} .ha-pop-footer {
   margin-top: 8px;
   padding-top: 7px;
-  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+  border-top: 1px solid var(--ha-pop-divider);
   font-size: 11.5px;
-  opacity: 0.56;
+  color: var(--ha-pop-text-secondary);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -319,13 +359,10 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #
   margin-top: 8px;
   padding: 5px 8px;
   border-radius: 8px;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  color: #d97706;
+  background: color-mix(in srgb, var(--ha-pop-warning) 9%, transparent);
+  color: var(--ha-pop-warning);
   font-size: 11.5px;
   line-height: 1.4;
-}
-#${POPOVER_ID}[data-theme="dark"] .ha-pop-warn-note {
-  color: #fbbf24;
 }
 #${POPOVER_ID} .ha-pop-rows {
   display: flex;
@@ -335,7 +372,7 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #
 #${POPOVER_ID} .ha-pop-divider {
   height: 1px;
   margin: 7px 0;
-  background: color-mix(in srgb, currentColor 8%, transparent);
+  background: var(--ha-pop-divider);
 }
 #${POPOVER_ID} .ha-pop-row {
   display: flex;
@@ -344,19 +381,18 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="none"]) #
   gap: 16px;
 }
 #${POPOVER_ID} .ha-pop-key {
-  opacity: 0.58;
+  color: var(--ha-pop-text-secondary);
   font-weight: 400;
 }
 #${POPOVER_ID} .ha-pop-val {
   font-weight: 400;
   text-align: right;
-  opacity: 0.9;
 }
 #${POPOVER_ID} .ha-pop-note {
   margin-top: 8px;
   padding-top: 7px;
-  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
-  opacity: 0.58;
+  border-top: 1px solid var(--ha-pop-divider);
+  color: var(--ha-pop-text-secondary);
   font-size: 11.5px;
 }
 `;
@@ -400,78 +436,22 @@ function getIpcInvoke(): IpcInvokeFn | null {
   return typeof fn === 'function' ? (fn as IpcInvokeFn) : null;
 }
 
-function isOpaqueColor(color: string | null | undefined): boolean {
-  if (!color || color === 'transparent') return false;
-  const rgbaMatch = color.match(
-    /^rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*(?:,\s*([\d.]+)\s*)?\)$/i,
-  );
-  if (rgbaMatch) {
-    return rgbaMatch[1] === undefined ? true : parseFloat(rgbaMatch[1]) >= 0.98;
-  }
-  const slashMatch = color.match(/\/\s*([\d.]+)(%?)\s*\)$/);
-  if (slashMatch) {
-    const val = parseFloat(slashMatch[1]!);
-    return slashMatch[2] === '%' ? val >= 98 : val >= 0.98;
-  }
-  return true;
-}
-
-function isDarkRgb(color: string): boolean {
-  const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
-  if (!m) return false;
-  const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
-  return lum < 128;
-}
-
-function resolveOpaqueSurfaceColors(
-  anchor: HTMLElement,
-): { background: string; color: string; isDark: boolean; fontFamily: string } {
-  let background = '';
-  let color = '';
-  let node: HTMLElement | null = anchor.parentElement;
-  while (node) {
-    const cs = getComputedStyle(node);
-    if (!background && isOpaqueColor(cs.backgroundColor)) {
-      background = cs.backgroundColor;
-    }
-    if (!color && cs.color && cs.color !== 'rgba(0, 0, 0, 0)') {
-      color = cs.color;
-    }
-    if (background && color) break;
-    node = node.parentElement;
-  }
-  const prefersDark =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const resolvedBg = background || (prefersDark ? '#1e1e1e' : '#ffffff');
-  const resolvedColor = color || (prefersDark ? '#e5e5e5' : '#1f1f1f');
-  const fontFamily = getComputedStyle(anchor).fontFamily || 'inherit';
-  return {
-    background: resolvedBg,
-    color: resolvedColor,
-    isDark: background ? isDarkRgb(background) : prefersDark,
-    fontFamily,
-  };
-}
-
 export class ComposerContextIndicator {
   private config: RuntimeConfig;
   private observer: MutationObserver | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private openPopoverTimer: ReturnType<typeof setTimeout> | null = null;
-  private hidePopoverTimer: ReturnType<typeof setTimeout> | null = null;
+  private hoverTimer: ReturnType<typeof setTimeout> | undefined;
   private closeCleanupTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastPopoverClosedAt = 0;
   private inflight = false;
   private lastConversationId = '';
   private latestPayload: SessionUsagePayload | null = null;
 
   private popoverEl: HTMLDivElement | null = null;
   private popoverAnchor: HTMLElement | null = null;
-  private popoverPinned = false;
   private popoverContent: PopoverContent | null = null;
+  private popoverPinned = false;
   private turnSummaryByEl = new WeakMap<HTMLElement, TurnTokenSummary>();
   private footerTurnPin = new WeakMap<HTMLElement, { convId: string; startStepIndex: number }>();
 
@@ -483,6 +463,8 @@ export class ComposerContextIndicator {
     this.ensureStyle();
     window.addEventListener('popstate', this.handleNavigation);
     window.addEventListener('hashchange', this.handleNavigation);
+    window.addEventListener('resize', this.syncPopoverPosition);
+    window.addEventListener('scroll', this.syncPopoverPosition, { capture: true, passive: true });
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     document.addEventListener('pointerdown', this.handleDocumentPointerDown, true);
     document.addEventListener('keydown', this.handleDocumentKeyDown, true);
@@ -538,13 +520,15 @@ export class ComposerContextIndicator {
   };
 
   private readonly handleVisibilityChange = (): void => {
+    clearTimeout(this.hoverTimer);
     if (document.visibilityState !== 'hidden') {
       void this.refreshUsage();
     }
   };
 
   private readonly handleDocumentPointerDown = (event: PointerEvent): void => {
-    if (!this.popoverEl) return;
+    clearTimeout(this.hoverTimer);
+    if (!this.popoverEl || !this.popoverAnchor) return;
     const target = event.target as Node | null;
     if (target && (this.popoverEl.contains(target) || this.popoverAnchor?.contains(target))) {
       return;
@@ -553,7 +537,11 @@ export class ComposerContextIndicator {
   };
 
   private readonly handleDocumentKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && this.popoverEl) {
+    if (event.key !== 'Escape') return;
+    clearTimeout(this.hoverTimer);
+    if (this.popoverAnchor) {
+      event.preventDefault();
+      event.stopPropagation();
       this.closePopover(false);
     }
   };
@@ -590,6 +578,7 @@ export class ComposerContextIndicator {
     this.observer?.disconnect();
     try {
       this.syncDom();
+      this.syncPopoverPosition();
     } catch {
       // Never let UI sync break the host app
     } finally {
@@ -652,60 +641,43 @@ export class ComposerContextIndicator {
     }
   }
 
-  private cancelOpenTimer(): void {
-    if (this.openPopoverTimer !== null) {
-      clearTimeout(this.openPopoverTimer);
-      this.openPopoverTimer = null;
-    }
-  }
-
-  private cancelHideTimer(): void {
-    if (this.hidePopoverTimer !== null) {
-      clearTimeout(this.hidePopoverTimer);
-      this.hidePopoverTimer = null;
-    }
-  }
-
-  private scheduleOpenPopover(
-    anchor: HTMLElement,
-    getContent: () => PopoverContent | null,
-    pinned: boolean,
-  ): void {
-    this.cancelOpenTimer();
-    this.cancelHideTimer();
-
-    // If another popover is already open or was just closed within skip-delay, open immediately
-    const skipDelay =
-      this.popoverEl !== null || Date.now() - this.lastPopoverClosedAt <= HOVER_SKIP_DELAY_MS;
-    if (skipDelay) {
-      const content = getContent();
-      if (content) this.openPopover(anchor, content, pinned);
-      return;
-    }
-
-    this.openPopoverTimer = setTimeout(() => {
-      this.openPopoverTimer = null;
-      if (!anchor.isConnected) return;
-      const content = getContent();
-      if (content) this.openPopover(anchor, content, pinned);
-    }, HOVER_OPEN_DELAY_MS);
-  }
-
-  private scheduleHidePopover(): void {
-    this.cancelOpenTimer();
-    if (this.popoverPinned) return;
-    this.cancelHideTimer();
-    this.hidePopoverTimer = setTimeout(() => {
-      this.hidePopoverTimer = null;
-      if (!this.popoverPinned) {
+  private bindPopoverTrigger(button: HTMLButtonElement, getContent: () => PopoverContent | null): void {
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', POPOVER_ID);
+    button.addEventListener('pointerenter', (event) => {
+      if (event.pointerType !== 'mouse' || this.popoverPinned) return;
+      clearTimeout(this.hoverTimer);
+      if (this.popoverAnchor === button) return;
+      if (this.popoverAnchor) this.closePopover(false);
+      this.hoverTimer = setTimeout(() => {
+        if (!button.isConnected || button.getClientRects().length === 0) return;
+        const content = getContent();
+        if (content) this.openPopover(button, content, false);
+      }, HOVER_OPEN_DELAY_MS);
+    });
+    button.addEventListener('pointerleave', this.scheduleHoverClose);
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      clearTimeout(this.hoverTimer);
+      if (this.popoverAnchor === button && this.popoverPinned) {
         this.closePopover(false);
+        return;
       }
-    }, HOVER_CLOSE_DELAY_MS);
+      const content = getContent();
+      if (content) this.openPopover(button, content, true);
+    });
   }
 
-  private openPopover(anchor: HTMLElement, content: PopoverContent, pinned: boolean): void {
-    this.cancelOpenTimer();
-    this.cancelHideTimer();
+  private readonly scheduleHoverClose = (event: PointerEvent): void => {
+    if (event.pointerType !== 'mouse' || this.popoverPinned) return;
+    clearTimeout(this.hoverTimer);
+    if (this.popoverAnchor) {
+      this.hoverTimer = setTimeout(() => this.closePopover(false), HOVER_CLOSE_DELAY_MS);
+    }
+  };
+
+  private openPopover(anchor: HTMLButtonElement, content: PopoverContent, pinned: boolean): void {
+    clearTimeout(this.hoverTimer);
     if (this.closeCleanupTimer !== null) {
       clearTimeout(this.closeCleanupTimer);
       this.closeCleanupTimer = null;
@@ -718,18 +690,18 @@ export class ComposerContextIndicator {
     this.popoverAnchor = anchor;
     this.popoverContent = content;
     this.popoverPinned = pinned;
-    if (anchor.classList.contains(RING_BTN_CLASS)) {
-      anchor.setAttribute('aria-expanded', 'true');
-    }
+    anchor.setAttribute('aria-expanded', 'true');
 
     let pop = this.popoverEl;
     if (!pop || !pop.isConnected) {
       pop = document.createElement('div');
       pop.id = POPOVER_ID;
       pop.setAttribute('data-ha-ignore', 'true');
-      pop.setAttribute('role', 'tooltip');
-      pop.addEventListener('mouseenter', () => this.cancelHideTimer());
-      pop.addEventListener('mouseleave', () => this.scheduleHidePopover());
+      pop.setAttribute('role', 'group');
+      pop.addEventListener('pointerenter', (event) => {
+        if (event.pointerType === 'mouse') clearTimeout(this.hoverTimer);
+      });
+      pop.addEventListener('pointerleave', this.scheduleHoverClose);
       this.observer?.disconnect();
       try {
         document.body.appendChild(pop);
@@ -739,22 +711,30 @@ export class ComposerContextIndicator {
       this.popoverEl = pop;
     }
 
-    const { background, color, isDark, fontFamily } = resolveOpaqueSurfaceColors(anchor);
-    pop.style.background = background;
-    pop.style.color = color;
-    pop.style.fontFamily = fontFamily;
-    pop.dataset.theme = isDark ? 'dark' : 'light';
+    pop.style.fontFamily = getComputedStyle(anchor).fontFamily || 'inherit';
+    pop.dataset.theme = nativeStyleSampler.getCurrentScheme();
 
     this.renderPopoverBody(pop, content);
     this.positionPopover(pop, anchor);
 
+    if (pop.dataset.state === 'open') return;
     pop.dataset.state = '';
     requestAnimationFrame(() => {
-      if (this.popoverEl === pop) {
+      if (this.popoverEl === pop && this.popoverAnchor === anchor) {
         pop.dataset.state = 'open';
       }
     });
   }
+
+  private readonly syncPopoverPosition = (): void => {
+    const anchor = this.popoverAnchor;
+    if (!this.popoverEl || !anchor) return;
+    if (!anchor.isConnected || anchor.getClientRects().length === 0) {
+      this.closePopover(true);
+      return;
+    }
+    this.positionPopover(this.popoverEl, anchor);
+  };
 
   private positionPopover(pop: HTMLDivElement, anchor: HTMLElement): void {
     const rect = anchor.getBoundingClientRect();
@@ -785,17 +765,11 @@ export class ComposerContextIndicator {
   }
 
   private closePopover(immediate: boolean): void {
-    this.cancelOpenTimer();
-    this.cancelHideTimer();
-    this.popoverPinned = false;
-    if (this.popoverEl) {
-      this.lastPopoverClosedAt = Date.now();
-    }
-    if (this.popoverAnchor?.classList.contains(RING_BTN_CLASS)) {
-      this.popoverAnchor.setAttribute('aria-expanded', 'false');
-    }
+    clearTimeout(this.hoverTimer);
+    this.popoverAnchor?.setAttribute('aria-expanded', 'false');
     this.popoverAnchor = null;
     this.popoverContent = null;
+    this.popoverPinned = false;
 
     const pop = this.popoverEl;
     if (!pop) return;
@@ -836,6 +810,9 @@ export class ComposerContextIndicator {
   }
 
   private renderPopoverBody(pop: HTMLDivElement, content: PopoverContent): void {
+    pop.setAttribute('aria-label', this.t(
+      content.kind === 'context' ? 'context.title' : content.kind === 'speed' ? 'speed.title' : 'turn.title',
+    ));
     pop.replaceChildren();
 
     if (content.kind === 'context') {
@@ -867,7 +844,7 @@ export class ComposerContextIndicator {
           const seg = document.createElement('div');
           seg.className = 'ha-pop-bar-seg';
           seg.style.width = `${segPct.toFixed(2)}%`;
-          seg.style.background = getBreakdownColor(item.label, idx);
+          seg.style.setProperty('--ha-pop-category-color', getBreakdownColor(item.label, idx));
           bar.appendChild(seg);
         });
       } else {
@@ -1092,7 +1069,7 @@ export class ComposerContextIndicator {
     left.className = 'ha-pop-key-dot';
     const dot = document.createElement('span');
     dot.className = 'ha-pop-dot';
-    dot.style.background = color;
+    dot.style.setProperty('--ha-pop-category-color', color);
     const k = document.createElement('span');
     k.className = 'ha-pop-key';
     k.textContent = key;
@@ -1156,7 +1133,6 @@ export class ComposerContextIndicator {
     btn.type = 'button';
     btn.className = RING_BTN_CLASS;
     btn.setAttribute('data-ha-ignore', 'true');
-    btn.setAttribute('aria-expanded', 'false');
 
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
@@ -1185,29 +1161,13 @@ export class ComposerContextIndicator {
     pctText.className = 'ha-ctx-pct';
     btn.append(svg, pctText);
 
-    btn.addEventListener('mouseenter', () => {
-      this.scheduleOpenPopover(
-        btn,
-        () => {
-          const usage = this.latestPayload?.contextUsage;
-          return usage ? { kind: 'context', usage } : null;
-        },
-        this.popoverPinned && this.popoverAnchor === btn,
-      );
-    });
-    btn.addEventListener('mouseleave', () => this.scheduleHidePopover());
-    btn.addEventListener('click', (event) => {
-      event.stopPropagation();
+    this.bindPopoverTrigger(btn, () => {
       const usage = this.latestPayload?.contextUsage;
-      if (!usage) return;
-      if (this.popoverEl && this.popoverAnchor === btn && this.popoverPinned) {
-        this.closePopover(false);
-      } else {
-        this.openPopover(btn, { kind: 'context', usage }, true);
-      }
+      return usage ? { kind: 'context', usage } : null;
     });
 
-    const speedEl = document.createElement('span');
+    const speedEl = document.createElement('button');
+    speedEl.type = 'button';
     speedEl.className = SPEED_BADGE_CLASS;
     speedEl.setAttribute('data-ha-ignore', 'true');
 
@@ -1231,17 +1191,10 @@ export class ComposerContextIndicator {
     speedText.className = 'ha-speed-text';
     speedEl.append(gaugeSvg, speedText);
 
-    speedEl.addEventListener('mouseenter', () => {
-      this.scheduleOpenPopover(
-        speedEl,
-        () => {
-          const speed = this.latestPayload?.speed;
-          return speed ? { kind: 'speed', speed } : null;
-        },
-        false,
-      );
+    this.bindPopoverTrigger(speedEl, () => {
+      const speed = this.latestPayload?.speed;
+      return speed ? { kind: 'speed', speed } : null;
     });
-    speedEl.addEventListener('mouseleave', () => this.scheduleHidePopover());
 
     group.append(btn, speedEl);
     return group;
@@ -1263,7 +1216,7 @@ export class ComposerContextIndicator {
   ): void {
     this.mirrorComposerTypography(group, trigger);
     const btn = group.querySelector<HTMLButtonElement>(`.${RING_BTN_CLASS}`);
-    const speedEl = group.querySelector<HTMLSpanElement>(`.${SPEED_BADGE_CLASS}`);
+    const speedEl = group.querySelector<HTMLButtonElement>(`.${SPEED_BADGE_CLASS}`);
 
     if (btn) {
       if (!usage) {
@@ -1303,6 +1256,7 @@ export class ComposerContextIndicator {
             ? Math.round(speed.latestTps)
             : Number(speed.latestTps.toFixed(1));
         const text = `${displayTps} tok/s`;
+        speedEl.setAttribute('aria-label', `${this.t('speed.title')} ${text}`);
         const speedText = speedEl.querySelector<HTMLSpanElement>('.ha-speed-text');
         if (speedText && speedText.textContent !== text) {
           speedText.textContent = text;
@@ -1370,25 +1324,19 @@ export class ComposerContextIndicator {
     return null;
   }
 
-  private createReplyBadge(): HTMLSpanElement {
-    const el = document.createElement('span');
+  private createReplyBadge(): HTMLButtonElement {
+    const el = document.createElement('button');
+    el.type = 'button';
     el.className = REPLY_BADGE_CLASS;
     el.setAttribute('data-ha-ignore', 'true');
-    el.addEventListener('mouseenter', () => {
-      this.scheduleOpenPopover(
-        el,
-        () => {
-          const summary = this.turnSummaryByEl.get(el);
-          return summary ? { kind: 'turn', summary } : null;
-        },
-        false,
-      );
+    this.bindPopoverTrigger(el, () => {
+      const summary = this.turnSummaryByEl.get(el);
+      return summary ? { kind: 'turn', summary } : null;
     });
-    el.addEventListener('mouseleave', () => this.scheduleHidePopover());
     return el;
   }
 
-  private updateReplyBadge(el: HTMLSpanElement, summary: TurnTokenSummary): void {
+  private updateReplyBadge(el: HTMLButtonElement, summary: TurnTokenSummary): void {
     this.turnSummaryByEl.set(el, summary);
     const uncachedTotal = summary.inputTokens + summary.cacheWriteTokens + summary.outputTokens;
     const baseText = `${formatTokenCount(uncachedTotal)} Token`;
@@ -1396,6 +1344,7 @@ export class ComposerContextIndicator {
       summary.ttftMs !== null && summary.ttftMs > 0
         ? `${baseText} · TTFT ${formatDurationMs(summary.ttftMs)}`
         : baseText;
+    el.setAttribute('aria-label', `${this.t('turn.title')} ${text}`);
     if (el.textContent !== text) {
       el.textContent = text;
     }
@@ -1470,8 +1419,8 @@ export class ComposerContextIndicator {
           if (!summary) continue;
 
           let badge =
-            footer.querySelector<HTMLSpanElement>(`:scope > .${REPLY_BADGE_CLASS}`) ??
-            footer.querySelector<HTMLSpanElement>(`.${REPLY_BADGE_CLASS}`);
+            footer.querySelector<HTMLButtonElement>(`:scope > .${REPLY_BADGE_CLASS}`) ??
+            footer.querySelector<HTMLButtonElement>(`.${REPLY_BADGE_CLASS}`);
 
           if (!badge) {
             badge = this.createReplyBadge();

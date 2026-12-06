@@ -55,7 +55,7 @@ export function injectHtml(html: string, snippet: string): string {
 
 /**
  * Builds a CSP-safe preload injection block:
- * 1. Tries `require(runtimeFilePath)` first (works when sandbox=false, enabling `ha sync` hot reload).
+ * 1. Tries `require(runtimeFilePath)` first (works when sandbox=false, enabling `gravmate sync` hot reload).
  * 2. Falls back to running the embedded runtime directly (works when sandbox=true, zero eval, zero CSP issues).
  */
 export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string): string {
@@ -81,6 +81,16 @@ export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string
     `          return __haElectron.webFrame.executeJavaScript(code, true);`,
     `        };`,
     `      }`,
+    `      globalThis.__GRAVMATE_SAVE_CONTEXT_STYLE__ = function(scheme, metrics) {`,
+    `        if (scheme !== 'light' && scheme !== 'dark') return;`,
+    `        var json = JSON.stringify(metrics, null, 2);`,
+    `        if (!json || json.length > 8192) return;`,
+    `        var fs = require('node:fs');`,
+    `        var path = require('node:path');`,
+    `        var homeDir = process.env.GRAVMATE_HOME_DIR || path.join(require('node:os').homedir(), '.gravmate');`,
+    `        fs.mkdirSync(homeDir, { recursive: true });`,
+    `        fs.writeFileSync(path.join(homeDir, 'native-context-popover-' + scheme + '.json'), json + '\\n', 'utf8');`,
+    `      };`,
     `    }`,
     `  } catch (_) {}`,
     `  let loadedExternal = false;`,

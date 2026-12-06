@@ -48,6 +48,7 @@
   "Unpin": "取消置頂",
   "Archive": "歸檔",
   "Unarchive": "取消歸檔",
+  "Restore": "還原",
   "Star": "收藏",
   "Unstar": "取消收藏",
   "Export": "導出",
@@ -267,5 +268,12 @@
   "Reset Zoom": "重置縮放",
   "Notice": "注意",
   "Use": "使用",
-  "now": "剛剛"
+  "now": "剛剛",
+  "Welcome to Antigravity!": "歡迎使用 Antigravity！",
+  "Continue with Google": "使用 Google 帳號繼續",
+  "Trouble signing in? Enter authorization code": "登入遇到問題？輸入授權碼",
+  "There was an unexpected issue setting up your account.": "設定你的帳號時發生意外問題。",
+  "Continue with different account": "使用其他帳號繼續",
+  "Having trouble signing in?": "登入遇到問題？",
+  "Idle": "閒置"
 }
