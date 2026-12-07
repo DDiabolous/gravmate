@@ -140,12 +140,13 @@ function xmlEscape(value: string): string {
 export function buildMacLaunchAgentPlist(opts: {
   nodePath: string;
   cliEntryPath: string;
-  locale: string;
+  locale?: string;
   appPath?: string;
   runtimeSourcePath?: string;
   logPath: string;
 }): string {
-  const args = [opts.nodePath, opts.cliEntryPath, 'watch', '--locale', opts.locale];
+  const args = [opts.nodePath, opts.cliEntryPath, 'watch'];
+  if (opts.locale) args.push('--locale', opts.locale);
   if (opts.appPath) args.push('--app-path', opts.appPath);
   if (opts.runtimeSourcePath) args.push('--runtime', opts.runtimeSourcePath);
 
@@ -178,11 +179,12 @@ export function buildMacLaunchAgentPlist(opts: {
 export function buildLinuxSystemdUnit(opts: {
   nodePath: string;
   cliEntryPath: string;
-  locale: string;
+  locale?: string;
   appPath?: string;
   runtimeSourcePath?: string;
 }): string {
-  const parts = [opts.nodePath, opts.cliEntryPath, 'watch', '--locale', opts.locale];
+  const parts = [opts.nodePath, opts.cliEntryPath, 'watch'];
+  if (opts.locale) parts.push('--locale', opts.locale);
   if (opts.appPath) parts.push('--app-path', opts.appPath);
   if (opts.runtimeSourcePath) parts.push('--runtime', opts.runtimeSourcePath);
   const execStart = parts.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ');
@@ -270,7 +272,7 @@ export function installAutostart(opts: {
   appPath?: string;
   runtimeSourcePath?: string;
 }): { platform: NodeJS.Platform; target: string } {
-  const locale = opts.locale || readManifest()?.locale || 'zh-CN';
+  const locale = opts.locale;
   const nodePath = process.execPath;
   const logPath = getAutostartLogPath();
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
@@ -315,8 +317,7 @@ export function installAutostart(opts: {
     const target = installWindowsAutostart(nodePath, [
       opts.cliEntryPath,
       'watch',
-      '--locale',
-      locale,
+      ...(locale ? ['--locale', locale] : []),
       ...(opts.appPath ? ['--app-path', opts.appPath] : []),
       ...(opts.runtimeSourcePath ? ['--runtime', opts.runtimeSourcePath] : []),
     ]);

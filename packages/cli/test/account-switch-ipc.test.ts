@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,127 @@ import {
   parseAntigravityCredentialBlob,
 } from '../src/account-switch-ipc.ts';
 import { buildAccountSwitchOverlaySnippet } from '../src/account-switch-overlay.ts';
+
+test('quota refresh reports actual updates and keeps cached quotas on empty responses and missing credentials', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'gravmate-quota-test-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const credentials = join(home, 'accounts', 'credentials');
+  const indexPath = join(home, 'accounts', 'index.json');
+  const ids = ['first', 'second', 'missing'];
+  const cached = { groups: [{ id: 'gemini', fiveHour: { pctLeft: 25 } }], updatedAt: 1 };
+  mkdirSync(credentials, { recursive: true });
+  writeFileSync(indexPath, JSON.stringify({
+    accounts: ids.map((id) => ({ id, email: `${id}@example.test`, quota: cached })),
+  }));
+  for (const id of ids.slice(0, 2)) {
+    writeFileSync(join(credentials, id + '.enc'), JSON.stringify({
+      accessToken: id, refreshToken: 'test', expiryTimestamp: Date.now() / 1000 + 3600,
+    }));
+  }
+
+  let refresh!: (event: unknown, id?: string) => Promise<{
+    ok: boolean;
+    refreshedAccountIds: string[];
+    total: number;
+    errors: string[];
+  }>;
+  const req = createRequire(import.meta.url);
+  runInNewContext(installAccountSwitchIpc('"use strict";'), {
+    URL,
+    process: { env: { GRAVMATE_HOME_DIR: home }, platform: 'darwin' },
+    require(name: string) {
+      if (name !== 'electron') return req(name);
+      return {
+        ipcMain: { handle(channel: string, handler: typeof refresh) {
+          if (channel === 'gravmate:accounts-refresh-quota') refresh = handler;
+        } },
+        net: { async fetch(url: string, init: RequestInit) {
+          const token = (init.headers as Record<string, string>).Authorization;
+          return Response.json(url.includes('retrieveUserQuotaSummary') && token === 'Bearer first'
+            ? { groups: [{ displayName: 'Gemini', buckets: [{ remainingFraction: 0 }] }] }
+            : {});
+        } },
+      };
+    },
+  });
+  const frame = { url: 'http://localhost:4321/settings' };
+  const event = { sender: { mainFrame: frame }, senderFrame: frame };
+
+  const partial = await refresh(event);
+  assert.equal(partial.ok, false);
+  assert.equal(partial.total, 3);
+  assert.deepEqual(Array.from(partial.refreshedAccountIds), ['first']);
+  assert.equal(partial.errors.length, 2);
+  const raw = readFileSync(indexPath, 'utf8');
+  const accounts = JSON.parse(raw).accounts;
+  assert.equal(accounts[0].quota.groups[0].fiveHour.pctLeft, 0);
+  assert.ok(accounts[0].quota.updatedAt > cached.updatedAt);
+  assert.deepEqual(accounts[1].quota, cached);
+  assert.deepEqual(accounts[2].quota, cached);
+
+  const failed = await refresh(event, 'second');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.refreshedAccountIds.length, 0);
+  assert.equal(readFileSync(indexPath, 'utf8'), raw);
+  assert.equal((await refresh(event, 'first')).ok, true);
+});
+
+test('OAuth refresh reads the ASAR with original-fs and preserves the provider error if the fallback is unconfigured', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'gravmate-oauth-test-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const credsDir = join(home, 'accounts', 'credentials');
+  const asarPath = join(home, 'app.asar');
+  const clientId = '123456789012-abcdefghijklmnopqrstuvwxyz.apps.googleusercontent.com';
+  mkdirSync(credsDir, { recursive: true });
+  writeFileSync(asarPath, `{ clientId: "${clientId}", scopes: ["https://example.test/aicode"] }`);
+  writeFileSync(join(home, 'accounts', 'index.json'), JSON.stringify({
+    accounts: [{ id: 'test', email: 'oauth@example.test' }],
+  }));
+  writeFileSync(join(home, 'accounts', 'oauth-clients.json'), JSON.stringify({
+    antigravity_enterprise: { clientSecret: 'fixture' },
+  }));
+  writeFileSync(join(credsDir, 'test.enc'), JSON.stringify({ refreshToken: 'fixture' }));
+
+  const req = createRequire(import.meta.url);
+  let refresh!: (event: unknown) => Promise<{ ok: boolean; errors: string[] }>;
+  let oauthRequests = 0;
+  runInNewContext(installAccountSwitchIpc('"use strict";'), {
+    URL,
+    URLSearchParams,
+    process: { env: { GRAVMATE_HOME_DIR: home }, platform: 'darwin', resourcesPath: home },
+    require(name: string) {
+      if (name === 'node:fs') {
+        return {
+          ...req(name),
+          readFileSync(file: string, encoding?: BufferEncoding) {
+            if (file === asarPath) throw new Error('EISDIR: virtual ASAR directory');
+            return readFileSync(file, encoding);
+          },
+        };
+      }
+      if (name === 'original-fs') return req('node:fs');
+      if (name !== 'electron') return req(name);
+      return {
+        ipcMain: { handle(channel: string, handler: typeof refresh) {
+          if (channel === 'gravmate:accounts-refresh-quota') refresh = handler;
+        } },
+        net: { async fetch(url: string, init: RequestInit) {
+          assert.equal(url, 'https://oauth2.googleapis.com/token');
+          const params = new URLSearchParams(String(init.body));
+          assert.equal(params.get('client_id'), clientId);
+          oauthRequests++;
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        } },
+      };
+    },
+  });
+
+  const frame = { url: 'http://localhost:4321/settings' };
+  const result = await refresh({ sender: { mainFrame: frame }, senderFrame: frame });
+  assert.equal(oauthRequests, 1);
+  assert.equal(result.ok, false);
+  assert.match(result.errors[0] ?? '', /HTTP 400.*invalid_grant/);
+});
 
 test('installAccountSwitchIpc registers trusted account actions and uses native confirmations on macOS', async (t) => {
   const handlers = new Map<string, (event: unknown, arg?: unknown) => unknown>();
@@ -178,7 +299,7 @@ test('account switch overlay survives replacement of the page and waits for the 
   assert.match(overlayHtml, /rgba\(118, 38, 76, 0.30\)/);
   assert.match(overlayHtml, /class="ha-sw-ring r2"/);
   assert.match(overlayHtml, /class="ha-sw-avatar-image"[^>]+https:\/\/lh3\.googleusercontent\.com\/profile=test/);
-  assert.match(overlayHtml, /class="ha-plan-pill" data-plan="ultra">Ultra<\/span><\/div><span class="ha-sw-name">Next account/);
+  assert.match(overlayHtml, /class="ha-plan-pill" data-plan="ultra">Ultra<\/span><\/div><\/div><span class="ha-sw-name">Next account<\/span>/);
   assert.doesNotMatch(overlayHtml, /@example\.test/);
 
   window.webContents = page();

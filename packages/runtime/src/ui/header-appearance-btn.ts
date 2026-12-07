@@ -5,6 +5,9 @@ import { bindNativeTooltip } from './native-tooltip.ts';
 const BUTTON_ID = 'ha-header-appearance-btn';
 const STYLE_ID = 'ha-header-appearance-btn-style';
 const NATIVE_SETTINGS_SELECTOR = '[data-testid="settings-button"]';
+const TITLEBAR_MORE_SELECTOR = '[data-testid="titlebar-more-actions"]';
+const TITLEBAR_ACTION_SELECTOR = `${TITLEBAR_MORE_SELECTOR}, [data-testid="toggle-overview-panel"]`;
+const AUX_SIDEBAR_SELECTOR = '[data-testid="toggle-aux-sidebar"]';
 const NATIVE_SETTINGS_LABELS = new Set(['Settings', '设置', '設定', '설정']);
 const GENERAL_TAB_LABELS = new Set(['General', '通用', '常规', '常規', '一般', '일반']);
 const APPEARANCE_TAB_LABELS = new Set(['Appearance', '外观', '外觀', '外観', '외관']);
@@ -63,6 +66,7 @@ export class HeaderAppearanceButton {
   private observer: MutationObserver | null = null;
   private rafId: number | null = null;
   private buttonEl: HTMLButtonElement | null = null;
+  private hasConversationToolbar = false;
   private resizeHandler: (() => void) | null = null;
 
   constructor(config: RuntimeConfig) {
@@ -117,9 +121,38 @@ export class HeaderAppearanceButton {
     }
   }
 
+  private findConversationAnchor(): HTMLButtonElement | null {
+    // The native titlebar buttons can use text glyphs and sit left of the window midpoint.
+    const candidates = Array.from(document.querySelectorAll<HTMLButtonElement>(`button:is(${TITLEBAR_ACTION_SELECTOR})`))
+      .filter((btn) => !btn.closest('[data-ha-ignore], [role="dialog"], dialog, [aria-modal="true"]'))
+      .map((btn) => ({
+        btn,
+        rect: btn.getBoundingClientRect(),
+        pane: Boolean(btn.closest('[data-tiling-pane="top"]')),
+        more: btn.matches(TITLEBAR_MORE_SELECTOR),
+      }))
+      .filter(({ rect }) => rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.top <= 68);
+    candidates.sort((a, b) =>
+      Number(b.pane) - Number(a.pane) || Number(b.more) - Number(a.more) || b.rect.right - a.rect.right
+    );
+    const preferred = candidates[0];
+    if (!preferred) return null;
+    const group = candidates.filter(({ btn }) => btn.parentElement === preferred.btn.parentElement);
+    group.sort((a, b) => a.rect.left - b.rect.left);
+    return group[0]!.btn;
+  }
+
   private findTopRightAnchor(): HTMLButtonElement | null {
     const winW = window.innerWidth;
     if (winW < 360) return null;
+
+    const conversation = this.findConversationAnchor();
+    if (conversation) {
+      this.hasConversationToolbar = true;
+      return conversation;
+    }
+    // Wait for the main toolbar during a rebuild, even when auxiliary controls mount first.
+    if (this.hasConversationToolbar || document.querySelector(AUX_SIDEBAR_SELECTOR)) return null;
 
     const WIN_CTRL_RE = /\b(minimize|maximize|unmaximize|restore|close)\b|最小化|最大化|还原|關閉|关闭|閉じる|닫기/i;
     const groups = new Map<HTMLElement, Array<{ btn: HTMLButtonElement; left: number; right: number }>>();
@@ -130,7 +163,6 @@ export class HeaderAppearanceButton {
       const rect = btn.getBoundingClientRect();
       if (rect.top < 0 || rect.top > 68) continue;
       if (rect.width < 18 || rect.width > 48 || rect.height < 18 || rect.height > 48) continue;
-      // Stay in the right half of the top header (Windows reserves ~140-160px on the far right for window controls).
       if (rect.left < winW * 0.5) continue;
       if (!btn.querySelector('svg')) continue;
       if ((btn.textContent || '').trim().length > 0) continue;
@@ -152,7 +184,7 @@ export class HeaderAppearanceButton {
     let bestGroup: Array<{ btn: HTMLButtonElement; left: number; right: number }> | null = null;
     let bestRight = -1;
     for (const list of groups.values()) {
-      const groupMaxRight = Math.max(...list.map((item) => item.right));
+      const groupMaxRight = Math.max(...list.map(({ right }) => right));
       if (groupMaxRight > bestRight) {
         bestRight = groupMaxRight;
         bestGroup = list;
@@ -189,7 +221,10 @@ export class HeaderAppearanceButton {
 
   private mountOrUpdate(): void {
     const anchor = this.findTopRightAnchor();
-    if (!anchor?.parentElement) return;
+    if (!anchor?.parentElement) {
+      this.buttonEl?.remove();
+      return;
+    }
     const btn = this.ensureButton();
     const parent = anchor.parentElement;
     if (btn.parentElement !== parent || btn.nextElementSibling !== anchor) {

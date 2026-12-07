@@ -69,6 +69,18 @@
       <sub><strong>外观与宠物伴侣设置</strong><br />原生像素级对齐控件、5 种语言与词典热更新、5 套双色主题与宠物模式</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/desktop-manager.png" alt="GravMate 独立桌面管理器深色模式窗口" width="360" />
+      <br />
+      <sub><strong>独立桌面端管理器（macOS / Windows）</strong><br />补丁状态与版本标识、一键应用 / 重启 / 还原、自动恢复与代理优化</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/desktop-menu.png" alt="GravMate 菜单栏与系统托盘快捷菜单" width="260" />
+      <br />
+      <sub><strong>菜单栏 / 系统托盘快捷菜单</strong><br />随时一键应用、重启、切换自动恢复与免 TUN 代理、检查更新</sub>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -94,10 +106,10 @@
 | 主题 | 视觉风格 |
 | --- | --- |
 | **Gemini 星耀** | 星海背景、流光输入框和顶部星辉丝带 |
-| **柔光极光** | 青蓝、靛紫和柔粉色光晕缓慢漫游 |
+| **幻彩极光** | 青蓝、靛紫和柔粉色光晕缓慢漫游 |
 | **浅樱柔雾** | 柔粉樱雾背景、樱瓣流光输入框与柔和光晕 |
-| **静谧森雾** | 翡翠、薄荷与晨光色的动态薄雾 |
-| **琥珀流光** | 暖金、蜜橙与香槟色的流动光晕 |
+| **静谧森屿** | 翡翠、薄荷与晨光色的动态薄雾 |
+| **琥珀暖阳** | 暖金、蜜橙与香槟色的流动光晕 |
 
 自定义主题包可以组合启动图或视频、独立的浅色／深色背景、输入框边框和宠物气泡。可用示例包试装，也可以用仓库内的 Agent Skill 制作自己的主题包。见[自定义主题与宠物包](#自定义主题与宠物包)。
 
@@ -134,7 +146,7 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 
 | 方式 | 适用平台 | 使用场景 |
 | --- | --- | --- |
-| **独立客户端**（免装 Node.js） | macOS Apple 芯片 / Intel · Windows x64 · Linux x64 | 图形管理器（内置检查更新）或 Linux 便携脚本 |
+| **独立客户端**（免装 Node.js） | macOS Apple 芯片 / Intel · Windows x64 / ARM64 · Linux x64 / ARM64 | 图形管理器（内置检查更新）或 Linux 便携脚本 |
 | **npm 包**（`gravmate`） | macOS / Windows / Linux | 终端一键管理（Linux 推荐），需 Node.js 22+ |
 | **从源码运行** | macOS / Windows / Linux | 修改词典、二次开发或本地启动，需 Node.js 22+ |
 
@@ -143,8 +155,9 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 在 [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) 查看已发布的安装包，也可以按[开发与打包](#开发与打包)自行构建。
 
 - **macOS（Apple 芯片 / Intel，macOS 13+）**：打开对应架构的 DMG，将 **GravMate** 拖入「应用程序」，从菜单栏打开管理器，可应用补丁、还原原版、重启 Antigravity、开启更新自动恢复以及一键检查 GravMate 更新。
-- **Windows（x64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。左键打开面板，右键可应用或还原补丁、刷新状态、切换自动恢复与代理优化、检查更新，或退出管理器。
-- **Linux（x64）**：下载或构建便携包，解压后运行 `./gravmate.sh`。已安装 `zenity` 时显示图形菜单（支持检查更新），否则使用终端菜单。
+  - **首次使用权限说明**：macOS 修改 `/Applications/Antigravity.app` 需要应用管理权限，请在 **系统设置 → 隐私与安全 → App 管理** 中开启 **GravMate** 的开关（使用 npm CLI 时则开启对应终端应用的开关）。
+- **Windows（x64 / ARM64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。左键打开面板，右键可应用或还原补丁、刷新状态、切换自动恢复与代理优化、检查更新，或退出管理器。
+- **Linux（x64 / ARM64）**：下载或构建便携包（`.tar.xz`），解压后运行 `./gravmate.sh`。已安装 `zenity` 时显示图形菜单（支持检查更新），否则使用终端菜单。
 
 > 从 CLI 切换过来时，如已启用后台监听，请先执行 `gravmate autostart uninstall`。
 
@@ -152,9 +165,10 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 ```bash
 npm install -g gravmate
 gravmate status
-gravmate apply --locale zh-CN
+gravmate apply
 ```
-- Windows 优雅重启 / 打开 Antigravity：`gravmate restart`
+- 保留原生菜单和弹窗文案，可在「设置 → 外观」切换窗口语言。需要汉化原生菜单和弹窗时，运行 `gravmate apply --locale zh-CN`。
+- 优雅重启 / 打开 Antigravity（支持 macOS / Windows / Linux）：`gravmate restart`
 - 还原原始应用：`gravmate restore`
 - 卸载 CLI：`gravmate autostart uninstall && npm uninstall -g gravmate`
 
@@ -271,7 +285,7 @@ packages/
 # 类型检查、构建、单元测试与同步运行时
 npm run typecheck && npm run build && npm test && npm run sync
 
-# 打包 npm 包到 .tmp/npm-dist/gravmate-1.1.1.tgz
+# 打包 npm 包到 .tmp/npm-dist/gravmate-1.1.2.tgz
 npm run pack:cli
 
 # 分别构建 macOS (arm64 / x64) / Windows / Linux 客户端到 .tmp/desktop-dist/
@@ -289,10 +303,10 @@ npm run build:locales
 
 桌面产物位于 `.tmp/desktop-dist/`，均包含 Node.js 运行时和构建好的补丁。
 
-- macOS（Apple 芯片）：`GravMate-1.1.1-macOS-arm64.dmg`
-- macOS（Intel）：`GravMate-1.1.1-macOS-x64.dmg`
-- Windows：`GravMate-1.1.1-Windows-x64-Setup.exe`
-- Linux：`GravMate-1.1.1-Linux-x64.tar.gz`
+- macOS（Apple 芯片）：`GravMate-1.1.2-macOS-arm64.dmg`
+- macOS（Intel）：`GravMate-1.1.2-macOS-x64.dmg`
+- Windows：`GravMate-1.1.2-Windows-x64-Setup.exe`
+- Linux：`GravMate-1.1.2-Linux-x64.tar.xz` / `GravMate-1.1.2-Linux-arm64.tar.xz`
 
 ## 开源协议
 

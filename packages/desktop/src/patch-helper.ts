@@ -71,6 +71,7 @@ async function main() {
       appPath: target.appPath,
       runtimeSourcePath: path.join(__dirname, 'runtime.js'),
       locale: manifest?.locale || 'zh-CN',
+      patchVersion: desktopPackage.version,
     });
   }
 
@@ -82,7 +83,12 @@ async function main() {
     restorePatch({ appPath: target.appPath });
   }
 
-  console.log(JSON.stringify(getStatus({ appPath: target.appPath })));
+  console.log(
+    JSON.stringify({
+      ...getStatus({ appPath: target.appPath }),
+      bundledPatchVersion: desktopPackage.version,
+    }),
+  );
 }
 
 main().catch((error: unknown) => {

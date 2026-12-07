@@ -117,7 +117,7 @@ codesign --verify --deep --strict "$bundle_path"
 
 ln -s /Applications "$staging/image/Applications"
 dmg="GravMate-${version}-macOS-${target_arch}.dmg"
-hdiutil create -volname "GravMate" -srcfolder "$staging/image" -format UDZO "$staging/$dmg"
+hdiutil create -volname "GravMate" -srcfolder "$staging/image" -format ULMO "$staging/$dmg"
 hdiutil verify "$staging/$dmg"
 mv -f "$staging/$dmg" "$output_dir/$dmg"
 printf '安装包 %s\n' "$output_dir/$dmg"

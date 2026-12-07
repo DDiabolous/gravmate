@@ -1,0 +1,66 @@
+name: Publish npm (gravmate)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and run tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Resolve version and check npm registry
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./packages/cli/package.json').version")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v${VERSION}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match packages/cli/package.json version v${VERSION}"
+            exit 1
+          fi
+
+          if npm view "gravmate@${VERSION}" version >/dev/null 2>&1; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "gravmate@${VERSION} is already published on npm; skipping."
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pack gravmate tarball
+        if: steps.meta.outputs.already_published == 'false'
+        run: npm run pack:cli
+
+      - name: Publish to npm via Trusted Publishing (OIDC)
+        if: steps.meta.outputs.already_published == 'false'
+        run: |
+          npm publish ".tmp/npm-dist/gravmate-${{ steps.meta.outputs.version }}.tgz" \
+            --access public \
+            --tag latest \
+            --provenance

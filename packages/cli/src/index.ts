@@ -10,11 +10,12 @@ import {
 } from './autostart.ts';
 import { listGravMatePets, syncCodexPetsToGravMate } from './codex-pet-sync.ts';
 import { applyPatch, getStatus, inspectApp, restorePatch, syncRuntime } from './patcher.ts';
-import { restartAntigravityOnWindows } from './windows-restart.ts';
+import { restartAntigravity } from './app-restart.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_RUNTIME_SOURCE = path.join(__dirname, 'runtime.js');
+const LOCALE_OPTION = '原生菜单与弹窗语言：en（保留原文） / zh-CN / zh-TW / ja-JP / ko-KR';
 
 const program = new Command();
 
@@ -83,10 +84,10 @@ program
 
 program
   .command('apply')
-  .description('备份原始 app.asar 并汉化界面、原生菜单和桌面弹窗')
+  .description('备份原始 app.asar 并应用 GravMate 插件')
   .option('--app-path <path>', '手动指定 Antigravity.app 或 app.asar 路径')
   .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
-  .option('--locale <id>', '桌面菜单与弹窗语言：zh-CN / zh-TW / ja-JP / ko-KR', 'zh-CN')
+  .option('--locale <id>', LOCALE_OPTION, 'en')
   .action(async (opts: { appPath?: string; runtime: string; locale: string }) => {
     try {
       console.log('正在同步运行时并应用轻量补丁...');
@@ -101,7 +102,7 @@ program
       console.log(`运行时文件: ${res.runtimePath}`);
       console.log(`补丁文件:   ${res.patchedFiles.join(', ')}`);
       console.log('\n提示: 可在「设置 → 外观」中随时切换简体中文 / 繁體中文 / English / 日本語 / 한국어。');
-      console.log('窗口内语言即时切换；桌面菜单与弹窗由本次 --locale 决定，切换需重新 apply。');
+      console.log('默认保留原生菜单与弹窗的原文。如需翻译，请重新执行 apply 并指定 --locale。');
       if (process.platform === 'darwin') {
         console.log('注意: macOS 修改 .app 内资源可能影响应用原有签名。');
       }
@@ -117,11 +118,11 @@ program
 
 program
   .command('restart')
-  .description('正常退出并重新打开 Antigravity，未运行时直接打开（Windows）')
+  .description('正常退出并重新打开 Antigravity，未运行时直接打开（支持 macOS / Windows / Linux）')
   .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
   .action((opts: { appPath?: string }) => {
     try {
-      const { restarted } = restartAntigravityOnWindows(opts.appPath);
+      const { restarted } = restartAntigravity(opts.appPath);
       console.log(restarted ? '已重启 Antigravity。' : '已打开 Antigravity。');
     } catch (err) {
       console.error(`错误: ${(err as Error).message}`);
@@ -150,7 +151,7 @@ program
   .description('持续监听 Antigravity 更新并在应用退出后自动重新应用补丁')
   .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
   .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
-  .option('--locale <id>', '桌面菜单与弹窗语言：zh-CN / zh-TW / ja-JP / ko-KR')
+  .option('--locale <id>', LOCALE_OPTION)
   .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
     console.log('GravMate 自动监听已启动（Ctrl+C 退出）...');
     const stop = startWatchLoop({
@@ -175,7 +176,7 @@ autostartCmd
   .description('安装并立即启动后台自动恢复服务（客户端更新后自动重新应用补丁）')
   .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
   .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
-  .option('--locale <id>', '桌面菜单与弹窗语言：zh-CN / zh-TW / ja-JP / ko-KR')
+  .option('--locale <id>', LOCALE_OPTION)
   .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
     try {
       const res = installAutostart({

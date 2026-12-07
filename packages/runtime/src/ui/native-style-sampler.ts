@@ -304,6 +304,47 @@ const CACHED_NATIVE_STYLES: Record<ColorScheme, NativeStyleSnapshot> = {
 const TOOLTIP_STORAGE_KEY = 'gravmate:native-tooltip:v1';
 const CONTEXT_PANEL_SELECTOR = '[data-testid="context-usage-panel"]';
 const NATIVE_POPOVER_SELECTOR = '[data-popover-popup]';
+const MODEL_MENU_PANEL_SELECTOR = '[data-testid="model-selector-panel"]';
+const PERMISSIONS_MENU_SELECTOR = '[data-testid="permissions-menu"]';
+const SPACING_SOURCE_SELECTOR = `${MODEL_MENU_PANEL_SELECTOR}, ${PERMISSIONS_MENU_SELECTOR}`;
+
+interface NativeMenuSpacing {
+  padding: string;
+  titlePadding: string;
+  gap: string;
+  itemPadding: string;
+}
+
+function readMenuSpacing(): NativeMenuSpacing | null {
+  for (const panel of document.querySelectorAll<HTMLElement>(SPACING_SOURCE_SELECTOR)) {
+    if (isHaElement(panel) || !panel.checkVisibility({ visibilityProperty: true })) continue;
+    const isModelMenu = panel.matches(MODEL_MENU_PANEL_SELECTOR);
+    const surface = isModelMenu ? panel.closest<HTMLElement>('[role="menu"]') : panel;
+    const group = isModelMenu ? null : panel.querySelector<HTMLElement>('[data-testid="permissions-project-options"]');
+    const itemSelector = isModelMenu
+      ? '[data-testid="model-selector-item"], [data-testid="model-selector-effort-group-row"]'
+      : '[data-testid^="permissions-preset-option-"]';
+    const item = panel.querySelector<HTMLElement>(itemSelector);
+    const title = isModelMenu
+      ? panel.querySelector<HTMLElement>('[data-testid="model-selector-header"]')
+      : group?.firstElementChild;
+    if (!surface || !title || title.matches(itemSelector) || !item?.parentElement) continue;
+    const surfaceStyle = getComputedStyle(surface);
+    const groupStyle = group ? getComputedStyle(group) : null;
+    // The permissions menu can put some of its inset on the options group.
+    const padding = (['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const)
+      .map((side) => `${parseFloat(surfaceStyle[side]) + (groupStyle ? parseFloat(groupStyle[side]) : 0)}px`)
+      .join(' ');
+    const gap = getComputedStyle(item.parentElement).rowGap;
+    return {
+      padding,
+      titlePadding: getComputedStyle(title).padding,
+      gap: gap === 'normal' ? '0px' : gap,
+      itemPadding: getComputedStyle(item).padding,
+    };
+  }
+  return null;
+}
 
 interface NativeContextPopoverMetrics {
   backgroundColor: string;
@@ -352,6 +393,7 @@ function readContextPopoverMetrics(panel: HTMLElement): NativeContextPopoverMetr
 
 class NativeStyleSampler {
   private sampledTooltips: Partial<Record<ColorScheme, NativeTooltipMetrics>> = {};
+  private sampledMenuSpacing: Partial<Record<ColorScheme, NativeMenuSpacing>> = {};
   private tooltipObserver: MutationObserver | null = null;
   private started = false;
 
@@ -364,6 +406,30 @@ class NativeStyleSampler {
     this.started = true;
     this.ensureTooltipObserverIfNeeded();
     this.observeContextPopover();
+    this.observeMenuSpacing();
+  }
+
+  private observeMenuSpacing(): void {
+    let scheduled = false;
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        const spacing = readMenuSpacing();
+        if (spacing) this.sampledMenuSpacing[this.getCurrentScheme()] = spacing;
+      });
+    };
+    const observer = new MutationObserver((records) => {
+      const changed = records.some(({ target, addedNodes }) => addedNodes.length > 0 && (
+        (target instanceof Element && Boolean(target.closest(SPACING_SOURCE_SELECTOR))) ||
+        Array.from(addedNodes).some((node) => node instanceof Element &&
+          (node.matches(SPACING_SOURCE_SELECTOR) || node.querySelector(SPACING_SOURCE_SELECTOR)))
+      ));
+      if (changed) schedule();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    schedule();
   }
 
   private observeContextPopover(): void {
@@ -540,6 +606,16 @@ class NativeStyleSampler {
 
   public sampleControlsIn(_root: ParentNode, _preferredTrigger?: HTMLElement | null): void {
     // No-op: cached metrics are statically embedded in CACHED_NATIVE_STYLES.
+  }
+
+  public applyMenuSpacing(menu: HTMLElement): void {
+    const scheme = this.getCurrentScheme();
+    const spacing = this.sampledMenuSpacing[scheme];
+    const fallback = CACHED_NATIVE_STYLES[scheme].menu;
+    menu.style.setProperty('--ha-nm-padding', spacing?.padding ?? fallback?.padding ?? '4px');
+    menu.style.setProperty('--ha-nm-title-pad', spacing?.titlePadding ?? '0 8px 4px');
+    menu.style.setProperty('--ha-nm-gap', spacing?.gap ?? fallback?.gap ?? '1px');
+    menu.style.setProperty('--ha-nm-item-pad', spacing?.itemPadding ?? fallback?.itemPadding ?? '4px 8px');
   }
 
   public applyMenuMetrics(menu: HTMLElement, scheme: ColorScheme = this.getCurrentScheme()): number {

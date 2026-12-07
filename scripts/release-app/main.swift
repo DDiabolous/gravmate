@@ -9,7 +9,6 @@ struct EnvSnapshot {
     var branch: String = "—"
     var dirtyCount: Int = 0
     var latestTag: String = ""
-    var npmUser: String = ""
     var ghAvailable: Bool = false
     var repoValid: Bool = false
 }
@@ -37,7 +36,6 @@ enum ReleaseStep {
     case build
     case sync
     case git
-    case npm
     case github
 
     var title: String {
@@ -47,7 +45,6 @@ enum ReleaseStep {
         case .build: return "构建 CLI 与全平台安装包"
         case .sync: return "同步本地运行时"
         case .git: return "Git 提交、打标签并推送远程"
-        case .npm: return "发布 npm 包 (gravmate)"
         case .github: return "创建/更新 GitHub Release 并上传安装包"
         }
     }
@@ -59,21 +56,20 @@ enum ReleaseStep {
         case .build: return "单独构建 CLI 与 macOS / Windows / Linux 安装包"
         case .sync: return "单独同步本地运行时 (npm run sync)"
         case .git: return "单独执行 Git 提交、打标签并推送远程"
-        case .npm: return "单独打包并发布 npm 包 (gravmate)"
         case .github: return "单独创建/更新 GitHub Release 并上传安装包"
         }
     }
 
     var needsConfirm: Bool {
         switch self {
-        case .git, .npm, .github: return true
+        case .git, .github: return true
         case .checks, .locales, .build, .sync: return false
         }
     }
 
     var needsValidVersion: Bool {
         switch self {
-        case .git, .npm, .github: return true
+        case .git, .github: return true
         case .checks, .locales, .build, .sync: return false
         }
     }
@@ -149,8 +145,6 @@ final class ReleaseViewModel: ObservableObject {
     @Published var doGit = true
     @Published var commitMessage = ""
     @Published var commitMessageEdited = false
-    @Published var doNpm = false
-    @Published var npmOtp = ""
     @Published var doGithub = false
     @Published var dryRun = false
 
@@ -241,8 +235,6 @@ final class ReleaseViewModel: ObservableObject {
                 }
                 let (tCode, tag) = runCapture(script: "git describe --tags --abbrev=0", cwd: cwd)
                 if tCode == 0 { snap.latestTag = tag }
-                let (nCode, whoami) = runCapture(script: "npm whoami", cwd: cwd)
-                if nCode == 0 { snap.npmUser = whoami }
                 let (gCode, _) = runCapture(script: "command -v gh", cwd: cwd)
                 snap.ghAvailable = (gCode == 0)
             }
@@ -258,16 +250,6 @@ final class ReleaseViewModel: ObservableObject {
                 self.isRefreshingEnv = false
             }
         }
-    }
-
-    func openNpmLoginInTerminal() {
-        let cmd = "cd \(shellQuote(repoPath)) && npm login && npm whoami"
-        let escaped = cmd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        let appleScript = "tell application \"Terminal\"\nactivate\ndo script \"\(escaped)\"\nend tell"
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", appleScript]
-        try? proc.run()
     }
 
     func openDistFolder() {
@@ -389,7 +371,6 @@ final class ReleaseViewModel: ObservableObject {
         if doBuildDesktop { steps.append(.build) }
         if doSync { steps.append(.sync) }
         if doGit { steps.append(.git) }
-        if doNpm { steps.append(.npm) }
         if doGithub { steps.append(.github) }
         runPipeline(
             banner: "=== GravMate 发布任务开始: v\(targetVersion) ===",
@@ -407,7 +388,6 @@ final class ReleaseViewModel: ObservableObject {
         let version = targetVersion
         let stepSet = Set(steps)
         let msg = effectiveCommitMessage
-        let otp = npmOtp.trimmingCharacters(in: .whitespacesAndNewlines)
         let isDry = dryRun
         let branch = env.branch
         let prevTag = env.latestTag
@@ -485,19 +465,6 @@ final class ReleaseViewModel: ObservableObject {
                 if !check(await runStreaming(label: "打标签并推送远程 (\(tagName))", script: tagPushScript, dryRun: isDry)) { return }
             }
 
-            if stepSet.contains(.npm) {
-                if !stepSet.contains(.build) {
-                    if !check(await runStreaming(label: "发布前构建 CLI", script: "npm run build:cli", dryRun: isDry)) { return }
-                }
-                let tgzRel = ".tmp/npm-dist/gravmate-\(version).tgz"
-                if !check(await runStreaming(label: "打包 npm 压缩包 (\(tgzRel))", script: "npm run pack:cli", dryRun: isDry)) { return }
-                var pubCmd = "npm publish \(shellQuote(tgzRel)) --access public --tag latest"
-                if !otp.isEmpty {
-                    pubCmd += " --otp \(shellQuote(otp))"
-                }
-                if !check(await runStreaming(label: "发布 gravmate@\(version) 到 npm", script: pubCmd, dryRun: isDry)) { return }
-            }
-
             if stepSet.contains(.github) {
                 let tagName = "v\(version)"
                 let notesRel = ".tmp/release-v\(version).md"
@@ -523,7 +490,9 @@ final class ReleaseViewModel: ObservableObject {
                             "- **macOS (Apple Silicon, macOS 13+)**：下载 `GravMate-\(version)-macOS-arm64.dmg`，拖入「应用程序」。",
                             "- **macOS (Intel x64, macOS 13+)**：下载 `GravMate-\(version)-macOS-x64.dmg`，拖入「应用程序」。",
                             "- **Windows (x64)**：运行 `GravMate-\(version)-Windows-x64-Setup.exe` 完成安装。",
-                            "- **Linux (x64)**：解压 `GravMate-\(version)-Linux-x64.tar.gz`，运行 `./gravmate.sh`。",
+                            "- **Windows (ARM64)**：运行 `GravMate-\(version)-Windows-arm64-Setup.exe` 完成安装。",
+                            "- **Linux (x64)**：解压 `GravMate-\(version)-Linux-x64.tar.xz`，运行 `./gravmate.sh`。",
+                            "- **Linux (ARM64)**：解压 `GravMate-\(version)-Linux-arm64.tar.xz`，运行 `./gravmate.sh`。",
                             "- **CLI (npm)**：`npm i -g gravmate@\(version)`",
                         ]
                         if !commits.isEmpty {
@@ -538,14 +507,18 @@ final class ReleaseViewModel: ObservableObject {
 
                 let dmgArm64 = ".tmp/desktop-dist/GravMate-\(version)-macOS-arm64.dmg"
                 let dmgX64 = ".tmp/desktop-dist/GravMate-\(version)-macOS-x64.dmg"
-                let exe = ".tmp/desktop-dist/GravMate-\(version)-Windows-x64-Setup.exe"
-                let linuxTar = ".tmp/desktop-dist/GravMate-\(version)-Linux-x64.tar.gz"
+                let exeX64 = ".tmp/desktop-dist/GravMate-\(version)-Windows-x64-Setup.exe"
+                let exeArm64 = ".tmp/desktop-dist/GravMate-\(version)-Windows-arm64-Setup.exe"
+                let linuxX64 = ".tmp/desktop-dist/GravMate-\(version)-Linux-x64.tar.xz"
+                let linuxArm64 = ".tmp/desktop-dist/GravMate-\(version)-Linux-arm64.tar.xz"
                 let ghScript = """
                 ASSETS=()
                 [ -f \(shellQuote(dmgArm64)) ] && ASSETS+=(\(shellQuote(dmgArm64)))
                 [ -f \(shellQuote(dmgX64)) ] && ASSETS+=(\(shellQuote(dmgX64)))
-                [ -f \(shellQuote(exe)) ] && ASSETS+=(\(shellQuote(exe)))
-                [ -f \(shellQuote(linuxTar)) ] && ASSETS+=(\(shellQuote(linuxTar)))
+                [ -f \(shellQuote(exeX64)) ] && ASSETS+=(\(shellQuote(exeX64)))
+                [ -f \(shellQuote(exeArm64)) ] && ASSETS+=(\(shellQuote(exeArm64)))
+                [ -f \(shellQuote(linuxX64)) ] && ASSETS+=(\(shellQuote(linuxX64)))
+                [ -f \(shellQuote(linuxArm64)) ] && ASSETS+=(\(shellQuote(linuxArm64)))
                 if gh release view \(shellQuote(tagName)) >/dev/null 2>&1; then
                   if [ ${#ASSETS[@]} -gt 0 ]; then
                     gh release upload \(shellQuote(tagName)) "${ASSETS[@]}" --clobber
@@ -621,8 +594,7 @@ struct ReleaseContentView: View {
         if vm.doBuildLocales { items.append("• 更新远程词典包 (locales-dist)") }
         if vm.doBuildDesktop { items.append("• 构建 CLI + macOS (arm64/x64) / Windows / Linux 安装包") }
         if vm.doSync { items.append("• 同步本地运行时") }
-        if vm.doGit { items.append("• Git 提交并推送标签 v\(vm.targetVersion)") }
-        if vm.doNpm { items.append("• 发布 npm 包 gravmate@\(vm.targetVersion)") }
+        if vm.doGit { items.append("• Git 提交并推送标签 v\(vm.targetVersion)（推送后自动触发 GitHub Actions 发布 npm）") }
         if vm.doGithub { items.append("• 创建/更新 GitHub Release v\(vm.targetVersion)") }
         if vm.dryRun { items.append("\n（当前为演练模式，不会实际修改或发布）") }
         return items.joined(separator: "\n")
@@ -718,29 +690,8 @@ struct ReleaseContentView: View {
                     value: vm.env.dirtyCount > 0 ? "\(vm.env.branch)（\(vm.env.dirtyCount) 处未提交）" : "\(vm.env.branch)（干净）",
                     ok: vm.env.repoValid
                 )
-                HStack {
-                    Text("npm 登录")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 64, alignment: .leading)
-                    if vm.env.npmUser.isEmpty {
-                        Text("未登录")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                        Spacer()
-                        Button("终端登录") {
-                            vm.openNpmLoginInTerminal()
-                        }
-                        .font(.caption)
-                        .controlSize(.small)
-                    } else {
-                        Text(vm.env.npmUser)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.green)
-                        Spacer()
-                    }
-                }
                 statusRow("GitHub CLI", value: vm.env.ghAvailable ? "gh 可用" : "未安装 gh", ok: vm.env.ghAvailable)
+                statusRow("npm 发布", value: "GitHub Actions (OIDC) 自动触发", ok: true)
             }
             .padding(.vertical, 2)
         }
@@ -838,14 +789,6 @@ struct ReleaseContentView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.caption.monospaced())
                     .padding(.leading, 20)
-                }
-
-                stepRow("发布 npm 包 (gravmate)", isOn: $vm.doNpm, step: .npm)
-                if vm.doNpm {
-                    TextField("可选 2FA OTP 验证码", text: $vm.npmOtp)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.caption.monospaced())
-                        .padding(.leading, 20)
                 }
 
                 stepRow("创建/更新 GitHub Release 并上传安装包", isOn: $vm.doGithub, step: .github, toggleDisabled: !vm.env.ghAvailable)

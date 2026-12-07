@@ -48,7 +48,9 @@ export function buildInstallersBlock(version) {
     `- **macOS (Apple Silicon, macOS 13+)**：下载 \`GravMate-${ver}-macOS-arm64.dmg\`，把 GravMate 拖入「应用程序」。`,
     `- **macOS (Intel x64, macOS 13+)**：下载 \`GravMate-${ver}-macOS-x64.dmg\`，把 GravMate 拖入「应用程序」。`,
     `- **Windows (x64)**：运行 \`GravMate-${ver}-Windows-x64-Setup.exe\` 完成安装。`,
-    `- **Linux (x64)**：解压 \`GravMate-${ver}-Linux-x64.tar.gz\`，运行 \`./gravmate.sh\`。`,
+    `- **Windows (ARM64)**：运行 \`GravMate-${ver}-Windows-arm64-Setup.exe\` 完成安装。`,
+    `- **Linux (x64)**：解压 \`GravMate-${ver}-Linux-x64.tar.xz\`，运行 \`./gravmate.sh\`。`,
+    `- **Linux (ARM64)**：解压 \`GravMate-${ver}-Linux-arm64.tar.xz\`，运行 \`./gravmate.sh\`。`,
     `- **CLI (npm)**：\`npm i -g gravmate@${ver}\``,
   ].join('\n');
 }

@@ -319,5 +319,14 @@
   "Writing": "작성 중",
   "Confirm Undo": "되돌리기 확인",
   "This undo action will not make any code changes.": "이 실행 취소 작업은 코드를 변경하지 않습니다.",
-  "Revert file changes": "파일 변경 되돌리기"
+  "Revert file changes": "파일 변경 되돌리기",
+  "Explored file, edited file": "파일 탐색, 파일 편집",
+  "Explored file": "파일 탐색됨",
+  "Explored files": "여러 파일 탐색됨",
+  "Exploring file": "파일 탐색 중",
+  "Exploring files": "파일 탐색 중",
+  "Edited file": "파일 편집됨",
+  "Edited files": "여러 파일 편집됨",
+  "Ran command": "명령 실행됨",
+  "Ran commands": "여러 명령 실행됨"
 }

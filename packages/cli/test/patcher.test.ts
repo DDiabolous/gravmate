@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { createPackage, createPackageWithOptions, extractFile, statFile } from '@electron/asar';
 import {
   buildLoaderSnippet,
@@ -56,6 +58,44 @@ describe('HTML & Preload JS injectors', () => {
 });
 
 describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js + unpacked)', () => {
+  it('keeps the native language when CLI apply omits --locale and restores it after an explicit translation', async (t) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-apply-locale-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const src = path.join(tmp, 'src', 'dist');
+    const asar = path.join(tmp, 'app.asar');
+    const runtime = path.join(tmp, 'runtime.js');
+    const settings = path.join(tmp, 'settings');
+    const menu = 'electron_1.Menu.setApplicationMenu(menu);';
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'menu.js'), menu);
+    fs.writeFileSync(path.join(src, 'main.js'), "const quitDialog = { title: 'Confirm Quit', buttons: ['Cancel', 'Quit'] };");
+    fs.writeFileSync(path.join(src, 'preload.js'), '// Upstream preload');
+    fs.writeFileSync(runtime, '// GravMate runtime');
+    await createPackage(path.dirname(src), asar);
+
+    const apply = (...args: string[]) => execFileSync(process.execPath, [
+      fileURLToPath(new URL('../src/index.ts', import.meta.url)),
+      'apply', '--app-path', asar, '--runtime', runtime, ...args,
+    ], { env: { ...process.env, GRAVMATE_HOME_DIR: settings, HA_HOME_DIR: path.join(tmp, 'legacy') } });
+    const read = (file: string) => extractFile(asar, `dist/${file}.js`).toString();
+
+    apply();
+    assert.equal(read('menu'), menu);
+    assert.match(read('main'), /Confirm Quit/);
+    assert.match(read('main'), /gravmate:get-locale-bundle/);
+    assert.match(read('preload'), /__GRAVMATE_DEFAULT_LOCALE__ = 'en'/);
+
+    apply('--locale', 'zh-CN');
+    assert.match(read('menu'), /gravmateLocalizeMenu/);
+    assert.match(read('main'), /确认退出/);
+    assert.doesNotMatch(read('preload'), /__GRAVMATE_DEFAULT_LOCALE__/);
+
+    apply();
+    assert.equal(read('menu'), menu);
+    assert.match(read('main'), /Confirm Quit/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(settings, 'manifest.json'), 'utf8')).locale, 'en');
+  });
+
   it('restores and reapplies using the original backup from HA_HOME_DIR', async (t) => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-legacy-test-'));
     t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));

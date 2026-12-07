@@ -219,19 +219,22 @@ html[data-ha-color-scheme="dark"] #${OVERLAY_ID} .ha-sw-disc {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   max-width: min(320px, calc(100vw - 32px));
 }
 #${OVERLAY_ID} .ha-sw-avatar {
   position: relative;
+  z-index: 2;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent);
-  font-size: 18px;
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, currentColor 14%, transparent),
+    0 10px 26px rgba(0, 0, 0, 0.24);
+  font-size: 25px;
   font-weight: 600;
 }
 #${OVERLAY_ID} .ha-sw-avatar-image {
@@ -243,25 +246,28 @@ html[data-ha-color-scheme="dark"] #${OVERLAY_ID} .ha-sw-disc {
 }
 #${OVERLAY_ID} .ha-sw-avatar-placeholder {
   display: none;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   opacity: 0.65;
 }
 #${OVERLAY_ID} .ha-sw-avatar-initial:empty + .ha-sw-avatar-placeholder { display: block; }
 #${OVERLAY_ID} .ha-sw-avatar .ha-plan-pill {
   position: absolute;
-  bottom: -2px;
-  right: -10px;
+  bottom: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
   text-transform: uppercase;
 }
 #${OVERLAY_ID} .ha-sw-avatar .ha-plan-pill:empty,
 #${OVERLAY_ID} .ha-sw-name:empty { display: none; }
 #${OVERLAY_ID} .ha-sw-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.02em;
-  opacity: 0.78;
+  letter-spacing: 0.015em;
+  opacity: 0.88;
   text-align: center;
+  max-width: min(320px, calc(100vw - 32px));
   overflow-wrap: anywhere;
 }
 #${OVERLAY_ID} .ha-sw-disc .ha-sw-logo {
@@ -409,22 +415,26 @@ export function accountSwitchOverlayMarkup(rawTheme: string | null, profile?: Ac
   const hasRings = theme === 'forest' || theme === 'aurora' || theme === 'sakura' || theme === 'amber';
   const hasTracks = theme === 'orbit' || theme === 'gemini';
   const ambient = hasRings || theme === 'gemini' ? '<div class="ha-sw-ambient"></div>' : '';
-  const logo = `<svg class="ha-sw-logo" viewBox="0 0 180 180" fill="none" aria-hidden="true"><path d="${ANTIGRAVITY_LOGO_PATH}" fill="currentColor"></path></svg>`;
+  const center = profile
+    ? accountSwitchAvatarMarkup(profile)
+    : `<svg class="ha-sw-logo" viewBox="0 0 180 180" fill="none" aria-hidden="true"><path d="${ANTIGRAVITY_LOGO_PATH}" fill="currentColor"></path></svg>`;
   const emblem = hasRings
-    ? `<div class="ha-sw-ring"></div><div class="ha-sw-ring r2"></div>${logo}`
+    ? `<div class="ha-sw-ring"></div><div class="ha-sw-ring r2"></div>${center}`
     : hasTracks
-      ? `<div class="ha-sw-track"></div><div class="ha-sw-track t2"></div>${logo}`
-      : `<div class="ha-sw-halo"></div><div class="ha-sw-disc">${logo}</div>`;
-  const label = profile ? accountSwitchProfileMarkup(profile) : '';
-  return `<div id="${OVERLAY_ID}" data-theme="${theme}" data-ha-ignore="true">${ambient}<div class="ha-sw-stage"><div class="ha-sw-emblem">${emblem}</div>${label}</div></div>`;
+      ? `<div class="ha-sw-track"></div><div class="ha-sw-track t2"></div>${center}`
+      : profile
+        ? `<div class="ha-sw-halo"></div>${center}`
+        : `<div class="ha-sw-halo"></div><div class="ha-sw-disc">${center}</div>`;
+  const name = profile?.name ? `<span class="ha-sw-name">${escapeHtml(profile.name)}</span>` : '';
+  return `<div id="${OVERLAY_ID}" data-theme="${theme}" data-ha-ignore="true">${ambient}<div class="ha-sw-stage"><div class="ha-sw-emblem">${emblem}</div>${name}</div></div>`;
 }
 
-function accountSwitchProfileMarkup({ name = '', avatarUrl = '', plan = '', initial }: AccountSwitchProfile): string {
+function accountSwitchAvatarMarkup({ name = '', avatarUrl = '', plan = '', initial }: AccountSwitchProfile): string {
   const photo = avatarUrl.length <= 262144 && ACCOUNT_SWITCH_AVATAR_PATTERN.test(avatarUrl)
     ? `<span class="ha-sw-avatar-image" style="background-image:url(&quot;${escapeHtml(avatarUrl)}&quot;)"></span>` : '';
   const badge = plan ? `<span class="ha-plan-pill" data-plan="${escapeHtml(plan.toLowerCase())}">${escapeHtml(plan)}</span>` : '';
-  return `<div class="ha-sw-profile"><div class="ha-sw-avatar" aria-hidden="true">` +
+  return `<div class="ha-sw-avatar" aria-hidden="true">` +
     `<span class="ha-sw-avatar-initial">${escapeHtml(initial ?? (Array.from(name)[0] || '').toUpperCase())}</span>` +
     '<svg class="ha-sw-avatar-placeholder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg>' +
-    `${photo}${badge}</div><span class="ha-sw-name">${escapeHtml(name)}</span></div>`;
+    `${photo}${badge}</div>`;
 }

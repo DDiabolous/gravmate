@@ -30,10 +30,11 @@ const DEFAULT_CONFIG: RuntimeConfig = {
   debug: false,
 };
 
-function loadConfig(): RuntimeConfig {
+function loadConfig(defaultLocale: string): RuntimeConfig {
+  const defaults = { ...DEFAULT_CONFIG, locale: defaultLocale, enabled: isLocalizationEnabled(defaultLocale) };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_CONFIG };
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<RuntimeConfig>;
     const legacyEnabled =
       typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_CONFIG.enabled;
@@ -50,7 +51,7 @@ function loadConfig(): RuntimeConfig {
       debug: typeof parsed.debug === 'boolean' ? parsed.debug : DEFAULT_CONFIG.debug,
     };
   } catch {
-    return { ...DEFAULT_CONFIG };
+    return defaults;
   }
 }
 
@@ -74,7 +75,12 @@ function bootstrap(): void {
   globalWindow.__GRAVMATE_I18N_LOADED__ = true;
   globalWindow.__HA_I18N_LOADED__ = true;
 
-  let config = loadConfig();
+  const preserveLanguage = (globalThis as Record<string, unknown>).__GRAVMATE_DEFAULT_LOCALE__ === EN_LOCALE;
+  const defaultLocale = preserveLanguage ||
+    document.currentScript?.getAttribute('data-gravmate-default-locale') === EN_LOCALE
+    ? EN_LOCALE
+    : DEFAULT_LOCALE;
+  let config = loadConfig(defaultLocale);
   const matcher = new TextMatcher(getMatcherBundle(config.locale));
   const engine = new I18nEngine(matcher);
 

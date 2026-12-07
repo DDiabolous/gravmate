@@ -4,6 +4,27 @@
 - **Git 提交说明**：标题为 `chore: release vX.Y.Z`（或自定义标题），正文附带该版本更新说明。
 - **GitHub Release 说明**：自动在顶部拼接全平台安装包下载指引与该版本更新说明。
 
+## v1.1.2
+
+### 亮点特性
+- **macOS / Windows 桌面客户端界面重构与补丁版本识别**：
+  - 全新卡片式布局，自动适配系统浅色 / 深色模式，新增实时运行状态胶囊与统一操作按钮。
+  - 新增已应用补丁版本与内置版本比对（`appliedPatchVersion` / `bundledPatchVersion`），便于直观判断是否需要升级补丁。
+- **新增 Windows ARM64 与 Linux ARM64 原生安装包**：
+  - 新增 `Windows-arm64-Setup.exe`（通过 `llvm-mingw` 交叉编译原生 ARM64 外壳并内嵌 Node.js ARM64）与 `Linux-arm64.tar.xz` 便携包，实现 macOS / Windows / Linux 全平台 `x64` + `arm64` 覆盖。
+- **安装包体积大幅瘦身**：
+  - macOS `.dmg` 切换为 `ULMO`（LZMA）压缩，Linux 切换为 `.tar.xz`（LZMA）压缩，体积较原版本减少约 40%。
+- **CLI 三端功能完全一致**：
+  - 为 `gravmate restart` 补齐 macOS 与 Linux 支持，所有 CLI 命令在 macOS / Windows / Linux 三端保持一致。
+- **GitHub Actions 自动发布 npm**：
+  - 新增 `publish-npm.yml`，基于 npm Trusted Publishing（OIDC）在推送 `v*` 标签后自动无密钥发布 npm 包并附带 Provenance 溯源认证。
+
+### 优化与修复
+- **启动动画与主题视觉升级**：升级 Gemini 星耀启动页动效（新增双层星光闪烁、流星划过与柔和光晕呼吸动画），同步更新官方示例主题包 `gemini-theme.zip` 与主题创作 Skill 规范；内置主题中文名优化为「幻彩极光」「静谧森屿」「琥珀暖阳」。
+- **浮动输入框与界面细节优化**：新增浮动输入框（`floating-composer`）适配，改进桌宠定位、顶栏外观按钮、模型选择器与原生样式采样器的显示与交互细节。
+- **多账号配额与切号体验提升**：动态匹配当前 Antigravity 客户端 User-Agent，新增 `fetchAvailableModels` 兜底查询与分组分类，优化部分刷新/失败回退提示与侧边栏快捷「添加 / 管理」操作。
+- **多语言词典与文档更新**：补充简体中文、繁體中文、日本語、한국어 翻译条目并更新 `locales-dist/` 远程热更新词典包；README 补充 macOS「系统设置 → 隐私与安全 → App 管理」权限说明与新版桌面管理器预览截图。
+
 ## v1.1.1
 
 ### Bug 修复

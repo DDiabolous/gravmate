@@ -74,8 +74,10 @@ function buildDefaultReleaseNotes(version, prevTag) {
 
   const dmgArm64 = `GravMate-${version}-macOS-arm64.dmg`;
   const dmgX64 = `GravMate-${version}-macOS-x64.dmg`;
-  const exe = `GravMate-${version}-Windows-x64-Setup.exe`;
-  const linuxTar = `GravMate-${version}-Linux-x64.tar.gz`;
+  const exeX64 = `GravMate-${version}-Windows-x64-Setup.exe`;
+  const exeArm64 = `GravMate-${version}-Windows-arm64-Setup.exe`;
+  const linuxX64 = `GravMate-${version}-Linux-x64.tar.xz`;
+  const linuxArm64 = `GravMate-${version}-Linux-arm64.tar.xz`;
 
   const lines = [
     `## GravMate v${version}`,
@@ -83,8 +85,10 @@ function buildDefaultReleaseNotes(version, prevTag) {
     '### 安装包',
     `- **macOS (Apple Silicon, macOS 13+)**：下载 \`${dmgArm64}\`，拖入「应用程序」。`,
     `- **macOS (Intel x64, macOS 13+)**：下载 \`${dmgX64}\`，拖入「应用程序」。`,
-    `- **Windows (x64)**：运行 \`${exe}\` 完成安装。`,
-    `- **Linux (x64)**：解压 \`${linuxTar}\`，运行 \`./gravmate.sh\`。`,
+    `- **Windows (x64)**：运行 \`${exeX64}\` 完成安装。`,
+    `- **Windows (ARM64)**：运行 \`${exeArm64}\` 完成安装。`,
+    `- **Linux (x64)**：解压 \`${linuxX64}\`，运行 \`./gravmate.sh\`。`,
+    `- **Linux (ARM64)**：解压 \`${linuxArm64}\`，运行 \`./gravmate.sh\`。`,
     `- **CLI (npm)**：\`npm i -g gravmate@${version}\``,
   ];
 
@@ -135,13 +139,12 @@ async function main() {
   const dirtyCount = statusShort ? statusShort.split('\n').filter(Boolean).length : 0;
   const prevTag = capture('git', ['describe', '--tags', '--abbrev=0']);
   const ghAvailable = Boolean(capture('gh', ['--version']));
-  const npmUser = capture('npm', ['whoami']);
 
   console.log(`\n${C.bold}${C.cyan}=== GravMate 交互式发版向导 ===${C.reset}${dryRun ? ` ${C.yellow}[DRY-RUN]${C.reset}` : ''}`);
   console.log(`  当前版本 : ${C.bold}v${currentVersion}${C.reset}${prevTag ? ` ${C.dim}(最新 tag: ${prevTag})${C.reset}` : ''}`);
   console.log(`  Git 分支 : ${branch}${dirtyCount > 0 ? ` ${C.yellow}(有 ${dirtyCount} 处未提交改动)${C.reset}` : ` ${C.green}(干净)${C.reset}`}`);
-  console.log(`  npm 登录 : ${npmUser ? `${C.green}${npmUser}${C.reset}` : `${C.yellow}未检测到登录（发布 npm 时需先 npm login）${C.reset}`}`);
   console.log(`  GitHub   : ${ghAvailable ? `${C.green}gh CLI 可用${C.reset}` : `${C.yellow}未安装 gh CLI${C.reset}`}`);
+  console.log(`  npm 发布 : ${C.dim}推送 v* 标签后由 GitHub Actions 自动发布${C.reset}`);
 
   const rl = readline.createInterface({ input, output });
   rl.on('SIGINT', () => {
@@ -209,16 +212,16 @@ async function main() {
     const commitMsg = doGit
       ? await askText(rl, 'Commit 提交信息', `chore: release v${targetVersion}`)
       : '';
-    const doNpm = await askYesNo(rl, `发布 npm 包 (gravmate@${targetVersion})?`, false);
-    const npmOtp = doNpm ? await askText(rl, 'npm 2FA OTP 验证码（如未开启直接回车跳过）', '') : '';
     const doGithub = ghAvailable
       ? await askYesNo(rl, `创建/更新 GitHub Release (v${targetVersion}) 并上传安装包?`, false)
       : false;
 
     const dmgArm64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-macOS-arm64.dmg`);
     const dmgX64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-macOS-x64.dmg`);
-    const exePath = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Windows-x64-Setup.exe`);
-    const linuxPath = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Linux-x64.tar.gz`);
+    const exeX64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Windows-x64-Setup.exe`);
+    const exeArm64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Windows-arm64-Setup.exe`);
+    const linuxX64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Linux-x64.tar.xz`);
+    const linuxArm64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Linux-arm64.tar.xz`);
 
     let customNotesPath = '';
     let releaseNotesPath = '';
@@ -243,11 +246,10 @@ async function main() {
     console.log(`  类型检查+测试  : ${doChecks ? `${C.green}是${C.reset}` : '否'}`);
     console.log(`  更新远程词典包 : ${doBuildLocales ? `${C.green}是${C.reset} (locales-dist)` : '否'}`);
     console.log(
-      `  构建桌面安装包 : ${doBuildDesktop ? `${C.green}是${C.reset} (macOS arm64/x64 .dmg + Windows Setup.exe + Linux .tar.gz)` : '否'}`,
+      `  构建桌面安装包 : ${doBuildDesktop ? `${C.green}是${C.reset} (macOS arm64/x64 .dmg + Windows x64/arm64 Setup.exe + Linux x64/arm64 .tar.xz)` : '否'}`,
     );
     console.log(`  同步本地运行时 : ${doSync ? `${C.green}是${C.reset}` : '否'}`);
-    console.log(`  Git 提交与推送 : ${doGit ? `${C.green}是${C.reset} (${commitMsg} / tag v${targetVersion})` : '否'}`);
-    console.log(`  发布 npm 包    : ${doNpm ? `${C.green}是${C.reset}` : '否'}`);
+    console.log(`  Git 提交与推送 : ${doGit ? `${C.green}是${C.reset} (${commitMsg} / tag v${targetVersion}，推送标签后自动触发 npm 发布)` : '否'}`);
     console.log(`  GitHub Release : ${doGithub ? `${C.green}是${C.reset}` : '否'}`);
 
     const confirmed = await askYesNo(rl, `\n${C.bold}确认开始执行以上步骤?${C.reset}`, false);
@@ -314,17 +316,6 @@ async function main() {
       }
     }
 
-    if (doNpm) {
-      if (!doBuildDesktop) {
-        run('npm', ['run', 'build:cli'], { dryRun, label: '发布前构建 CLI' });
-      }
-      const tgzPath = `.tmp/npm-dist/gravmate-${targetVersion}.tgz`;
-      run('npm', ['run', 'pack:cli'], { dryRun, label: `打包 ${tgzPath}` });
-      const pubArgs = ['publish', tgzPath, '--access', 'public', '--tag', 'latest'];
-      if (npmOtp) pubArgs.push('--otp', npmOtp);
-      run('npm', pubArgs, { dryRun, label: `发布 gravmate@${targetVersion} 到 npm` });
-    }
-
     if (doGithub) {
       const tagName = `v${targetVersion}`;
       const changelogNotes = !customNotesPath ? buildReleaseNotesFromChangelog(targetVersion) : null;
@@ -343,7 +334,9 @@ async function main() {
         console.log(`${C.dim}已生成 Release Notes: ${path.relative(ROOT, releaseNotesPath)}${C.reset}`);
       }
 
-      const assets = [dmgArm64Path, dmgX64Path, exePath, linuxPath].filter((p) => dryRun || fs.existsSync(p));
+      const assets = [dmgArm64Path, dmgX64Path, exeX64Path, exeArm64Path, linuxX64Path, linuxArm64Path].filter(
+        (p) => dryRun || fs.existsSync(p),
+      );
       if (!dryRun && assets.length === 0) {
         console.log(`${C.yellow}未在 .tmp/desktop-dist 找到安装包，将仅创建文字 Release。${C.reset}`);
       }

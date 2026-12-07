@@ -7,6 +7,7 @@ import {
   type AppearancePreferences,
   type PetCustomActionAsset,
 } from './appearance-manager.ts';
+import { findFloatingComposer } from './floating-composer.ts';
 import {
   classifyPetAgentCategory,
   classifyPetEndCategory,
@@ -63,6 +64,9 @@ const PET_CSS = `
 }
 #${STAGE_ID}.ha-pet-visible {
   display: block;
+}
+#${STAGE_ID}[data-floating-composer] {
+  z-index: 32;
 }
 #${STAGE_ID} .ha-pet-actor {
   position: fixed;
@@ -844,7 +848,7 @@ export class GeminiPetCompanion {
       if (this.spriteWrapEl) this.spriteWrapEl.style.transform = '';
 
       // Elastic parabolic return smoothly back onto the composer top edge
-      const composer = this.findComposerContainer();
+      const composer = findFloatingComposer() ?? this.findComposerContainer();
       const rect = composer?.getBoundingClientRect();
       if (rect) {
         const clampedLocalX = Math.max(12, Math.min(rect.width - PET_W - 12, this.viewportX - rect.left));
@@ -1676,11 +1680,12 @@ export class GeminiPetCompanion {
         return;
       }
 
-      const composer = this.findComposerContainer();
+      const floatingComposer = findFloatingComposer();
+      const composer = floatingComposer ?? this.findComposerContainer();
       const composerRect = composer?.getBoundingClientRect() ?? null;
       const composerVisible =
         Boolean(composerRect) &&
-        composerRect!.width >= 180 &&
+        composerRect!.width >= (floatingComposer ? PET_W + 24 : 180) &&
         composerRect!.top >= 70 &&
         composerRect!.top <= window.innerHeight;
 
@@ -1690,6 +1695,7 @@ export class GeminiPetCompanion {
       }
 
       this.stageEl.classList.add('ha-pet-visible');
+      this.stageEl.toggleAttribute('data-floating-composer', Boolean(floatingComposer));
 
       // Advance sprite animation frames
       if (wallNow - this.lastFrameAt >= this.getFrameIntervalMs()) {

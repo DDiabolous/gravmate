@@ -54,6 +54,7 @@ ${SHARED_PLAN_PILL_CSS}
   color: inherit;
   box-sizing: border-box;
   font-variant-numeric: tabular-nums;
+  --ha-sa-border-color: var(--color-border, var(--border, color-mix(in srgb, currentColor 8%, transparent)));
 }
 #${SECTION_ID} .ha-sa-head {
   display: flex;
@@ -74,7 +75,7 @@ ${SHARED_PLAN_PILL_CSS}
   font-weight: var(--ha-sa-heading-weight, 600);
   line-height: var(--ha-sa-heading-line, 1.4);
   letter-spacing: var(--ha-sa-heading-spacing, normal);
-  color: var(--ha-sa-heading-color, inherit);
+  color: var(--color-foreground, var(--foreground, inherit));
   margin: 0;
 }
 #${SECTION_ID} .ha-sa-inline-status {
@@ -135,7 +136,7 @@ ${SHARED_PLAN_PILL_CSS}
   to { transform: rotate(360deg); }
 }
 #${SECTION_ID} .ha-sa-card {
-  border: var(--ha-sa-card-border, 1px solid color-mix(in srgb, currentColor 8%, transparent));
+  border: var(--ha-sa-card-border-width, 1px) var(--ha-sa-card-border-style, solid) var(--ha-sa-border-color);
   border-radius: var(--ha-sa-card-radius, 16px);
   background-color: var(--ha-sa-card-bg, transparent);
   overflow: hidden;
@@ -146,7 +147,7 @@ ${SHARED_PLAN_PILL_CSS}
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: var(--ha-sa-row-divider, 1px solid color-mix(in srgb, currentColor 8%, transparent));
+  border-bottom: var(--ha-sa-row-divider-width, 1px) var(--ha-sa-row-divider-style, solid) var(--ha-sa-border-color);
   box-sizing: border-box;
   transition: background 140ms ease;
 }
@@ -449,10 +450,12 @@ export class SettingsAccountsInjector {
     }
   }
 
-  private async refreshActiveEmail(): Promise<void> {
-    const snap = await fetchMainWorldSnapshot(false, true);
+  private async refreshActiveEmail(includeQuota = true): Promise<void> {
+    const snap = await fetchMainWorldSnapshot(false, includeQuota);
     if (snap?.user?.email) {
-      this.activeEmail = snap.user.email.trim().toLowerCase();
+      const email = snap.user.email.trim().toLowerCase();
+      if (email !== this.activeEmail) this.liveQuotaGroups = [];
+      this.activeEmail = email;
     }
     if (snap?.quotaGroups && snap.quotaGroups.length > 0) {
       this.liveQuotaGroups = snap.quotaGroups;
@@ -579,9 +582,6 @@ export class SettingsAccountsInjector {
       section.style.setProperty('--ha-sa-heading-weight', hcs.fontWeight);
       section.style.setProperty('--ha-sa-heading-line', hcs.lineHeight);
       section.style.setProperty('--ha-sa-heading-spacing', hcs.letterSpacing);
-      if (isVisibleColor(hcs.color)) {
-        section.style.setProperty('--ha-sa-heading-color', hcs.color);
-      }
     }
 
     const card = Array.from(generalBlock.querySelectorAll<HTMLElement>('div, section')).find((el) => {
@@ -595,10 +595,8 @@ export class SettingsAccountsInjector {
     });
     if (card) {
       const ccs = getComputedStyle(card);
-      section.style.setProperty(
-        '--ha-sa-card-border',
-        `${ccs.borderTopWidth} ${ccs.borderTopStyle} ${ccs.borderTopColor}`,
-      );
+      section.style.setProperty('--ha-sa-card-border-width', ccs.borderTopWidth);
+      section.style.setProperty('--ha-sa-card-border-style', ccs.borderTopStyle);
       section.style.setProperty('--ha-sa-card-radius', ccs.borderRadius);
       if (isVisibleColor(ccs.backgroundColor)) {
         section.style.setProperty('--ha-sa-card-bg', ccs.backgroundColor);
@@ -607,10 +605,8 @@ export class SettingsAccountsInjector {
       if (firstRow instanceof HTMLElement) {
         const rcs = getComputedStyle(firstRow);
         if (Number.parseFloat(rcs.borderBottomWidth) > 0 && isVisibleColor(rcs.borderBottomColor)) {
-          section.style.setProperty(
-            '--ha-sa-row-divider',
-            `${rcs.borderBottomWidth} ${rcs.borderBottomStyle} ${rcs.borderBottomColor}`,
-          );
+          section.style.setProperty('--ha-sa-row-divider-width', rcs.borderBottomWidth);
+          section.style.setProperty('--ha-sa-row-divider-style', rcs.borderBottomStyle);
         }
       }
     }
@@ -762,10 +758,19 @@ export class SettingsAccountsInjector {
   private async handleRefreshAll(): Promise<void> {
     if (this.busyAction) return;
     this.busyAction = true;
-    this.rerenderIfMounted();
+    this.setNotice('');
     try {
-      await Promise.all([accountManager.refreshQuota(), this.refreshActiveEmail()]);
-      this.setNotice(this.t('accounts.refreshDone'), 'ok');
+      const [result] = await Promise.all([accountManager.refreshQuota(), this.refreshActiveEmail(false)]);
+      const refreshed = result.refreshedAccountIds.length;
+      const active = accountManager.getIndex().accounts.find((account) => account.email.toLowerCase() === this.activeEmail);
+      if (active && result.refreshedAccountIds.includes(active.id)) this.liveQuotaGroups = [];
+      if (result.ok) {
+        this.setNotice(this.t('accounts.refreshDone'), 'ok');
+      } else if (refreshed > 0) {
+        this.setNotice(this.t('accounts.refreshPartial', { refreshed, total: result.total }), 'warn');
+      } else {
+        this.setNotice(this.t('accounts.refreshFailed'), 'error');
+      }
     } finally {
       this.busyAction = false;
       this.rerenderIfMounted();

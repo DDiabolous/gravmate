@@ -1,4 +1,5 @@
 import { BACKDROP_ID, THEME_BACKDROP_GRADIENTS } from './appearance-backdrop.ts';
+import { findFloatingComposer, FLOATING_COMPOSER_PRESENCE_SELECTOR } from './floating-composer.ts';
 import { hasCenterLoadingIndicator, hasVisibleWorkspaceEditor, isVisibleWorkspaceElement } from './workspace-readiness.ts';
 import {
   GEMINI_SPLASH_PORTRAIT_DATA_URL,
@@ -863,35 +864,37 @@ html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-1 {
   display: block;
-  background: radial-gradient(closest-side, rgba(124, 140, 255, 0.18) 0%, rgba(124, 140, 255, 0.06) 48%, transparent 74%);
+  background: radial-gradient(closest-side, rgba(124, 140, 255, 0.22) 0%, rgba(124, 140, 255, 0.08) 48%, transparent 74%);
   animation: ha-orb-wander-1 53s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-2 {
   display: block;
-  background: radial-gradient(closest-side, rgba(244, 114, 208, 0.16) 0%, rgba(244, 114, 208, 0.05) 48%, transparent 74%);
+  background: radial-gradient(closest-side, rgba(244, 114, 208, 0.20) 0%, rgba(244, 114, 208, 0.07) 48%, transparent 74%);
   animation: ha-orb-wander-2 67s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-3 {
   display: block;
-  background: radial-gradient(closest-side, rgba(196, 125, 255, 0.16) 0%, rgba(196, 125, 255, 0.05) 48%, transparent 74%);
+  background: radial-gradient(closest-side, rgba(196, 125, 255, 0.20) 0%, rgba(196, 125, 255, 0.07) 48%, transparent 74%);
   animation: ha-orb-wander-3 79s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-orb-4 {
   display: block;
-  background: radial-gradient(closest-side, rgba(245, 185, 81, 0.12) 0%, rgba(245, 185, 81, 0.04) 48%, transparent 74%);
+  background: radial-gradient(closest-side, rgba(245, 185, 81, 0.16) 0%, rgba(245, 185, 81, 0.05) 48%, transparent 74%);
   animation: ha-orb-wander-4 97s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-preset::after {
   display: block;
   inset: 0;
   background-image:
-    radial-gradient(circle 2px at 10% 14%, rgba(255, 255, 255, 0.85), transparent 100%),
-    radial-gradient(circle 1.6px at 88% 12%, rgba(245, 185, 81, 0.92), transparent 100%),
-    radial-gradient(circle 1.8px at 93% 28%, rgba(244, 114, 208, 0.86), transparent 100%),
-    radial-gradient(circle 1.5px at 7% 68%, rgba(196, 125, 255, 0.82), transparent 100%),
-    radial-gradient(circle 2px at 85% 84%, rgba(124, 140, 255, 0.88), transparent 100%),
-    radial-gradient(circle 1.5px at 20% 88%, rgba(245, 185, 81, 0.85), transparent 100%),
-    radial-gradient(circle 1.4px at 74% 8%, rgba(255, 255, 255, 0.72), transparent 100%);
+    radial-gradient(circle 2px at 10% 14%, rgba(255, 255, 255, 0.88), transparent 100%),
+    radial-gradient(circle 1.6px at 88% 12%, rgba(245, 185, 81, 0.94), transparent 100%),
+    radial-gradient(circle 1.8px at 93% 28%, rgba(244, 114, 208, 0.88), transparent 100%),
+    radial-gradient(circle 1.5px at 7% 68%, rgba(196, 125, 255, 0.85), transparent 100%),
+    radial-gradient(circle 2px at 85% 84%, rgba(124, 140, 255, 0.90), transparent 100%),
+    radial-gradient(circle 1.5px at 20% 88%, rgba(245, 185, 81, 0.88), transparent 100%),
+    radial-gradient(circle 1.4px at 74% 8%, rgba(255, 255, 255, 0.78), transparent 100%),
+    radial-gradient(circle 1.5px at 4% 38%, rgba(147, 197, 253, 0.76), transparent 100%),
+    radial-gradient(circle 1.6px at 95% 62%, rgba(245, 185, 81, 0.80), transparent 100%);
   animation: ha-bg-star-twinkle 4.8s ease-in-out infinite alternate;
 }
 html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-wallpaper[src] {
@@ -901,10 +904,10 @@ html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-wallpaper[src] {
   z-index: 1;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="light"] #${BACKDROP_ID} .ha-bg-wallpaper[src] {
-  opacity: 0.84;
+  opacity: 0.88;
 }
 html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg-wallpaper[src] {
-  opacity: 0.76;
+  opacity: 0.82;
 }
 #${BACKDROP_ID} .ha-bg-top-ribbon {
   position: absolute;
@@ -934,18 +937,36 @@ html[data-ha-theme="gemini"][data-ha-color-scheme="dark"] #${BACKDROP_ID} .ha-bg
   position: absolute;
   top: 10%;
   right: 8%;
-  width: 110px;
+  width: 120px;
+  height: 1.6px;
+  z-index: 3;
+  display: none;
+  pointer-events: none;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(245, 185, 81, 0), rgba(245, 185, 81, 0.72) 60%, rgba(255, 255, 255, 0.96));
+  filter: drop-shadow(0 0 6px rgba(245, 185, 81, 0.55));
+  transform: rotate(-32deg) translate3d(140px, 0, 0);
+  opacity: 0;
+  animation: ha-bg-meteor-pass 13s ease-out infinite;
+}
+#${BACKDROP_ID} .ha-bg-meteor-2 {
+  position: absolute;
+  top: 24%;
+  right: 22%;
+  width: 96px;
   height: 1.5px;
   z-index: 3;
   display: none;
   pointer-events: none;
   border-radius: 9999px;
-  background: linear-gradient(90deg, rgba(245, 185, 81, 0), rgba(244, 114, 208, 0.65) 60%, rgba(255, 255, 255, 0.95));
-  transform: rotate(-32deg) translate3d(140px, 0, 0);
+  background: linear-gradient(90deg, rgba(244, 114, 208, 0), rgba(244, 114, 208, 0.68) 62%, rgba(255, 255, 255, 0.94));
+  filter: drop-shadow(0 0 6px rgba(244, 114, 208, 0.52));
+  transform: rotate(-32deg) translate3d(120px, 0, 0);
   opacity: 0;
-  animation: ha-bg-meteor-pass 14s ease-out infinite;
+  animation: ha-bg-meteor-pass 19s ease-out 7.5s infinite;
 }
-html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-meteor {
+html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-meteor,
+html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-meteor-2 {
   display: block;
 }
 @keyframes ha-bg-star-twinkle {
@@ -955,16 +976,18 @@ html[data-ha-theme="gemini"] #${BACKDROP_ID} .ha-bg-meteor {
 }
 @keyframes ha-bg-meteor-pass {
   0%, 84% { opacity: 0; transform: rotate(-32deg) translate3d(120px, 0, 0); }
-  88% { opacity: 0.52; }
-  94% { opacity: 0; transform: rotate(-32deg) translate3d(-260px, 0, 0); }
-  100% { opacity: 0; transform: rotate(-32deg) translate3d(-260px, 0, 0); }
+  88% { opacity: 0.62; }
+  94% { opacity: 0; transform: rotate(-32deg) translate3d(-280px, 0, 0); }
+  100% { opacity: 0; transform: rotate(-32deg) translate3d(-280px, 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
   #${BACKDROP_ID} .ha-bg-top-ribbon,
-  #${BACKDROP_ID} .ha-bg-meteor {
+  #${BACKDROP_ID} .ha-bg-meteor,
+  #${BACKDROP_ID} .ha-bg-meteor-2 {
     animation: none !important;
   }
-  #${BACKDROP_ID} .ha-bg-meteor {
+  #${BACKDROP_ID} .ha-bg-meteor,
+  #${BACKDROP_ID} .ha-bg-meteor-2 {
     display: none !important;
   }
 }
@@ -987,6 +1010,9 @@ html[data-ha-theme="image"] #${BACKDROP_ID} .ha-bg-wallpaper[src] {
 }
 #${COMPOSER_DECO_ID}.ha-cd-visible {
   display: block;
+}
+#${COMPOSER_DECO_ID}[data-floating-composer] {
+  z-index: 31;
 }
 html[data-ha-composer-fx="default"] #${COMPOSER_DECO_ID} {
   display: none !important;
@@ -1087,6 +1113,13 @@ html[data-ha-composer-fx="default"] #${COMPOSER_DECO_ID} {
   pointer-events: none;
   user-select: none;
 }
+#${COMPOSER_DECO_ID} .ha-cd-gemini-tr,
+#${COMPOSER_DECO_ID} .ha-cd-gemini-bl {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  user-select: none;
+}
 
 /* Global Theme Accent Tokens & Micro-Touchpoints (Gemini / Aurora / Sakura / Forest / Amber) */
 html[data-ha-theme="gemini"] {
@@ -1182,6 +1215,10 @@ html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) 
 html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) .ha-composer-context-ring-btn:not([data-level="warn"]):not([data-level="danger"]) .ha-ctx-fill {
   stroke: var(--ha-accent);
 }
+html[data-ha-theme]:not([data-ha-theme="default"]):not([data-ha-theme="image"]) .ha-composer-speed-badge .ha-speed-icon {
+  color: var(--ha-accent);
+  opacity: 0.95;
+}
 
 /* Eliminate double-border ghosting on themed composer container */
 html[data-ha-composer-fx]:not([data-ha-composer-fx="default"]) [data-ha-composer-themed="true"] {
@@ -1224,42 +1261,47 @@ html[data-ha-composer-fx="image"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   display: none;
 }
 
-/* Composer Frame: Gemini Starlight (flagship prismatic 4-color flow + twin 4-point star emblems) */
+/* Composer Frame: Gemini Starlight (flagship prismatic 4-color flow + bespoke SVG celestial corner charms) */
 html[data-ha-composer-fx="starlight"] #${COMPOSER_DECO_ID} .ha-cd-ring {
   background: linear-gradient(120deg, #7C8CFF, #C47DFF 30%, #F472D0 62%, #F5B951 86%, #7C8CFF);
   background-size: 260% 260%;
   padding: 2px;
-  opacity: 0.84;
+  opacity: 0.86;
   animation: ha-cd-flow 6.5s ease-in-out infinite;
 }
 html[data-ha-composer-fx="starlight"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-ring {
   opacity: 1;
-  animation-duration: 4.2s;
+  animation-duration: 4.0s;
 }
 html[data-ha-composer-fx="starlight"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.18), 0 4px 20px rgba(196, 125, 255, 0.24), 0 0 26px rgba(244, 114, 208, 0.16);
 }
+html[data-ha-composer-fx="starlight"][data-ha-color-scheme="light"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(139, 92, 246, 0.30), 0 6px 26px rgba(196, 125, 255, 0.34), 0 0 36px rgba(245, 185, 81, 0.22);
+}
 html[data-ha-composer-fx="starlight"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID} .ha-cd-glow {
   box-shadow: 0 0 0 1px rgba(196, 125, 255, 0.28), 0 0 24px rgba(196, 125, 255, 0.34), 0 0 32px rgba(244, 114, 208, 0.20);
 }
-html[data-ha-composer-fx="starlight"] #${COMPOSER_DECO_ID} .ha-cd-spark {
+html[data-ha-composer-fx="starlight"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_ID}[data-focused="true"] .ha-cd-glow {
+  box-shadow: 0 0 0 1.5px rgba(245, 185, 81, 0.36), 0 6px 30px rgba(196, 125, 255, 0.44), 0 0 42px rgba(244, 114, 208, 0.28);
+}
+html[data-ha-composer-fx="starlight"] #${COMPOSER_DECO_ID} .ha-cd-gemini-tr {
   display: block;
-  animation: ha-cd-twinkle 2.6s ease-in-out infinite;
+  top: -10px;
+  right: 12px;
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 0 8px rgba(245, 185, 81, 0.72));
+  animation: ha-cd-twinkle 2.8s ease-in-out infinite;
 }
-html[data-ha-composer-fx="starlight"] #${COMPOSER_DECO_ID} .ha-cd-spark.s1 {
-  top: -8px;
-  right: 16px;
-  font-size: 13px;
-  color: #F5B951;
-  text-shadow: 0 0 10px rgba(245, 185, 81, 0.9);
-}
-html[data-ha-composer-fx="starlight"] #${COMPOSER_DECO_ID} .ha-cd-spark.s2 {
-  bottom: -7px;
-  left: 18px;
-  font-size: 11px;
-  color: #F472D0;
-  animation-delay: 1.0s;
-  text-shadow: 0 0 10px rgba(244, 114, 208, 0.9);
+html[data-ha-composer-fx="starlight"] #${COMPOSER_DECO_ID} .ha-cd-gemini-bl {
+  display: block;
+  bottom: -9px;
+  left: 14px;
+  width: 20px;
+  height: 18px;
+  filter: drop-shadow(0 0 7px rgba(244, 114, 208, 0.72));
+  animation: ha-cd-twinkle 3.2s ease-in-out 1.1s infinite;
 }
 
 /* Composer Frame: Soft Aurora (2px flowing aurora hairline + twin 4-point stars) */
@@ -1587,12 +1629,50 @@ html[data-ha-composer-fx="amber"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes ha-pv-g-twinkle {
-  0%, 100% { opacity: 0.35; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1.18); }
+  0%, 100% { opacity: 0.35; transform: scale(0.82) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.16) rotate(12deg); }
+}
+@keyframes ha-pv-g-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes ha-pv-g-astro-in {
+  from { opacity: 0; transform: scale(0.88) rotate(-14deg); }
+  to { opacity: 0.85; transform: scale(1) rotate(0deg); }
+}
+@keyframes ha-pv-g-stars {
+  0% { opacity: 0.42; }
+  100% { opacity: 0.96; }
+}
+@keyframes ha-pv-g-meteor {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-28deg) scaleX(0.4); }
+  8% { opacity: 0.95; transform: translate3d(-48px, 26px, 0) rotate(-28deg) scaleX(1); }
+  28% { opacity: 0; transform: translate3d(-340px, 184px, 0) rotate(-28deg) scaleX(0.85); }
+  100% { opacity: 0; transform: translate3d(-340px, 184px, 0) rotate(-28deg) scaleX(0.85); }
+}
+@keyframes ha-pv-g-shimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 240% 50%; }
 }
 
 [data-ha-hide-seasonal-pill="1"] {
   display: none !important;
+}
+
+/* Immersive sidebar "New conversation" button when a visual theme is active */
+html[data-ha-theme]:not([data-ha-theme="default"]) [data-testid="new-conversation-button"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: background-color 160ms ease, color 160ms ease !important;
+}
+html[data-ha-theme]:not([data-ha-theme="default"])[data-ha-color-scheme="light"] [data-testid="new-conversation-button"]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ha-accent, #6366f1) 10%, transparent) !important;
+}
+html[data-ha-theme]:not([data-ha-theme="default"])[data-ha-color-scheme="dark"] [data-testid="new-conversation-button"]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ha-accent, #c084fc) 15%, transparent) !important;
 }
 `;
 
@@ -2002,29 +2082,53 @@ export class AppearanceManager {
     } else if (mode === 'gemini') {
       overlay.style.background = '#0c0d24';
       overlay.style.color = '#f8f7ff';
+      const starSvg = `<svg viewBox="0 0 24 24" fill="currentColor" style="width:100%;height:100%"><path d="M12 1.5L14.3 9.7L22.5 12L14.3 14.3L12 22.5L9.7 14.3L1.5 12L9.7 9.7Z"/></svg>`;
       overlay.innerHTML = `
-        <div style="position:fixed;inset:-4%;background:url('${GEMINI_THEME_BG_DARK_DATA_URL}') center/cover no-repeat;opacity:0.92;animation:ha-pv-aurora-drift 8s ease-in-out infinite alternate;"></div>
-        <div style="position:fixed;inset:0;background:
-          radial-gradient(46% 42% at 50% 48%, rgba(124,140,255,0.22), transparent 72%),
-          radial-gradient(34% 34% at 38% 58%, rgba(244,114,208,0.18), transparent 70%),
-          radial-gradient(34% 34% at 62% 40%, rgba(245,185,81,0.14), transparent 70%);"></div>
-        <div class="ha-pv-stage" style="gap:14px">
-          <div style="position:relative;width:320px;height:320px;display:flex;align-items:center;justify-content:center">
-            <div style="position:absolute;inset:12px;border-radius:50%;border:1.5px solid rgba(245,185,81,0.42);animation:ha-pv-g-orbit-a 4.8s linear infinite">
-              <div style="position:absolute;top:-4px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#F5B951;box-shadow:0 0 14px #F5B951,0 0 26px rgba(245,185,81,0.8)"></div>
+        <div style="position:fixed;inset:-4%;background:url('${GEMINI_THEME_BG_DARK_DATA_URL}') center/cover no-repeat;opacity:0.94;animation:ha-pv-aurora-drift 9s ease-in-out infinite alternate;"></div>
+        <div style="position:fixed;inset:-6%;background:
+          radial-gradient(46% 42% at 50% 48%, rgba(124,140,255,0.24), transparent 72%),
+          radial-gradient(36% 34% at 36% 60%, rgba(244,114,208,0.20), transparent 70%),
+          radial-gradient(36% 34% at 64% 38%, rgba(245,185,81,0.16), transparent 70%);"></div>
+        <div style="position:fixed;inset:0;pointer-events:none;background-image:
+          radial-gradient(1.3px 1.3px at 14% 22%, rgba(255,255,255,0.85), transparent 65%),
+          radial-gradient(1.1px 1.1px at 28% 78%, rgba(245,185,81,0.82), transparent 65%),
+          radial-gradient(1.4px 1.4px at 76% 18%, rgba(244,114,208,0.85), transparent 65%),
+          radial-gradient(1.2px 1.2px at 84% 72%, rgba(196,125,255,0.85), transparent 65%),
+          radial-gradient(1.6px 1.6px at 22% 34%, rgba(255,255,255,0.92), transparent 65%),
+          radial-gradient(1.6px 1.6px at 79% 30%, rgba(245,185,81,0.9), transparent 65%);
+          animation:ha-pv-g-stars 3.8s ease-in-out infinite alternate;"></div>
+        <div style="position:fixed;top:14%;left:68%;width:150px;height:2px;border-radius:999px;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(245,185,81,0.88) 72%,#fff);filter:drop-shadow(0 0 8px rgba(245,185,81,0.85));opacity:0;animation:ha-pv-g-meteor 4.4s cubic-bezier(0.22,1,0.36,1) 0.4s infinite;"></div>
+        <div style="position:fixed;top:28%;left:82%;width:120px;height:2px;border-radius:999px;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(244,114,208,0.86) 72%,#fff);filter:drop-shadow(0 0 8px rgba(244,114,208,0.85));opacity:0;animation:ha-pv-g-meteor 5.2s cubic-bezier(0.22,1,0.36,1) 2.1s infinite;"></div>
+        <div class="ha-pv-stage" style="gap:13px">
+          <div style="position:relative;width:344px;height:344px;display:flex;align-items:center;justify-content:center">
+            <div style="position:absolute;inset:22px;border-radius:50%;background:conic-gradient(from 0deg,rgba(124,140,255,0.22),rgba(244,114,208,0.28),rgba(245,185,81,0.24),rgba(196,125,255,0.22),rgba(124,140,255,0.22));filter:blur(28px);opacity:0.78;animation:ha-pv-g-spin 14s linear infinite;"></div>
+            <svg viewBox="0 0 336 336" fill="none" style="position:absolute;inset:4px;z-index:1;pointer-events:none;opacity:0;animation:ha-pv-g-astro-in 900ms cubic-bezier(0.16,1,0.3,1) 60ms forwards, ha-pv-g-spin 26s linear infinite">
+              <circle cx="168" cy="168" r="154" stroke="rgba(245,185,81,0.28)" stroke-width="1" stroke-dasharray="3 7"/>
+              <circle cx="168" cy="168" r="136" stroke="rgba(196,125,255,0.22)" stroke-width="0.9"/>
+              <circle cx="168" cy="168" r="118" stroke="rgba(244,114,208,0.16)" stroke-width="0.8" stroke-dasharray="10 14"/>
+              <g stroke="rgba(245,185,81,0.42)" stroke-width="1">
+                <line x1="168" y1="8" x2="168" y2="20"/><line x1="168" y1="316" x2="168" y2="328"/>
+                <line x1="8" y1="168" x2="20" y2="168"/><line x1="316" y1="168" x2="328" y2="168"/>
+              </g>
+              <circle cx="168" cy="14" r="2.6" fill="#F5B951"/><circle cx="322" cy="168" r="2.2" fill="#F472D0"/>
+              <circle cx="168" cy="322" r="2.2" fill="#C47DFF"/><circle cx="14" cy="168" r="2.2" fill="#93C5FD"/>
+            </svg>
+            <div style="position:absolute;inset:16px;z-index:2;border-radius:50%;border:1.5px solid rgba(245,185,81,0.46);animation:ha-pv-g-orbit-a 4.6s linear infinite">
+              <div style="position:absolute;top:-4px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#F5B951;box-shadow:0 0 14px #F5B951,0 0 28px rgba(245,185,81,0.88)"></div>
             </div>
-            <div style="position:absolute;inset:24px;border-radius:50%;border:1.5px solid rgba(244,114,208,0.45);animation:ha-pv-g-orbit-b 6.2s linear infinite reverse">
-              <div style="position:absolute;top:-4px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#F472D0;box-shadow:0 0 14px #F472D0,0 0 26px rgba(244,114,208,0.85)"></div>
+            <div style="position:absolute;inset:28px;z-index:2;border-radius:50%;border:1.5px solid rgba(244,114,208,0.48);animation:ha-pv-g-orbit-b 6.0s linear infinite reverse">
+              <div style="position:absolute;top:-4px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#F472D0;box-shadow:0 0 14px #F472D0,0 0 28px rgba(244,114,208,0.9)"></div>
             </div>
-            <span style="position:absolute;top:26px;left:32px;z-index:4;color:#F5B951;font-size:16px;text-shadow:0 0 12px rgba(245,185,81,0.85);animation:ha-pv-g-twinkle 2.2s ease-in-out infinite">✦</span>
-            <span style="position:absolute;top:56px;right:24px;z-index:4;color:#F472D0;font-size:20px;text-shadow:0 0 14px rgba(244,114,208,0.9);animation:ha-pv-g-twinkle 2.2s ease-in-out 0.6s infinite">✦</span>
-            <span style="position:absolute;bottom:48px;left:22px;z-index:4;color:#7C8CFF;font-size:13px;animation:ha-pv-g-twinkle 2.2s ease-in-out 1.1s infinite">✦</span>
-            <img src="${GEMINI_SPLASH_PORTRAIT_DATA_URL}" alt="Gemini" style="position:relative;z-index:3;height:292px;width:auto;filter:drop-shadow(0 12px 32px rgba(94,74,227,0.52)) drop-shadow(0 0 18px rgba(244,114,208,0.28));opacity:0;animation:ha-pv-g-portrait-in 760ms cubic-bezier(0.16,1,0.3,1) 120ms forwards, ha-pv-float 3.6s ease-in-out 880ms infinite" />
+            <span style="position:absolute;top:28px;left:30px;z-index:4;width:18px;height:18px;color:#F5B951;filter:drop-shadow(0 0 10px rgba(245,185,81,0.9));animation:ha-pv-g-twinkle 2.4s ease-in-out infinite">${starSvg}</span>
+            <span style="position:absolute;top:52px;right:24px;z-index:4;width:22px;height:22px;color:#F472D0;filter:drop-shadow(0 0 12px rgba(244,114,208,0.92));animation:ha-pv-g-twinkle 2.4s ease-in-out 0.6s infinite">${starSvg}</span>
+            <span style="position:absolute;bottom:52px;left:20px;z-index:4;width:14px;height:14px;color:#93C5FD;filter:drop-shadow(0 0 8px rgba(147,197,253,0.85));animation:ha-pv-g-twinkle 2.4s ease-in-out 1.15s infinite">${starSvg}</span>
+            <span style="position:absolute;bottom:42px;right:38px;z-index:4;width:13px;height:13px;color:#FDE68A;filter:drop-shadow(0 0 8px rgba(253,230,138,0.88));animation:ha-pv-g-twinkle 2.4s ease-in-out 1.65s infinite">${starSvg}</span>
+            <img src="${GEMINI_SPLASH_PORTRAIT_DATA_URL}" alt="Gemini" style="position:relative;z-index:3;height:294px;width:auto;filter:drop-shadow(0 14px 36px rgba(94,74,227,0.56)) drop-shadow(0 0 22px rgba(244,114,208,0.34));opacity:0;animation:ha-pv-g-portrait-in 760ms cubic-bezier(0.16,1,0.3,1) 120ms forwards, ha-pv-float 3.6s ease-in-out 880ms infinite" />
           </div>
-          <div style="font-size:20px;font-weight:700;letter-spacing:0.34em;background:linear-gradient(90deg,#93C5FD,#C47DFF,#F472D0,#F5B951);-webkit-background-clip:text;-webkit-text-fill-color:transparent;opacity:0;animation:ha-pv-fade-up 560ms cubic-bezier(0.16,1,0.3,1) 260ms forwards">GEMINI</div>
-          <div style="font-size:10.5px;letter-spacing:0.24em;text-transform:uppercase;color:rgba(236,233,254,0.62);opacity:0;animation:ha-pv-fade-up 560ms cubic-bezier(0.16,1,0.3,1) 360ms forwards">A SMALL STAR IN A BIG WORLD</div>
-          <div style="width:148px;height:2px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,0.14);margin-top:4px">
-            <div style="width:48%;height:100%;border-radius:999px;background:linear-gradient(90deg,#7C8CFF,#F472D0,#F5B951);animation:ha-pv-slide 1.2s cubic-bezier(0.4,0,0.2,1) infinite"></div>
+          <div style="font-size:21px;font-weight:700;letter-spacing:0.36em;padding-left:0.36em;background:linear-gradient(90deg,#93C5FD 0%,#C47DFF 24%,#F472D0 48%,#F5B951 70%,#FFF7D6 82%,#93C5FD 100%);background-size:240% 100%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 14px rgba(196,125,255,0.34));opacity:0;animation:ha-pv-fade-up 560ms cubic-bezier(0.16,1,0.3,1) 240ms forwards, ha-pv-g-shimmer 3.4s linear 240ms infinite">GEMINI</div>
+          <div style="font-size:10.5px;letter-spacing:0.26em;padding-left:0.26em;text-transform:uppercase;color:rgba(236,233,254,0.68);opacity:0;animation:ha-pv-fade-up 560ms cubic-bezier(0.16,1,0.3,1) 340ms forwards">A SMALL STAR IN A BIG WORLD</div>
+          <div style="width:156px;height:2px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,0.14);margin-top:4px;box-shadow:0 0 12px rgba(196,125,255,0.22)">
+            <div style="width:48%;height:100%;border-radius:999px;background:linear-gradient(90deg,#7C8CFF,#F472D0,#F5B951);animation:ha-pv-slide 1.15s cubic-bezier(0.4,0,0.2,1) infinite"></div>
           </div>
         </div>
       `;
@@ -2461,7 +2565,10 @@ export class AppearanceManager {
       const meteor = document.createElement('div');
       meteor.className = 'ha-bg-meteor';
 
-      backdrop.append(img, preset, meteor, topRibbon);
+      const meteor2 = document.createElement('div');
+      meteor2.className = 'ha-bg-meteor-2';
+
+      backdrop.append(img, preset, meteor, meteor2, topRibbon);
       document.body.appendChild(backdrop);
     }
     return backdrop;
@@ -2519,6 +2626,24 @@ export class AppearanceManager {
         '<path d="M3.4 3.4L4.7 4.7"/><path d="M11.3 11.3L12.6 12.6"/><path d="M12.6 3.4L11.3 4.7"/><path d="M4.7 11.3L3.4 12.6"/>' +
         '</g>' +
         '</svg>';
+      const geminiTr = document.createElement('span');
+      geminiTr.className = 'ha-cd-gemini-tr';
+      geminiTr.innerHTML =
+        '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+        '<defs><linearGradient id="ha-g-star-tr" x1="2" y1="2" x2="20" y2="20" gradientUnits="userSpaceOnUse">' +
+        '<stop offset="0%" stop-color="#FFF7D6"/><stop offset="48%" stop-color="#F5B951"/><stop offset="100%" stop-color="#F472D0"/>' +
+        '</linearGradient></defs>' +
+        '<path d="M10.5 2L12.5 8.5L19 10.5L12.5 12.5L10.5 19L8.5 12.5L2 10.5L8.5 8.5Z" fill="url(#ha-g-star-tr)"/>' +
+        '<path d="M18.5 14L19.4 16.6L22 17.5L19.4 18.4L18.5 21L17.6 18.4L15 17.5L17.6 16.6Z" fill="#C47DFF"/>' +
+        '</svg>';
+      const geminiBl = document.createElement('span');
+      geminiBl.className = 'ha-cd-gemini-bl';
+      geminiBl.innerHTML =
+        '<svg viewBox="0 0 22 20" width="20" height="18" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+        '<ellipse cx="10" cy="10.5" rx="8.5" ry="3.8" transform="rotate(-20 10 10.5)" stroke="#F5B951" stroke-opacity="0.72" stroke-width="1.15"/>' +
+        '<path d="M10 3.5L11.5 8.5L16.5 10L11.5 11.5L10 16.5L8.5 11.5L3.5 10L8.5 8.5Z" fill="#F472D0"/>' +
+        '<circle cx="17.5" cy="6.2" r="1.35" fill="#FDE68A"/>' +
+        '</svg>';
 
       const corners = (['tl', 'tr', 'bl', 'br'] as const).map((pos) => {
         const img = document.createElement('img');
@@ -2528,7 +2653,7 @@ export class AppearanceManager {
         return img;
       });
 
-      deco.append(glow, ring, imageFrame, s1, s2, leaf, sakura, sun, ...corners);
+      deco.append(glow, ring, imageFrame, s1, s2, leaf, sakura, sun, geminiTr, geminiBl, ...corners);
       document.body.appendChild(deco);
     }
     this.composerDecoEl = deco;
@@ -2725,7 +2850,8 @@ export class AppearanceManager {
       return;
     }
 
-    const composer = this.findComposerContainer();
+    const floatingComposer = findFloatingComposer();
+    const composer = floatingComposer ?? this.findComposerContainer();
     if (!composer) {
       deco.classList.remove('ha-cd-visible');
       this.clearComposerTheming();
@@ -2737,7 +2863,7 @@ export class AppearanceManager {
 
     const rect = composer.getBoundingClientRect();
     const visible =
-      rect.width >= 180 &&
+      rect.width >= (floatingComposer ? 100 : 180) &&
       rect.height >= 36 &&
       rect.top >= 40 &&
       rect.bottom <= window.innerHeight + 20;
@@ -2749,6 +2875,7 @@ export class AppearanceManager {
     }
 
     this.syncComposerTheming(composer, rect);
+    deco.toggleAttribute('data-floating-composer', Boolean(floatingComposer));
 
     const cs = getComputedStyle(composer);
     const left = Math.round(rect.left);
@@ -2837,8 +2964,19 @@ export class AppearanceManager {
     };
     const onImmediate = () => this.scheduleComposerDecoSync();
     this.composerObserver?.disconnect();
-    this.composerObserver = new MutationObserver(onBurst);
-    this.composerObserver.observe(document.body, { childList: true, subtree: true });
+    this.composerObserver = new MutationObserver((records) => {
+      if (records.some(({ type, target }) =>
+        type === 'childList' || (target instanceof Element && target.matches(FLOATING_COMPOSER_PRESENCE_SELECTOR))
+      )) {
+        onBurst();
+      }
+    });
+    this.composerObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-visible'],
+    });
     window.addEventListener('resize', onBurst, { passive: true });
     window.addEventListener('focusin', onImmediate, { passive: true });
     window.addEventListener('focusout', onImmediate, { passive: true });

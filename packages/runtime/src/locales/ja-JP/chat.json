@@ -319,5 +319,14 @@
   "Writing": "書き込み中",
   "Confirm Undo": "元に戻すことを確認",
   "This undo action will not make any code changes.": "この元に戻す操作ではコードは変更されません。",
-  "Revert file changes": "ファイルの変更を元に戻す"
+  "Revert file changes": "ファイルの変更を元に戻す",
+  "Explored file, edited file": "ファイルを確認、ファイルを編集",
+  "Explored file": "ファイルを確認",
+  "Explored files": "複数のファイルを確認",
+  "Exploring file": "ファイルを確認中",
+  "Exploring files": "ファイルを確認中",
+  "Edited file": "ファイルを編集",
+  "Edited files": "複数のファイルを編集",
+  "Ran command": "コマンドを実行",
+  "Ran commands": "複数のコマンドを実行"
 }

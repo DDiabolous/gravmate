@@ -21,6 +21,7 @@ function resolveShellLocale(locale: string | undefined): string {
   if (!locale) return DEFAULT_SHELL_LOCALE;
   if (DESKTOP_SHELL_DATA[locale]) return locale;
   const lower = locale.toLowerCase();
+  if (lower === 'en') return 'en';
   if (lower.startsWith('zh')) {
     return lower.includes('tw') || lower.includes('hk') || lower.includes('hant') ? 'zh-TW' : 'zh-CN';
   }
@@ -160,9 +161,10 @@ export function localizeDesktopShell(file: string, source: string, locale?: stri
   }
 
   const resolved = resolveShellLocale(locale);
-  const data = DESKTOP_SHELL_DATA[resolved]!;
+  const data = DESKTOP_SHELL_DATA[resolved];
 
   if (file === 'dist/menu.js') {
+    if (!data) return source;
     const publish = 'electron_1.Menu.setApplicationMenu(menu);';
     if (!source.includes(publish) || source.includes('function gravmateLocalizeMenu(menu)')) return source;
     const markers = menuLocaleFragments(resolved);
@@ -178,7 +180,7 @@ export function localizeDesktopShell(file: string, source: string, locale?: stri
       + buildMenuHelper(resolved);
   }
 
-  for (const [english, localized] of Object.entries(data.fragments[file] ?? {})) {
+  for (const [english, localized] of Object.entries(data?.fragments[file] ?? {})) {
     source = source.replaceAll(english, () => localized);
   }
   if (file === 'dist/main.js') {

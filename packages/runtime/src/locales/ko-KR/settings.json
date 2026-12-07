@@ -529,5 +529,6 @@
   "Enter API key": "API 키 입력",
   "Notification Preferences": "알림 기본 설정",
   "Choose whether to be notified when the agent needs your attention or completes a task.": "에이전트가 확인이 필요하거나 작업을 완료할 때 알림을 받을지 선택하세요.",
-  "Dismiss": "닫기"
+  "Dismiss": "닫기",
+  "From settings": "설정에서"
 }

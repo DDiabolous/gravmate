@@ -217,7 +217,6 @@ export function createPlanPill(plan: string | undefined): HTMLSpanElement | null
 class AccountManagerController {
   public switching = false;
   public switchingAccountId = '';
-  public switchingEmail = '';
   public oauthPending = false;
   private cachedIndex: AccountVaultIndex = { version: 1, currentAccountId: null, accounts: [] };
   private autoImportedEmails = new Set<string>();
@@ -361,20 +360,27 @@ class AccountManagerController {
     }
   }
 
-  public async refreshQuota(accountId?: string): Promise<{ ok: boolean; errors: string[] }> {
+  public async refreshQuota(accountId?: string): Promise<{ ok: boolean; total: number; refreshedAccountIds: string[] }> {
     const invoke = getIpc();
-    if (!invoke) return { ok: false, errors: ['IPC unavailable'] };
+    const failed = { ok: false, total: 0, refreshedAccountIds: [] };
+    if (!invoke) return failed;
     try {
       const res = (await invoke('gravmate:accounts-refresh-quota', accountId)) as {
         ok?: boolean;
-        errors?: string[];
+        total?: number;
+        refreshedAccountIds?: string[];
         index?: AccountVaultIndex;
       };
       if (res?.index) this.cachedIndex = res.index;
-      this.emitChange({ quotaRefreshed: true });
-      return { ok: Boolean(res?.ok), errors: Array.isArray(res?.errors) ? res.errors : [] };
-    } catch (err) {
-      return { ok: false, errors: [String(err)] };
+      const refreshedAccountIds = Array.isArray(res?.refreshedAccountIds) ? res.refreshedAccountIds : [];
+      if (refreshedAccountIds.length > 0) this.emitChange({ quotaRefreshed: true });
+      return {
+        ok: Boolean(res?.ok) && refreshedAccountIds.length > 0,
+        total: res?.total ?? 0,
+        refreshedAccountIds,
+      };
+    } catch {
+      return failed;
     }
   }
 
@@ -438,7 +444,6 @@ class AccountManagerController {
 
     this.switching = true;
     this.switchingAccountId = accountId;
-    this.switchingEmail = target?.email ?? '';
     this.emitChange({ switching: true, accountId });
 
     try {
@@ -520,7 +525,6 @@ class AccountManagerController {
     } finally {
       this.switching = false;
       this.switchingAccountId = '';
-      this.switchingEmail = '';
       hideSwitchOverlay();
       this.emitChange({ switching: false });
     }

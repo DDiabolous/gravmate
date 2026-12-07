@@ -3,7 +3,33 @@ import { EVENT_PLAN_SCRAPED } from './sidebar-footer.ts';
 
 const STYLE_ID = 'ha-model-selector-style';
 const MODEL_PANEL_SELECTOR = '[data-testid="model-selector-panel"]';
+const MODEL_TRIGGER_SELECTOR = '[data-testid="model-selector-trigger"]';
+const ORCH_ICON_CLASS = 'ha-orchestrator-icon';
 const SYNC_DEBOUNCE_MS = 60;
+
+const ORCHESTRATOR_RE = /\bOrchestrator\b|协调智能体|協調智能體|オーケストレーター|오케스트레이터/i;
+
+const ORCHESTRATOR_ICON_SVG =
+  '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+  '<defs>' +
+  '<linearGradient id="ha-orch-ring" x1="2" y1="2" x2="18" y2="18" gradientUnits="userSpaceOnUse">' +
+  '<stop offset="0%" stop-color="#38BDF8"/>' +
+  '<stop offset="52%" stop-color="#818CF8"/>' +
+  '<stop offset="100%" stop-color="#E879F9"/>' +
+  '</linearGradient>' +
+  '<linearGradient id="ha-orch-core" x1="6" y1="6" x2="14" y2="14" gradientUnits="userSpaceOnUse">' +
+  '<stop offset="0%" stop-color="#60A5FA"/>' +
+  '<stop offset="50%" stop-color="#818CF8"/>' +
+  '<stop offset="100%" stop-color="#F472B6"/>' +
+  '</linearGradient>' +
+  '</defs>' +
+  '<circle cx="10" cy="10" r="6.1" stroke="url(#ha-orch-ring)" stroke-width="1.25" stroke-opacity="0.52"/>' +
+  '<path d="M10 10L10 3.7M10 10L15.4 13.1M10 10L4.6 13.1" stroke="url(#ha-orch-ring)" stroke-width="1.35" stroke-linecap="round" stroke-opacity="0.78"/>' +
+  '<circle cx="10" cy="3.6" r="2.05" fill="#38BDF8"/>' +
+  '<circle cx="15.5" cy="13.2" r="2.05" fill="#A78BFA"/>' +
+  '<circle cx="4.5" cy="13.2" r="2.05" fill="#F472B6"/>' +
+  '<path d="M10 6.6L12.6 10L10 13.4L7.4 10Z" fill="url(#ha-orch-core)"/>' +
+  '</svg>';
 
 const VIEW_USAGE_RE = /^(?:View\s+Usage|查看用量|檢視用量|使用量を表示|사용량\s*보기)$/i;
 const UPGRADE_ROW_RE =
@@ -46,6 +72,29 @@ ${MODEL_PANEL_SELECTOR} > div:has([data-testid="model-selector-view-usage"]),
 ${MODEL_PANEL_SELECTOR} [data-testid="model-selector-view-usage"],
 ${MODEL_PANEL_SELECTOR} [data-ha-hide-footer="true"] {
   display: none !important;
+}
+.${ORCH_ICON_CLASS} {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.${ORCH_ICON_CLASS} svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+${MODEL_TRIGGER_SELECTOR} .${ORCH_ICON_CLASS} {
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+}
+${MODEL_TRIGGER_SELECTOR} .${ORCH_ICON_CLASS} svg {
+  width: 14px;
+  height: 14px;
 }
 `;
 
@@ -101,9 +150,78 @@ export class ModelSelectorEnhancer {
     }
   }
 
+  private createOrchestratorIcon(): HTMLSpanElement {
+    const span = document.createElement('span');
+    span.className = ORCH_ICON_CLASS;
+    span.setAttribute('data-ha-ignore', 'true');
+    span.innerHTML = ORCHESTRATOR_ICON_SVG;
+    return span;
+  }
+
+  private injectOrchestratorIcons(modelPanel: HTMLElement): void {
+    const items = modelPanel.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    for (const item of items) {
+      const text = item.textContent ?? '';
+      if (!ORCHESTRATOR_RE.test(text)) continue;
+      if (item.querySelector(`.${ORCH_ICON_CLASS}`)) continue;
+
+      const itemRect = item.getBoundingClientRect();
+      // Check if Antigravity already renders a leading empty spacer box (12-28px wide) for alignment.
+      let emptySpacer: HTMLElement | null = null;
+      for (const el of item.querySelectorAll<HTMLElement>('span, div')) {
+        if (el.childElementCount > 0 || (el.textContent || '').trim().length > 0) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width >= 12 && r.width <= 28 && r.height >= 12 && r.height <= 28 && r.left - itemRect.left <= 28) {
+          emptySpacer = el;
+          break;
+        }
+      }
+
+      const icon = this.createOrchestratorIcon();
+      if (emptySpacer) {
+        emptySpacer.style.display = 'inline-flex';
+        emptySpacer.style.alignItems = 'center';
+        emptySpacer.style.justifyContent = 'center';
+        emptySpacer.appendChild(icon);
+      } else {
+        const firstChild = item.firstElementChild;
+        if (firstChild && getComputedStyle(firstChild).display.includes('flex')) {
+          firstChild.insertBefore(icon, firstChild.firstChild);
+        } else {
+          item.insertBefore(icon, item.firstChild);
+        }
+      }
+    }
+  }
+
+  private syncTriggerOrchestratorIcon(): void {
+    const trigger = document.querySelector<HTMLElement>(MODEL_TRIGGER_SELECTOR);
+    if (!trigger) return;
+    const text = trigger.textContent ?? '';
+    const existing = trigger.querySelector<HTMLElement>(`.${ORCH_ICON_CLASS}`);
+    if (!ORCHESTRATOR_RE.test(text)) {
+      existing?.remove();
+      return;
+    }
+    if (existing) return;
+
+    // Only inject if the trigger has no leading brand icon (ignore the trailing dropdown chevron).
+    const triggerRect = trigger.getBoundingClientRect();
+    const hasLeadingSvg = Array.from(trigger.querySelectorAll('svg')).some((svg) => {
+      const r = svg.getBoundingClientRect();
+      return r.width > 0 && r.left < triggerRect.left + triggerRect.width * 0.45;
+    });
+    if (hasLeadingSvg) return;
+
+    trigger.insertBefore(this.createOrchestratorIcon(), trigger.firstChild);
+  }
+
   private syncDom(): void {
+    this.syncTriggerOrchestratorIcon();
     const modelPanel = document.querySelector<HTMLElement>(MODEL_PANEL_SELECTOR);
     if (!modelPanel) return;
+
+    this.injectOrchestratorIcons(modelPanel);
 
     for (const child of Array.from(modelPanel.children) as HTMLElement[]) {
       const hasModelItems =

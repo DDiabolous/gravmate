@@ -529,5 +529,6 @@
   "Enter API key": "API キーを入力",
   "Notification Preferences": "通知設定",
   "Choose whether to be notified when the agent needs your attention or completes a task.": "エージェントが操作を必要とするときやタスクを完了したときに通知するかどうかを選択します。",
-  "Dismiss": "閉じる"
+  "Dismiss": "閉じる",
+  "From settings": "設定から"
 }

@@ -6,6 +6,7 @@ import {
   type ManagedAccountMeta,
 } from './account-switch.ts';
 import type { MainWorldQuotaGroup } from '../bridge/main-world.ts';
+import { nativeStyleSampler } from './native-style-sampler.ts';
 
 type Translate = (key: PluginUiKey, params?: Record<string, string | number>) => string;
 
@@ -43,7 +44,7 @@ const PANEL_CSS = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 8px;
+  padding: var(--ha-nm-padding);
   border-radius: var(--nux-radius-md, 12px);
   border: 1px solid var(--border, var(--ha-pop-border));
   background: var(--card, var(--ha-pop-bg));
@@ -93,7 +94,7 @@ body[data-agy-theme] #${PANEL_ID} {
 #${PANEL_ID} .ha-acc-title {
   flex-shrink: 0;
   margin: 0;
-  padding: 4px 8px 6px;
+  padding: var(--ha-nm-title-pad);
   font-size: 11px;
   font-weight: 600;
   opacity: 0.56;
@@ -146,7 +147,7 @@ body[data-agy-theme] #${PANEL_ID} {
 #${PANEL_ID} .ha-acc-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ha-nm-gap);
   overflow-y: auto;
   padding: 0;
   max-height: 260px;
@@ -162,7 +163,7 @@ body[data-agy-theme] #${PANEL_ID} {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 7px;
+  padding: var(--ha-nm-item-pad);
   border-radius: 8px;
   text-align: left;
   cursor: pointer;
@@ -173,7 +174,6 @@ body[data-agy-theme] #${PANEL_ID} {
   background: color-mix(in srgb, currentColor 5.5%, transparent);
 }
 #${PANEL_ID} .ha-acc-item[data-active="true"] {
-  background: color-mix(in srgb, currentColor 5%, transparent);
   cursor: default;
 }
 #${PANEL_ID} .ha-acc-item:disabled {
@@ -319,10 +319,10 @@ html[data-ha-color-scheme="dark"] #${PANEL_ID} .ha-acc-plan-tag[data-tier="ultra
   border-radius: 7px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
   cursor: pointer;
-  text-align: left;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   box-sizing: border-box;
   transition: background 0.14s ease, opacity 0.14s ease;
 }
@@ -397,6 +397,8 @@ export class AccountPanel {
 
   private openPanel(): void {
     const panel = this.panel ?? this.create();
+    nativeStyleSampler.start();
+    nativeStyleSampler.applyMenuSpacing(panel);
     this.position();
     panel.dataset.state = 'open';
     this.anchor?.setAttribute('aria-expanded', 'true');
@@ -634,10 +636,14 @@ export class AccountPanel {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'ha-acc-action';
+    addBtn.setAttribute(
+      'aria-label',
+      accountManager.oauthPending ? this.t('accounts.oauth.cancel') : this.t('sidebar.account.add'),
+    );
     addBtn.append(
       svgIcon('M12 5v14', 'M5 12h14'),
       document.createTextNode(
-        accountManager.oauthPending ? this.t('accounts.oauth.cancel') : this.t('sidebar.account.add'),
+        accountManager.oauthPending ? this.t('accounts.oauth.cancel') : this.t('sidebar.account.addShort'),
       ),
     );
     addBtn.addEventListener('click', () => void this.handleOAuthAdd());
@@ -645,9 +651,10 @@ export class AccountPanel {
     const settingsBtn = document.createElement('button');
     settingsBtn.type = 'button';
     settingsBtn.className = 'ha-acc-action ha-acc-action-secondary';
+    settingsBtn.setAttribute('aria-label', this.t('sidebar.account.openAccount'));
     settingsBtn.append(
       svgIcon('M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2', undefined, { cx: 12, cy: 7, r: 4 }),
-      document.createTextNode(this.t('sidebar.account.openAccount')),
+      document.createTextNode(this.t('sidebar.account.manageShort')),
     );
     settingsBtn.addEventListener('click', () => {
       this.closePanel();
@@ -663,7 +670,10 @@ export class AccountPanel {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ha-acc-item';
-    if (isActive) btn.dataset.active = 'true';
+    if (isActive) {
+      btn.dataset.active = 'true';
+      btn.setAttribute('aria-current', 'true');
+    }
     btn.disabled = accountManager.switching;
 
     const displayName = account.alias || account.name || account.email.split('@')[0] || account.email;

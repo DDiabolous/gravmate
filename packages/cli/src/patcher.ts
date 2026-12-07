@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getRawHeader, uncache } from '@electron/asar';
+import cliPackage from '../package.json' with { type: 'json' };
 import { patchAsarInPlace } from './asar-patch.ts';
 import { ensureBackup, readManifest, restoreBackup, sha256File, writeManifest } from './backup.ts';
 import { isDesktopShellFile, localizeDesktopShell } from './desktop-shell.ts';
@@ -13,6 +14,7 @@ export interface PatchOptions {
   appPath?: string;
   runtimeSourcePath?: string;
   locale?: string;
+  patchVersion?: string;
 }
 
 export interface StatusResult {
@@ -25,6 +27,8 @@ export interface StatusResult {
   hasBackup: boolean;
   backupPath?: string;
   appUpdatedSincePatch: boolean;
+  appliedPatchVersion?: string;
+  bundledPatchVersion: string;
 }
 
 export function syncRuntime(sourcePath: string): string {
@@ -76,7 +80,8 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
   const tmpAsar = path.join(tmpDir, 'app.asar');
 
   try {
-    const htmlSnippet = buildLoaderSnippet(runtimePath);
+    const preserveLanguage = options.locale?.toLowerCase() === 'en';
+    const htmlSnippet = buildLoaderSnippet(runtimePath, preserveLanguage);
 
     // Prefer preload injection (Antigravity 2.0 Electron architecture); fallback to index.html
     const { header } = getRawHeader(manifest.backupPath);
@@ -95,7 +100,7 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
         const originalText = originalBuf.toString('utf8');
         const nextText = isRuntimeEntry(relPath)
           ? hasPreload
-            ? injectPreloadJs(originalText, runtimePath, runtimeCode)
+            ? injectPreloadJs(originalText, runtimePath, runtimeCode, preserveLanguage)
             : injectHtml(originalText, htmlSnippet)
           : localizeDesktopShell(relPath, originalText, options.locale);
         if (nextText === originalText) return originalBuf;
@@ -107,6 +112,14 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
       // If backup itself already contains the exact latest patch markers, treat as already up-to-date
       const currentSha = sha256File(loc.asarPath);
       if (manifest.patchedSha256 && currentSha === manifest.patchedSha256) {
+        const nextPatchVersion = options.patchVersion || cliPackage.version;
+        if (manifest.patchVersion !== nextPatchVersion) {
+          writeManifest({
+            ...manifest,
+            patchVersion: nextPatchVersion,
+            updatedAt: new Date().toISOString(),
+          });
+        }
         return {
           asarPath: loc.asarPath,
           version: loc.version,
@@ -129,6 +142,7 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
     writeManifest({
       ...manifest,
       patchedSha256,
+      patchVersion: options.patchVersion || cliPackage.version,
       locale: options.locale || manifest.locale || 'zh-CN',
       patchedHtmlFiles: patchedFiles,
       updatedAt: new Date().toISOString(),
@@ -243,6 +257,30 @@ export function inspectApp(options: { appPath?: string } = {}): InspectResult {
   };
 }
 
+function readSyncedRuntimeVersion(runtimePath: string): string | undefined {
+  try {
+    if (!fs.existsSync(runtimePath)) return undefined;
+    // The bundled runtime.js embeds `version: "x.y.z"` from packages/runtime/package.json near the end.
+    const stat = fs.statSync(runtimePath);
+    const tailBytes = Math.min(stat.size, 16384);
+    const fd = fs.openSync(runtimePath, 'r');
+    try {
+      const buf = Buffer.alloc(tailBytes);
+      fs.readSync(fd, buf, 0, tailBytes, stat.size - tailBytes);
+      const tail = buf.toString('utf8');
+      const m = tail.match(/"?version"?\s*:\s*"(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)"/);
+      if (m?.[1]) return m[1];
+    } finally {
+      fs.closeSync(fd);
+    }
+    const head = fs.readFileSync(runtimePath, 'utf8').slice(0, 8192);
+    const hm = head.match(/"?version"?\s*:\s*"(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)"/);
+    return hm?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
 export function getStatus(options: { appPath?: string } = {}): StatusResult {
   const loc = locateAntigravityApp(options.appPath);
   const runtimePath = getHaRuntimePath();
@@ -272,5 +310,9 @@ export function getStatus(options: { appPath?: string } = {}): StatusResult {
     hasBackup,
     backupPath: manifest?.backupPath,
     appUpdatedSincePatch,
+    appliedPatchVersion: isPatched
+      ? (readSyncedRuntimeVersion(runtimePath) ?? manifest?.patchVersion)
+      : undefined,
+    bundledPatchVersion: cliPackage.version,
   };
 }

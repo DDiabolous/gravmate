@@ -9,6 +9,7 @@ export interface BackupManifest {
   appVersion: string;
   originalSha256: string;
   patchedSha256?: string;
+  patchVersion?: string;
   locale?: string;
   backupPath: string;
   patchedHtmlFiles: string[];

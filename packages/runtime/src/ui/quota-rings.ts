@@ -170,9 +170,9 @@ html[data-ha-color-scheme="dark"] #${TOOLTIP_ID} .ha-qt-pct[data-level="danger"]
 }
 `;
 
-// Upper 140° arc (200° -> 340°, clockwise) & Lower 140° arc (160° -> 20°, counter-clockwise), r=10.5 around (14,14)
-const TOP_ARC_D = 'M 4.13 10.41 A 10.5 10.5 0 0 1 23.87 10.41';
-const BOTTOM_ARC_D = 'M 4.13 17.59 A 10.5 10.5 0 0 0 23.87 17.59';
+// Upper 100° arc (220° -> 320°, clockwise) & Lower 200° arc (190° -> 350°, counter-clockwise), ~1:2 ratio, r=10.5 around (14,14)
+const TOP_ARC_D = 'M 5.96 7.25 A 10.5 10.5 0 0 1 22.04 7.25';
+const BOTTOM_ARC_D = 'M 3.66 12.18 A 10.5 10.5 0 1 0 24.34 12.18';
 const GEMINI_STAR_D =
   'M14 9.1 C14.55 12.05 15.95 13.45 18.9 14 C15.95 14.55 14.55 15.95 14 18.9 C13.45 15.95 12.05 14.55 9.1 14 C12.05 13.45 13.45 12.05 14 9.1 Z';
 

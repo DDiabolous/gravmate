@@ -69,6 +69,18 @@
       <sub><strong>Appearance &amp; Pet Settings</strong><br />Native-matched controls, live 5-locale switching &amp; hot-updated dictionaries, 5 Light/Dark themes &amp; pet modes</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/desktop-manager.png" alt="GravMate Standalone Desktop Manager in Dark Mode" width="360" />
+      <br />
+      <sub><strong>Standalone Desktop Manager (macOS / Windows)</strong><br />Patch status &amp; version badge, one-click apply / restart / restore, auto-heal &amp; proxy</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/desktop-menu.png" alt="GravMate Menu Bar &amp; System Tray Quick Menu" width="260" />
+      <br />
+      <sub><strong>Menu Bar / System Tray Quick Menu</strong><br />Quick apply, restart, toggle auto-heal &amp; TUN-free proxy, or check for updates</sub>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -134,7 +146,7 @@ Choose any of the three entry points below. They manage the same Antigravity ins
 
 | Method | Platform | Best For |
 | --- | --- | --- |
-| **Standalone Client** (bundled Node.js) | macOS Apple silicon / Intel · Windows x64 · Linux x64 | Desktop manager (with built-in update check) or portable Linux launcher |
+| **Standalone Client** (bundled Node.js) | macOS Apple silicon / Intel · Windows x64 / ARM64 · Linux x64 / ARM64 | Desktop manager (with built-in update check) or portable Linux launcher |
 | **npm Package** (`gravmate`) | macOS / Windows / Linux | Terminal workflow (recommended for Linux, requires Node.js 22+) |
 | **From Source** | macOS / Windows / Linux | Customizing dictionaries, development &amp; local runs |
 
@@ -143,16 +155,18 @@ Choose any of the three entry points below. They manage the same Antigravity ins
 Check [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) for published installers, or [build a package from source](#development--packaging).
 
 - **macOS (Apple silicon / Intel, macOS 13+)**. Open the DMG for your architecture and drag **GravMate** to Applications. Use the menu bar manager to apply or restore the patch, restart Antigravity, enable automatic re-patching, or check for GravMate updates.
-- **Windows (x64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Left-click to reopen it, or right-click to apply or restore a patch, refresh status, toggle recovery or proxy forwarding, check for updates, or quit.
-- **Linux (x64)**. Download or build and unpack the portable archive, then run `./gravmate.sh`. It opens a graphical menu (with update check) if `zenity` is available, or a terminal menu otherwise.
+  - **macOS permission note**: Modifying `/Applications/Antigravity.app` requires App Management permission. Enable **GravMate** (or your Terminal app when using the CLI) under **System Settings → Privacy & Security → App Management**.
+- **Windows (x64 / ARM64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Left-click to reopen it, or right-click to apply or restore a patch, refresh status, toggle recovery or proxy forwarding, check for updates, or quit.
+- **Linux (x64 / ARM64)**. Download or build and unpack the portable `.tar.xz` archive, then run `./gravmate.sh`. It opens a graphical menu (with update check) if `zenity` is available, or a terminal menu otherwise.
 
 ### Option 2: npm Package
 ```bash
 npm install -g gravmate
 gravmate status
-gravmate apply --locale zh-CN
+gravmate apply
 ```
-- Restart / open Antigravity on Windows: `gravmate restart`
+- Native menus and dialogs keep their original labels. Switch the window language in **Settings → Appearance**, or run `gravmate apply --locale zh-CN` to localize native menus and dialogs.
+- Restart / open Antigravity (macOS / Windows / Linux): `gravmate restart`
 - Restore original app: `gravmate restore`
 - Uninstall CLI: `gravmate autostart uninstall && npm uninstall -g gravmate`
 
@@ -267,7 +281,7 @@ packages/
 # Typecheck, build, test, and sync runtime
 npm run typecheck && npm run build && npm test && npm run sync
 
-# Pack npm tarball to .tmp/npm-dist/gravmate-1.1.1.tgz
+# Pack npm tarball to .tmp/npm-dist/gravmate-1.1.2.tgz
 npm run pack:cli
 
 # Build macOS (arm64 / x64) / Windows / Linux standalone clients to .tmp/desktop-dist/
@@ -285,10 +299,10 @@ npm run build:locales
 
 Desktop packages are written to `.tmp/desktop-dist/` and include Node.js and the built patch.
 
-- macOS (Apple silicon): `GravMate-1.1.1-macOS-arm64.dmg`
-- macOS (Intel): `GravMate-1.1.1-macOS-x64.dmg`
-- Windows: `GravMate-1.1.1-Windows-x64-Setup.exe`
-- Linux: `GravMate-1.1.1-Linux-x64.tar.gz`
+- macOS (Apple silicon): `GravMate-1.1.2-macOS-arm64.dmg`
+- macOS (Intel): `GravMate-1.1.2-macOS-x64.dmg`
+- Windows: `GravMate-1.1.2-Windows-x64-Setup.exe`
+- Linux: `GravMate-1.1.2-Linux-x64.tar.xz` / `GravMate-1.1.2-Linux-arm64.tar.xz`
 
 ## License
 

@@ -4,9 +4,22 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 
 version="$(node -p 'require("./package.json").version')"
+arch="${1:-x64}"
 output_dir="$PWD/.tmp/desktop-dist"
-node_release="node-v24.22.0-linux-x64"
-node_sha="cc2f601cee82d9a5a233302fe307abc600727035fd7d2c3a3571755989e95008"
+case "$arch" in
+  x64)
+    node_release="node-v24.22.0-linux-x64"
+    node_sha="cc2f601cee82d9a5a233302fe307abc600727035fd7d2c3a3571755989e95008"
+    ;;
+  arm64)
+    node_release="node-v24.22.0-linux-arm64"
+    node_sha="fef00bb4d36e1c50104a9775a10359beee98f162b4104dd12472c75065c6a143"
+    ;;
+  *)
+    echo "不支持的 Linux 架构: $arch（仅支持 x64 / arm64）" >&2
+    exit 1
+    ;;
+esac
 node_archive="$PWD/.tmp/${node_release}.tar.xz"
 
 mkdir -p "$PWD/.tmp" "$output_dir"
@@ -21,7 +34,7 @@ if [[ ! -f "$node_archive" ]]; then
 fi
 printf '%s  %s\n' "$node_sha" "$node_archive" | shasum -a 256 -c -
 
-pkg_root="$staging/GravMate-Linux-x64"
+pkg_root="$staging/GravMate-Linux-${arch}"
 mkdir -p "$pkg_root/runtime" "$pkg_root/resources/licenses"
 
 tar -xJf "$node_archive" -C "$staging" "${node_release}/bin/node" "${node_release}/LICENSE"
@@ -61,13 +74,13 @@ cat > "$pkg_root/README.txt" <<EOF
 GravMate v${version} - Antigravity 伴侣 Linux 便携版（免安装 Node.js）
 
 使用方法：
-1. 解压本压缩包到任意目录（例如 ~/Applications/GravMate-Linux-x64）。
+1. 解压本压缩包到任意目录（例如 ~/Applications/GravMate-Linux-${arch}）。
 2. 完全退出 Antigravity。
 3. 运行 ./gravmate.sh（桌面环境安装了 zenity 时自动弹出图形窗口，否则进入交互终端菜单）。
 4. 也可以直接当 CLI 使用：./gravmate.sh apply / ./gravmate.sh status / ./gravmate.sh restore
 EOF
 
-tar_name="GravMate-${version}-Linux-x64.tar.gz"
-tar -czf "$output_dir/$tar_name" -C "$staging" "GravMate-Linux-x64"
-tar -tzf "$output_dir/$tar_name" >/dev/null
-printf 'Linux 安装包 %s\n' "$output_dir/$tar_name"
+tar_name="GravMate-${version}-Linux-${arch}.tar.xz"
+tar -cJf "$output_dir/$tar_name" -C "$staging" "GravMate-Linux-${arch}"
+tar -tJf "$output_dir/$tar_name" >/dev/null
+printf 'Linux (%s) 安装包 %s\n' "$arch" "$output_dir/$tar_name"

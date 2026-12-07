@@ -292,10 +292,34 @@ export function buildMainProcessAccountIpcSnippet(): string {
       'https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary',
       'https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary',
     ];
+    const FETCH_MODELS_ENDPOINTS = [
+      'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels',
+      'https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:fetchAvailableModels',
+    ];
     const LOAD_ASSIST_ENDPOINTS = [
       'https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist',
       'https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:loadCodeAssist',
+      'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist',
     ];
+
+    function buildUpstreamUserAgent() {
+      let ver = '2.38.0';
+      try {
+        if (app && typeof app.getVersion === 'function') {
+          const raw = String(app.getVersion() || '').trim();
+          const m = raw.match(/\d+\.\d+\.\d+/);
+          if (m) ver = m[0];
+        }
+      } catch (_) {}
+      const osType =
+        process.platform === 'darwin'
+          ? 'darwin'
+          : process.platform === 'win32'
+            ? 'windows'
+            : 'linux';
+      const archType = process.arch === 'x64' ? 'amd64' : process.arch || 'amd64';
+      return 'antigravity/hub/' + ver + ' (aidev_client; os_type=' + osType + '; arch=' + archType + ')';
+    }
 
     function getGravMateHome() {
       return process.env.GRAVMATE_HOME_DIR || path.join(os.homedir(), '.gravmate');
@@ -805,8 +829,10 @@ export function buildMainProcessAccountIpcSnippet(): string {
       if (!target.antigravity_enterprise.clientId || !target.antigravity_gcp.clientId) {
         const asarPath = path.join(resourcesPath, 'app.asar');
         try {
-          if (fs.existsSync(asarPath)) {
-            const asarText = fs.readFileSync(asarPath).toString('latin1');
+          // Electron's patched fs treats the ASAR itself as a directory.
+          const originalFs = require('original-fs');
+          if (originalFs.existsSync(asarPath)) {
+            const asarText = originalFs.readFileSync(asarPath).toString('latin1');
             const idBlockRe = /clientId:\s*["']([0-9]{10,15}-[a-z0-9]{20,40}\.apps\.googleusercontent\.com)["'][\s\S]{0,160}scopes:/g;
             let enterpriseId = '';
             let gcpId = '';
@@ -927,6 +953,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
       if (!entry || !entry.cfg || !entry.cfg.clientId) {
         return {
           ok: false,
+          configurationMissing: true,
           error: 'OAuth client configuration unavailable (not found in Antigravity app or ~/.gravmate/accounts/oauth-clients.json)',
         };
       }
@@ -938,6 +965,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
       if (secretList.length === 0) {
         return {
           ok: false,
+          configurationMissing: true,
           error: 'OAuth client secret unavailable (not found in Antigravity app or ~/.gravmate/accounts/oauth-clients.json)',
         };
       }
@@ -972,12 +1000,12 @@ export function buildMainProcessAccountIpcSnippet(): string {
     }
 
     async function refreshAccessToken(refreshToken, preferredClientKey) {
-      const order = preferredClientKey
-        ? [getClientConfig(preferredClientKey), getClientConfig(preferredClientKey === 'antigravity_gcp' ? 'antigravity_enterprise' : 'antigravity_gcp')]
-        : [getClientConfig('antigravity_enterprise'), getClientConfig('antigravity_gcp')];
+      const preferred = getClientConfig(preferredClientKey);
+      const alternative = getClientConfig(preferred.key === 'antigravity_gcp' ? 'antigravity_enterprise' : 'antigravity_gcp');
 
-      let lastErr = 'Token refresh failed';
-      for (const entry of order) {
+      let refreshError;
+      let configurationError;
+      for (const entry of [preferred, alternative]) {
         const result = await exchangeOAuthToken(entry, {
           refresh_token: refreshToken,
           grant_type: 'refresh_token',
@@ -994,9 +1022,13 @@ export function buildMainProcessAccountIpcSnippet(): string {
             isGcpTos: entry.cfg.isGcpTos,
           };
         }
-        lastErr = result.error || lastErr;
+        if (result.configurationMissing) {
+          configurationError ??= result.error;
+        } else {
+          refreshError ??= result.error;
+        }
       }
-      throw new Error(lastErr);
+      throw new Error(refreshError || configurationError || 'Token refresh failed');
     }
 
     async function ensureFreshSecret(accountId, secret) {
@@ -1028,11 +1060,17 @@ export function buildMainProcessAccountIpcSnippet(): string {
       return { email, name, avatarUrl };
     }
 
-    function classifyGroupId(name) {
+    function classifyGroupId(name, buckets) {
       const s = String(name || '');
       if (/argon/i.test(s)) return 'argon';
       if (/claude|gpt|\b3p\b/i.test(s)) return 'claude-gpt';
       if (/gemini/i.test(s)) return 'gemini';
+      if (Array.isArray(buckets)) {
+        const joined = buckets.map((b) => String((b && b.bucketId) || '')).join(' ');
+        if (/argon/i.test(joined)) return 'argon';
+        if (/claude|gpt|\b3p\b/i.test(joined)) return 'claude-gpt';
+        if (/gemini/i.test(joined)) return 'gemini';
+      }
       return 'other';
     }
 
@@ -1042,10 +1080,10 @@ export function buildMainProcessAccountIpcSnippet(): string {
       for (const g of rawGroups) {
         if (!g || typeof g !== 'object') continue;
         const displayName = typeof g.displayName === 'string' ? g.displayName : '';
-        const id = classifyGroupId(displayName);
+        const buckets = Array.isArray(g.buckets) ? g.buckets : [];
+        const id = classifyGroupId(displayName, buckets);
         let fiveHour = null;
         let weekly = null;
-        const buckets = Array.isArray(g.buckets) ? g.buckets : [];
         for (const b of buckets) {
           if (!b || b.disabled === true) continue;
           let frac =
@@ -1054,21 +1092,73 @@ export function buildMainProcessAccountIpcSnippet(): string {
               : typeof b.remainingFraction === 'number'
                 ? b.remainingFraction
                 : null;
-          // In proto3 JSON, 0.0 remainingFraction is omitted when a bucket is depleted (resetTime still present)
-          if (frac === null && b.resetTime) {
+          const resetStr = typeof b.resetTime === 'string' ? b.resetTime.trim() : '';
+          const bucketIdStr = typeof b.bucketId === 'string' ? b.bucketId.trim() : '';
+          const windowStr = typeof b.window === 'string' ? b.window.trim() : '';
+          // In proto3 JSON, 0.0 remainingFraction is omitted when a bucket is depleted
+          // (resetTime present, or both bucketId and window present — aligned with Antigravity-Manager)
+          if (frac === null && (resetStr || (bucketIdStr && windowStr))) {
             frac = 0;
           }
           if (frac === null || !Number.isFinite(frac)) continue;
           const pctLeft = Math.max(0, Math.min(100, Math.round(frac * 100)));
-          const resetAtMs = b.resetTime ? Date.parse(b.resetTime) || null : null;
-          const isWeekly =
-            /weekly/i.test(String(b.window || '')) || /weekly/i.test(String(b.bucketId || ''));
+          const resetAtMs = resetStr ? Date.parse(resetStr) || null : null;
+          const isWeekly = /weekly/i.test(windowStr) || /weekly/i.test(bucketIdStr);
           if (isWeekly) weekly = { pctLeft, resetAtMs };
           else fiveHour = { pctLeft, resetAtMs };
         }
         if (fiveHour || weekly) out.push({ id, displayName, fiveHour, weekly });
       }
       return out;
+    }
+
+    function mergeQuotaFromAvailableModels(groups, rawModels) {
+      if (!rawModels || typeof rawModels !== 'object') return groups;
+      const derived = {};
+      for (const [modelId, info] of Object.entries(rawModels)) {
+        if (!info || typeof info !== 'object' || info.isInternal === true) continue;
+        const qi = info.quotaInfo;
+        if (!qi || typeof qi !== 'object') continue;
+        const resetStr = typeof qi.resetTime === 'string' ? qi.resetTime.trim() : '';
+        let frac = typeof qi.remainingFraction === 'number' ? qi.remainingFraction : null;
+        if (frac === null && resetStr) frac = 0;
+        if (frac === null || !Number.isFinite(frac)) continue;
+
+        const label = String(info.displayName || modelId || '');
+        const key = String(modelId || '') + ' ' + label;
+        let groupId = null;
+        if (/argon/i.test(key)) {
+          groupId = null;
+        } else if (/claude|gpt|oss/i.test(key)) {
+          groupId = 'claude-gpt';
+        } else if (/gemini/i.test(key)) {
+          groupId = 'gemini';
+        }
+        if (!groupId) continue;
+
+        const pctLeft = Math.max(0, Math.min(100, Math.round(frac * 100)));
+        const resetAtMs = resetStr ? Date.parse(resetStr) || null : null;
+        const prev = derived[groupId];
+        if (!prev || pctLeft < prev.pctLeft) {
+          derived[groupId] = { pctLeft, resetAtMs };
+        }
+      }
+
+      const next = Array.isArray(groups) ? groups.map((g) => Object.assign({}, g)) : [];
+      for (const [groupId, slot] of Object.entries(derived)) {
+        const existing = next.find((g) => g.id === groupId);
+        if (!existing) {
+          next.push({
+            id: groupId,
+            displayName: groupId === 'gemini' ? 'Gemini models' : 'Claude and GPT models',
+            fiveHour: slot,
+            weekly: null,
+          });
+        } else if (!existing.fiveHour) {
+          existing.fiveHour = slot;
+        }
+      }
+      return next;
     }
 
     async function fetchPlanAndQuota(accessToken) {
@@ -1080,7 +1170,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
       const headers = {
         Authorization: 'Bearer ' + accessToken,
         'Content-Type': 'application/json',
-        'User-Agent': 'antigravity/2.0.0',
+        'User-Agent': buildUpstreamUserAgent(),
       };
 
       for (const url of LOAD_ASSIST_ENDPOINTS) {
@@ -1102,12 +1192,14 @@ export function buildMainProcessAccountIpcSnippet(): string {
         } catch (_) {}
       }
 
+      const projectPayload = JSON.stringify(projectId ? { project: projectId } : {});
+
       for (const url of QUOTA_ENDPOINTS) {
         try {
           const res = await httpFetch(url, {
             method: 'POST',
             headers,
-            body: JSON.stringify(projectId ? { project: projectId } : {}),
+            body: projectPayload,
           });
           if (!res.ok) continue;
           const data = await res.json();
@@ -1117,6 +1209,26 @@ export function buildMainProcessAccountIpcSnippet(): string {
             break;
           }
         } catch (_) {}
+      }
+
+      const hasGemini = groups.some((g) => g.id === 'gemini' && (g.fiveHour || g.weekly));
+      const hasClaude = groups.some((g) => g.id === 'claude-gpt' && (g.fiveHour || g.weekly));
+      if (!hasGemini || !hasClaude) {
+        for (const url of FETCH_MODELS_ENDPOINTS) {
+          try {
+            const res = await httpFetch(url, {
+              method: 'POST',
+              headers,
+              body: projectPayload,
+            });
+            if (!res.ok) continue;
+            const data = await res.json();
+            if (data && data.models && typeof data.models === 'object') {
+              groups = mergeQuotaFromAvailableModels(groups, data.models);
+              break;
+            }
+          } catch (_) {}
+        }
       }
 
       return { plan, planId, projectId, groups };
@@ -1508,29 +1620,46 @@ export function buildMainProcessAccountIpcSnippet(): string {
 
     ipcMain.handle('gravmate:accounts-refresh-quota', async (event, accountId) => {
       if (!trusted(event)) return { ok: false, error: 'Untrusted origin' };
-      const index = readIndex();
+      const { accounts } = readIndex();
       const targets = accountId
-        ? index.accounts.filter((a) => a.id === accountId)
-        : index.accounts;
+        ? accounts.filter((a) => a.id === accountId)
+        : accounts;
       const errors = [];
+      const updates = new Map();
       for (const acc of targets) {
-        const secret = loadSecret(acc.id);
-        if (!secret) continue;
         try {
+          const secret = loadSecret(acc.id);
+          if (!secret) throw new Error('Account credentials unavailable');
           const fresh = await ensureFreshSecret(acc.id, secret);
           const pq = await fetchPlanAndQuota(fresh.accessToken);
-          if (pq.plan) acc.plan = pq.plan;
-          if (pq.planId) acc.planId = pq.planId;
-          if (pq.projectId) acc.projectId = pq.projectId;
-          if (pq.groups.length > 0) {
-            acc.quota = { groups: pq.groups, updatedAt: Date.now() };
-          }
+          if (pq.groups.length === 0) throw new Error('No usable quota returned');
+          updates.set(acc.id, { ...pq, updatedAt: Date.now() });
         } catch (err) {
           errors.push(acc.email + ': ' + String(err && err.message ? err.message : err));
         }
       }
-      writeIndex(index);
-      return { ok: true, errors, index };
+      // Keep account edits and removals made while quota requests were in flight.
+      const index = readIndex();
+      const refreshedAccountIds = [];
+      for (const acc of index.accounts) {
+        const update = updates.get(acc.id);
+        if (!update) continue;
+        if (update.updatedAt >= (acc.quota?.updatedAt || 0)) {
+          if (update.plan) acc.plan = update.plan;
+          if (update.planId) acc.planId = update.planId;
+          if (update.projectId) acc.projectId = update.projectId;
+          acc.quota = { groups: update.groups, updatedAt: update.updatedAt };
+        }
+        refreshedAccountIds.push(acc.id);
+      }
+      if (refreshedAccountIds.length > 0) writeIndex(index);
+      return {
+        ok: targets.length > 0 && refreshedAccountIds.length === targets.length,
+        total: targets.length,
+        refreshedAccountIds,
+        errors,
+        index,
+      };
     });
 
     ipcMain.handle('gravmate:accounts-update', (event, patch) => {

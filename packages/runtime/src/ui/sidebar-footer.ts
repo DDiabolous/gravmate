@@ -192,7 +192,6 @@ html[${HTML_TAB_JUMP_ATTR}="true"] [aria-modal="true"] {
   margin-top: auto;
   flex-shrink: 0;
   padding: 0;
-  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
   display: flex;
   flex-direction: column;
   font-family: inherit;
@@ -384,8 +383,7 @@ html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-quota-num-pct[data-level=
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 6px 8px;
-  border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+  padding: 6px var(--ha-sb-inset-x, 2px);
 }
 #${FOOTER_ID} .ha-sb-account-btn {
   appearance: none;
@@ -397,7 +395,7 @@ html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-quota-num-pct[data-level=
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 6px;
+  padding: 5px 9px;
   border-radius: 8px;
   min-width: 0;
   flex: 1;
@@ -540,7 +538,7 @@ html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-plan-pill[data-plan="ultr
   appearance: none;
   border: 0;
   outline: none;
-  width: 30px;
+  width: 31px;
   height: 30px;
   border-radius: 8px;
   background: transparent;
@@ -1252,16 +1250,6 @@ export class SidebarFooterInjector {
       meta.appendChild(emailSpan);
     }
 
-    if (accountManager.switching) {
-      const status = document.createElement('span');
-      status.className = 'ha-sb-account-email';
-      status.setAttribute('role', 'status');
-      status.textContent = this.t('sidebar.account.switch.switching', {
-        email: accountManager.switchingEmail || '',
-      });
-      bindNativeTooltip(status, status.textContent);
-      meta.appendChild(status);
-    }
     accountBtn.append(avatar, meta);
 
     const settingsBtn = document.createElement('button');

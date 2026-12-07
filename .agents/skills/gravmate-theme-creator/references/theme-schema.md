@@ -4,9 +4,9 @@
 ```text
 <id>-theme.zip
 ├── theme.json            # Required
-├── splash.jpg / .mp4     # Optional (<= 50 MB; .mp4 .webm .gif .webp .png .jpg .avif)
-├── bg-light.jpg          # Optional (<= 15 MB; .png .jpg .webp .avif)
-├── bg-dark.jpg           # Optional (<= 15 MB)
+├── splash.webp / .mp4    # Optional (<= 50 MB; .mp4 .webm .gif .webp .png .jpg .avif)
+├── bg-light.webp         # Optional (<= 15 MB; 2560×1440 WebP recommended; .png .jpg .avif supported)
+├── bg-dark.webp          # Optional (<= 15 MB; 2560×1440 WebP recommended)
 ├── composer-frame.png    # Optional 9-slice composer border
 ├── composer-tl.png       # Optional corner stickers (tl / tr / bl / br)
 ├── composer-tr.png
@@ -30,8 +30,8 @@
   },
   "background": {
     "type": "image",
-    "lightFile": "bg-light.jpg",
-    "darkFile": "bg-dark.jpg",
+    "lightFile": "bg-light.webp",
+    "darkFile": "bg-dark.webp",
     "opacity": 0.72,
     "blur": 0
   },

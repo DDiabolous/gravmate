@@ -327,5 +327,14 @@
   "Writing": "正在寫入",
   "Confirm Undo": "確認撤銷",
   "This undo action will not make any code changes.": "此撤銷操作不會變更任何程式碼。",
-  "Revert file changes": "還原檔案變更"
+  "Revert file changes": "還原檔案變更",
+  "Explored file, edited file": "已瀏覽檔案，已編輯檔案",
+  "Explored file": "已瀏覽檔案",
+  "Explored files": "已瀏覽多個檔案",
+  "Exploring file": "正在瀏覽檔案",
+  "Exploring files": "正在瀏覽檔案",
+  "Edited file": "已編輯檔案",
+  "Edited files": "已編輯多個檔案",
+  "Ran command": "已執行命令",
+  "Ran commands": "已執行多條命令"
 }

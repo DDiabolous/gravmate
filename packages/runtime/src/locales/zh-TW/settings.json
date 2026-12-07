@@ -529,5 +529,6 @@
   "Enter API key": "輸入 API 金鑰",
   "Notification Preferences": "通知偏好設定",
   "Choose whether to be notified when the agent needs your attention or completes a task.": "選擇在智能體需要你注意或完成任務時是否發送通知。",
-  "Dismiss": "忽略"
+  "Dismiss": "忽略",
+  "From settings": "來自設定"
 }

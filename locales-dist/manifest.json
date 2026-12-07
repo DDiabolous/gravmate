@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
-  "version": "1.1.1",
-  "generatedAt": "2026-12-06T18:23:48.521Z",
+  "version": "1.1.2",
+  "generatedAt": "2026-12-07T09:36:04.168Z",
   "locales": {
     "zh-CN": {
-      "sha256": "fa9e995056f49181b41123aee995e8af8ecdb03e0822aa69786b762bba5235d3",
+      "sha256": "a52efb0250fb3a53faf8f3360c25f2bdaa0a0876be45c3c960ad6654ba97e404",
       "file": "zh-CN.json"
     },
     "zh-TW": {
-      "sha256": "dce9d5a6d4f0fef005aa410ce33e26f5d188fc9d596da9cebb5fd9ce643e6963",
+      "sha256": "7fc8e5969729c3c2c2c29b4f4fc0fd5e0a23a8010d2b57c53f1499198c9bc84d",
       "file": "zh-TW.json"
     },
     "ja-JP": {
-      "sha256": "24b7d8a8e275773f10205e8580368c55f209e35193232ee9f0d3bb07a2e2ad35",
+      "sha256": "1ce29f6fe12f58c8892596a56e15347e838bafbcb8b71a063361b6471cbf8174",
       "file": "ja-JP.json"
     },
     "ko-KR": {
-      "sha256": "ce8d3232bb4da61c1d35fa53c87d1b49aba0e73fe59e225e384de599fe31ef59",
+      "sha256": "6f23e0e0dbf3aaa91637fb698cd803ac908125354e704f5bf359881b4bd16051",
       "file": "ko-KR.json"
     }
   },

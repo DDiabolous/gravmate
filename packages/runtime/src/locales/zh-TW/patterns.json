@@ -797,5 +797,48 @@
     "pattern": "^(\\d+)s$",
     "replace": "$1 秒",
     "description": "Elapsed seconds"
+  },
+  {
+    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+(Minimal|Low|Medium|High|Extra High)$",
+    "replace": "$1 $2",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Model name with inline reasoning effort level"
+  },
+  {
+    "pattern": "^Explored\\s+(\\d+)\\s+files?,\\s+edited\\s+(\\d+)\\s+files?$",
+    "replace": "已瀏覽 $1 個檔案，已編輯 $2 個檔案",
+    "description": "Collapsed step summary: explored N files, edited M files"
+  },
+  {
+    "pattern": "^Explored\\s+file,\\s+edited\\s+(\\d+)\\s+files?$",
+    "replace": "已瀏覽檔案，已編輯 $1 個檔案",
+    "description": "Collapsed step summary: explored file, edited M files"
+  },
+  {
+    "pattern": "^Explored\\s+(\\d+)\\s+files?,\\s+edited\\s+file$",
+    "replace": "已瀏覽 $1 個檔案，已編輯檔案",
+    "description": "Collapsed step summary: explored N files, edited file"
+  },
+  {
+    "pattern": "^Explored\\s+(\\d+)\\s+files?$",
+    "replace": "已瀏覽 $1 個檔案",
+    "description": "Collapsed step summary: explored N files"
+  },
+  {
+    "pattern": "^Exploring\\s+(\\d+)\\s+files?$",
+    "replace": "正在瀏覽 $1 個檔案",
+    "description": "Collapsed step summary: exploring N files"
+  },
+  {
+    "pattern": "^Edited\\s+(\\d+)\\s+files?$",
+    "replace": "已編輯 $1 個檔案",
+    "description": "Collapsed step summary: edited N files"
+  },
+  {
+    "pattern": "^Ran\\s+(\\d+)\\s+commands?$",
+    "replace": "已執行 $1 條命令",
+    "description": "Collapsed step summary: ran N commands"
   }
 ]

@@ -21,8 +21,8 @@ Confirm or derive from the user's prompt:
 - **`displayName`**: short human-readable title (e.g. `樱落暮光` / `Sakura Dusk`).
 - **Palette**: 3–4 harmonious accent hex colors plus matched Light & Dark surface tones.
 - **Included modules** (all media files are optional; omit unused ones):
-  - `bg-light.jpg` & `bg-dark.jpg` (strongly recommended — separate light & dark backgrounds).
-  - `splash.jpg` / `splash.mp4` (optional startup splash; or use a builtin preset).
+  - `bg-light.webp` & `bg-dark.webp` (strongly recommended — separate 2K `2560×1440` WebP light & dark backgrounds; `.jpg`/`.png`/`.avif` also supported).
+  - `splash.webp` / `splash.jpg` / `splash.mp4` (optional startup splash; or use a builtin preset).
   - `composer-tr.png`, `composer-bl.png` (optional transparent corner stickers) and/or `composer-frame.png` (9-slice frame).
   - `bubble-badge.png` (optional transparent badge pinned to top-right of pet bubbles).
 
@@ -30,7 +30,7 @@ Read `references/theme-schema.md` for exact `theme.json` fields and limits.
 
 ### 2. Generate Visual Assets
 Read `references/prompt-templates.md` before writing image prompts. Follow these hard rules:
-- **Background readability first**: GravMate blends backgrounds with `multiply` (light mode) and `screen` (dark mode). Keep the **center 60% clean, low-contrast, and calm** so code and chat text remain razor sharp; place decorative elements near the corners and edges.
+- **Background readability & Retina sharpness**: GravMate blends backgrounds with `multiply` (light mode) and `screen` (dark mode) using `object-fit: cover`. Keep the **center 60–65% clean, low-contrast, and calm** so code and chat text remain razor sharp; place decorative elements near the corners/edges with ~5–8% horizontal safe margin (so `16:10` laptop windows do not clip focal ornaments when displaying `16:9` art). Target **`2560×1440` WebP** (`cwebp -q 90 -m 6`); if the image generator outputs a smaller lossless PNG (e.g. ~1600px wide), upscale cleanly with Lanczos + gentle CAS sharpening (`ffmpeg -vf "scale=2560:1440:flags=lanczos+accurate_rnd+full_chroma_int,cas=0.35"`) before encoding to WebP — avoid re-compressing low-bitrate JPEGs.
 - **No accidental text**: Explicitly forbid text, watermarks, UI chrome, or borders in background and splash prompts.
 - **Transparent stickers**: Generate corner stickers and bubble badges on a clean solid background, then strip the background to true alpha transparency (no checkerboard artifacts) and tight-crop before saving as `.png` or `.webp`.
 - If no image generation tool is available in your environment, generate a pure-CSS theme (`background.type: "builtin"` or `"none"`, custom `composer.colors`, custom `bubble` palette) or ask the user to supply the image files into the working directory.

@@ -1548,97 +1548,189 @@ function __haGetSplashHtml(mode, foregroundColor, backgroundColor) {
           .g-bg {
             position: fixed; inset: -4%;
             background: url("\${bgImg}") center/cover no-repeat;
-            opacity: 0.92;
-            animation: g-bg-drift 8s ease-in-out infinite alternate;
+            opacity: 0.94;
+            animation: g-bg-drift 9s ease-in-out infinite alternate;
           }
           .g-glow {
-            position: fixed; inset: 0;
+            position: fixed; inset: -6%;
             background:
-              radial-gradient(46% 42% at 50% 48%, rgba(124,140,255,0.22), transparent 72%),
-              radial-gradient(34% 34% at 38% 58%, rgba(244,114,208,0.18), transparent 70%),
-              radial-gradient(34% 34% at 62% 40%, rgba(245,185,81,0.14), transparent 70%);
+              radial-gradient(46% 42% at 50% 48%, rgba(124,140,255,0.24), transparent 72%),
+              radial-gradient(36% 34% at 36% 60%, rgba(244,114,208,0.20), transparent 70%),
+              radial-gradient(36% 34% at 64% 38%, rgba(245,185,81,0.16), transparent 70%);
+            animation: g-glow-pulse 5.5s ease-in-out infinite alternate;
+          }
+          .g-stars {
+            position: fixed; inset: 0; pointer-events: none; z-index: 1;
+            background-image:
+              radial-gradient(1.3px 1.3px at 14% 22%, rgba(255,255,255,0.85), transparent 65%),
+              radial-gradient(1.1px 1.1px at 28% 78%, rgba(245,185,81,0.82), transparent 65%),
+              radial-gradient(1.4px 1.4px at 76% 18%, rgba(244,114,208,0.85), transparent 65%),
+              radial-gradient(1.2px 1.2px at 84% 72%, rgba(196,125,255,0.85), transparent 65%),
+              radial-gradient(1px 1px at 42% 14%, rgba(147,197,253,0.78), transparent 65%),
+              radial-gradient(1.3px 1.3px at 64% 84%, rgba(255,255,255,0.75), transparent 65%),
+              radial-gradient(1.1px 1.1px at 9% 54%, rgba(244,114,208,0.72), transparent 65%),
+              radial-gradient(1.2px 1.2px at 91% 46%, rgba(245,185,81,0.78), transparent 65%);
+            animation: g-stars-twinkle 4.2s ease-in-out infinite alternate;
+          }
+          .g-stars.near {
+            background-image:
+              radial-gradient(1.8px 1.8px at 22% 34%, rgba(255,255,255,0.92), transparent 65%),
+              radial-gradient(1.6px 1.6px at 79% 30%, rgba(245,185,81,0.9), transparent 65%),
+              radial-gradient(1.7px 1.7px at 18% 82%, rgba(196,125,255,0.88), transparent 65%),
+              radial-gradient(1.5px 1.5px at 86% 80%, rgba(244,114,208,0.88), transparent 65%),
+              radial-gradient(1.6px 1.6px at 56% 12%, rgba(255,255,255,0.84), transparent 65%);
+            animation: g-stars-twinkle 3.1s ease-in-out 1.1s infinite alternate-reverse;
+          }
+          .g-meteor {
+            position: fixed; z-index: 1; pointer-events: none;
+            width: 150px; height: 2px; border-radius: 999px;
+            background: linear-gradient(90deg, rgba(255,255,255,0), rgba(245,185,81,0.88) 72%, #fff);
+            filter: drop-shadow(0 0 8px rgba(245,185,81,0.85));
+            opacity: 0;
+            transform: rotate(-28deg);
+            animation: g-meteor-fly 4.4s cubic-bezier(0.22, 1, 0.36, 1) 0.4s infinite;
+          }
+          .g-meteor.m1 { top: 14%; left: 68%; }
+          .g-meteor.m2 {
+            top: 28%; left: 82%; width: 120px;
+            background: linear-gradient(90deg, rgba(255,255,255,0), rgba(244,114,208,0.86) 72%, #fff);
+            filter: drop-shadow(0 0 8px rgba(244,114,208,0.85));
+            animation: g-meteor-fly 5.2s cubic-bezier(0.22, 1, 0.36, 1) 2.1s infinite;
           }
           .g-stage {
             position: relative; z-index: 2;
             display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: 14px;
+            gap: 13px;
           }
           .g-hero {
-            position: relative; width: 320px; height: 320px;
+            position: relative; width: 344px; height: 344px;
             display: flex; align-items: center; justify-content: center;
           }
+          .g-aura {
+            position: absolute; inset: 22px; border-radius: 50%; z-index: 0;
+            background: conic-gradient(from 0deg, rgba(124,140,255,0.22), rgba(244,114,208,0.28), rgba(245,185,81,0.24), rgba(196,125,255,0.22), rgba(124,140,255,0.22));
+            filter: blur(28px);
+            opacity: 0.78;
+            animation: g-spin-slow 14s linear infinite, g-aura-breathe 4.2s ease-in-out infinite alternate;
+          }
+          .g-astrolabe {
+            position: absolute; inset: 4px; z-index: 1; pointer-events: none;
+            opacity: 0;
+            animation: g-astro-in 900ms cubic-bezier(0.16,1,0.3,1) 60ms forwards, g-spin-slow 26s linear infinite;
+          }
           .g-orbit {
-            position: absolute; inset: 12px; border-radius: 50%;
-            border: 1.5px solid rgba(245,185,81,0.42);
+            position: absolute; inset: 16px; border-radius: 50%; z-index: 2;
+            border: 1.5px solid rgba(245,185,81,0.46);
             transform: rotateX(68deg) rotateZ(-18deg);
-            animation: g-orbit-a 4.8s linear infinite;
+            animation: g-orbit-a 4.6s linear infinite;
           }
           .g-orbit::after {
             content: ''; position: absolute; top: -4px; left: 50%;
             width: 8px; height: 8px; margin-left: -4px; border-radius: 50%;
-            background: #F5B951; box-shadow: 0 0 14px #F5B951, 0 0 26px rgba(245,185,81,0.8);
+            background: #F5B951; box-shadow: 0 0 14px #F5B951, 0 0 28px rgba(245,185,81,0.88);
           }
           .g-orbit.b {
-            inset: 24px;
-            border-color: rgba(244,114,208,0.45);
+            inset: 28px;
+            border-color: rgba(244,114,208,0.48);
             transform: rotateX(66deg) rotateZ(22deg);
-            animation: g-orbit-b 6.2s linear infinite reverse;
+            animation: g-orbit-b 6.0s linear infinite reverse;
           }
           .g-orbit.b::after {
-            background: #F472D0; box-shadow: 0 0 14px #F472D0, 0 0 26px rgba(244,114,208,0.85);
+            background: #F472D0; box-shadow: 0 0 14px #F472D0, 0 0 28px rgba(244,114,208,0.9);
           }
           .g-portrait {
-            position: relative; z-index: 3; height: 292px; width: auto;
-            filter: drop-shadow(0 12px 32px rgba(94,74,227,0.52)) drop-shadow(0 0 18px rgba(244,114,208,0.28));
+            position: relative; z-index: 3; height: 294px; width: auto;
+            filter: drop-shadow(0 14px 36px rgba(94,74,227,0.56)) drop-shadow(0 0 22px rgba(244,114,208,0.34));
             opacity: 0;
             animation: g-portrait-in 760ms cubic-bezier(0.16,1,0.3,1) 120ms forwards, g-float 3.6s ease-in-out 880ms infinite;
           }
           .g-star {
-            position: absolute; z-index: 4; color: #F5B951; font-size: 16px;
-            text-shadow: 0 0 12px rgba(245,185,81,0.85);
-            animation: g-twinkle 2.2s ease-in-out infinite;
+            position: absolute; z-index: 4; display: block; pointer-events: none;
+            animation: g-twinkle 2.4s ease-in-out infinite;
           }
-          .g-star.s1 { top: 26px; left: 32px; }
-          .g-star.s2 { top: 56px; right: 24px; color: #F472D0; font-size: 20px; animation-delay: 0.6s; text-shadow: 0 0 14px rgba(244,114,208,0.9); }
-          .g-star.s3 { bottom: 48px; left: 22px; color: #7C8CFF; font-size: 13px; animation-delay: 1.1s; }
+          .g-star.s1 { top: 28px; left: 30px; width: 18px; height: 18px; color: #F5B951; filter: drop-shadow(0 0 10px rgba(245,185,81,0.9)); }
+          .g-star.s2 { top: 52px; right: 24px; width: 22px; height: 22px; color: #F472D0; animation-delay: 0.6s; filter: drop-shadow(0 0 12px rgba(244,114,208,0.92)); }
+          .g-star.s3 { bottom: 52px; left: 20px; width: 14px; height: 14px; color: #93C5FD; animation-delay: 1.15s; filter: drop-shadow(0 0 8px rgba(147,197,253,0.85)); }
+          .g-star.s4 { bottom: 42px; right: 38px; width: 13px; height: 13px; color: #FDE68A; animation-delay: 1.65s; filter: drop-shadow(0 0 8px rgba(253,230,138,0.88)); }
           .g-title {
-            font-size: 20px; font-weight: 700; letter-spacing: 0.34em;
-            background: linear-gradient(90deg, #93C5FD, #C47DFF, #F472D0, #F5B951);
+            font-size: 21px; font-weight: 700; letter-spacing: 0.36em; padding-left: 0.36em;
+            background: linear-gradient(90deg, #93C5FD 0%, #C47DFF 24%, #F472D0 48%, #F5B951 70%, #FFF7D6 82%, #93C5FD 100%);
+            background-size: 240% 100%;
             -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-            opacity: 0; animation: g-up 560ms cubic-bezier(0.16,1,0.3,1) 260ms forwards;
+            filter: drop-shadow(0 0 14px rgba(196,125,255,0.34));
+            opacity: 0;
+            animation: g-up 560ms cubic-bezier(0.16,1,0.3,1) 240ms forwards, g-shimmer 3.4s linear 240ms infinite;
           }
           .g-sub {
-            font-size: 10.5px; letter-spacing: 0.24em; text-transform: uppercase;
-            color: rgba(236,233,254,0.62);
-            opacity: 0; animation: g-up 560ms cubic-bezier(0.16,1,0.3,1) 360ms forwards;
+            font-size: 10.5px; letter-spacing: 0.26em; padding-left: 0.26em; text-transform: uppercase;
+            color: rgba(236,233,254,0.68);
+            opacity: 0; animation: g-up 560ms cubic-bezier(0.16,1,0.3,1) 340ms forwards;
           }
           .g-bar {
-            width: 148px; height: 2px; border-radius: 999px; overflow: hidden;
+            width: 156px; height: 2px; border-radius: 999px; overflow: hidden;
             background: rgba(255,255,255,0.14); margin-top: 4px;
+            box-shadow: 0 0 12px rgba(196,125,255,0.22);
           }
           .g-bar-fill {
             width: 48%; height: 100%; border-radius: 999px;
             background: linear-gradient(90deg, #7C8CFF, #F472D0, #F5B951);
-            animation: g-slide 1.2s cubic-bezier(0.4,0,0.2,1) infinite;
+            animation: g-slide 1.15s cubic-bezier(0.4,0,0.2,1) infinite;
           }
-          @keyframes g-bg-drift { 0% { transform: scale(1); } 100% { transform: scale(1.05); } }
+          @keyframes g-bg-drift { 0% { transform: scale(1); } 100% { transform: scale(1.06); } }
+          @keyframes g-glow-pulse { 0% { opacity: 0.82; transform: scale(1); } 100% { opacity: 1; transform: scale(1.05); } }
+          @keyframes g-stars-twinkle { 0% { opacity: 0.42; } 100% { opacity: 0.96; } }
+          @keyframes g-meteor-fly {
+            0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-28deg) scaleX(0.4); }
+            8% { opacity: 0.95; transform: translate3d(-48px, 26px, 0) rotate(-28deg) scaleX(1); }
+            28% { opacity: 0; transform: translate3d(-340px, 184px, 0) rotate(-28deg) scaleX(0.85); }
+            100% { opacity: 0; transform: translate3d(-340px, 184px, 0) rotate(-28deg) scaleX(0.85); }
+          }
+          @keyframes g-spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+          @keyframes g-aura-breathe { 0% { opacity: 0.62; } 100% { opacity: 0.92; } }
+          @keyframes g-astro-in { from { opacity: 0; transform: scale(0.88) rotate(-14deg); } to { opacity: 0.85; transform: scale(1) rotate(0deg); } }
           @keyframes g-orbit-a { from { transform: rotateX(68deg) rotateZ(-18deg) rotate(0deg); } to { transform: rotateX(68deg) rotateZ(-18deg) rotate(360deg); } }
           @keyframes g-orbit-b { from { transform: rotateX(66deg) rotateZ(22deg) rotate(0deg); } to { transform: rotateX(66deg) rotateZ(22deg) rotate(360deg); } }
           @keyframes g-portrait-in { from { opacity: 0; transform: translateY(18px) scale(0.92); } to { opacity: 1; transform: translateY(0) scale(1); } }
           @keyframes g-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-          @keyframes g-twinkle { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.18); } }
+          @keyframes g-twinkle { 0%, 100% { opacity: 0.35; transform: scale(0.82) rotate(0deg); } 50% { opacity: 1; transform: scale(1.16) rotate(12deg); } }
           @keyframes g-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+          @keyframes g-shimmer { 0% { background-position: 0% 50%; } 100% { background-position: 240% 50%; } }
           @keyframes g-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(240%); } }
+          @media (prefers-reduced-motion: reduce) {
+            .g-bg, .g-glow, .g-stars, .g-meteor, .g-aura, .g-astrolabe, .g-orbit, .g-star, .g-title, .g-bar-fill { animation: none !important; }
+            .g-astrolabe, .g-portrait, .g-title, .g-sub { opacity: 1 !important; }
+          }
         </style></head><body>
           <div class="g-bg"></div>
           <div class="g-glow"></div>
+          <div class="g-stars"></div>
+          <div class="g-stars near"></div>
+          <div class="g-meteor m1"></div>
+          <div class="g-meteor m2"></div>
           <div class="g-stage">
             <div class="g-hero">
+              <div class="g-aura"></div>
+              <svg class="g-astrolabe" viewBox="0 0 336 336" fill="none" aria-hidden="true">
+                <circle cx="168" cy="168" r="154" stroke="rgba(245,185,81,0.28)" stroke-width="1" stroke-dasharray="3 7"/>
+                <circle cx="168" cy="168" r="136" stroke="rgba(196,125,255,0.22)" stroke-width="0.9"/>
+                <circle cx="168" cy="168" r="118" stroke="rgba(244,114,208,0.16)" stroke-width="0.8" stroke-dasharray="10 14"/>
+                <g stroke="rgba(245,185,81,0.42)" stroke-width="1">
+                  <line x1="168" y1="8" x2="168" y2="20"/>
+                  <line x1="168" y1="316" x2="168" y2="328"/>
+                  <line x1="8" y1="168" x2="20" y2="168"/>
+                  <line x1="316" y1="168" x2="328" y2="168"/>
+                </g>
+                <circle cx="168" cy="14" r="2.6" fill="#F5B951"/>
+                <circle cx="322" cy="168" r="2.2" fill="#F472D0"/>
+                <circle cx="168" cy="322" r="2.2" fill="#C47DFF"/>
+                <circle cx="14" cy="168" r="2.2" fill="#93C5FD"/>
+              </svg>
               <div class="g-orbit"></div>
               <div class="g-orbit b"></div>
-              <span class="g-star s1">✦</span>
-              <span class="g-star s2">✦</span>
-              <span class="g-star s3">✦</span>
+              <svg class="g-star s1" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.3 9.7L22.5 12L14.3 14.3L12 22.5L9.7 14.3L1.5 12L9.7 9.7Z"/></svg>
+              <svg class="g-star s2" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.3 9.7L22.5 12L14.3 14.3L12 22.5L9.7 14.3L1.5 12L9.7 9.7Z"/></svg>
+              <svg class="g-star s3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.3 9.7L22.5 12L14.3 14.3L12 22.5L9.7 14.3L1.5 12L9.7 9.7Z"/></svg>
+              <svg class="g-star s4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5L14.3 9.7L22.5 12L14.3 14.3L12 22.5L9.7 14.3L1.5 12L9.7 9.7Z"/></svg>
               <img class="g-portrait" src="\${portraitImg}" alt="Gemini" />
             </div>
             <div class="g-title">GEMINI</div>

@@ -22,11 +22,12 @@ const JS_MARKER_BLOCK_RE = new RegExp(
 );
 const LEGACY_JS_MARKER_BLOCK_RE = /\n?\/\* handsome-antigravity:start \*\/[\s\S]*?\/\* handsome-antigravity:end \*\/\n?/g;
 
-export function buildLoaderSnippet(runtimeFilePath: string): string {
+export function buildLoaderSnippet(runtimeFilePath: string, preserveLanguage = false): string {
   const scriptUrl = pathToFileURL(runtimeFilePath).href;
+  const defaultLocale = preserveLanguage ? ' data-gravmate-default-locale="en"' : '';
   return [
     MARKER_START,
-    `<script defer src="${scriptUrl}"></script>`,
+    `<script defer src="${scriptUrl}"${defaultLocale}></script>`,
     MARKER_END,
   ].join('\n');
 }
@@ -58,11 +59,12 @@ export function injectHtml(html: string, snippet: string): string {
  * 1. Tries `require(runtimeFilePath)` first (works when sandbox=false, enabling `gravmate sync` hot reload).
  * 2. Falls back to running the embedded runtime directly (works when sandbox=true, zero eval, zero CSP issues).
  */
-export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string): string {
+export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string, preserveLanguage = false): string {
   const escapedPath = JSON.stringify(runtimeFilePath);
   return [
     JS_MARKER_START,
     `;(function __haLoader__() {`,
+    ...(preserveLanguage ? [`  globalThis.__GRAVMATE_DEFAULT_LOCALE__ = 'en';`] : []),
     `  try {`,
     `    if (typeof require === 'function') {`,
     `      var __haElectron = require('electron');`,
@@ -119,8 +121,8 @@ export function removeJsInjection(js: string): string {
   return js.replace(JS_MARKER_BLOCK_RE, '').replace(LEGACY_JS_MARKER_BLOCK_RE, '');
 }
 
-export function injectPreloadJs(js: string, runtimeFilePath: string, runtimeCode: string): string {
+export function injectPreloadJs(js: string, runtimeFilePath: string, runtimeCode: string, preserveLanguage = false): string {
   const cleaned = removeJsInjection(js);
-  const snippet = buildPreloadSnippet(runtimeFilePath, runtimeCode);
+  const snippet = buildPreloadSnippet(runtimeFilePath, runtimeCode, preserveLanguage);
   return `${cleaned}\n${snippet}\n`;
 }
