@@ -269,6 +269,12 @@
   "with the same folder exists": "に同じフォルダーが既に存在します",
   "Project already exists": "プロジェクトは既に存在します",
   "already exists for this folder. Would you like to continue using it or make a new one?": "はこのフォルダーに既に存在します。このまま使用しますか、それとも新しく作成しますか？",
+  "already exists for this folder.": "はこのフォルダーに既に存在します。",
+  "Would you like to continue using it or make a new one?": "このまま使用しますか、それとも新しく作成しますか？",
   "Create New": "新規作成",
-  "Use Existing": "既存を使用"
+  "Use Existing": "既存を使用",
+  "Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.": "メッセージを送信すると会話を自動的にピン留めします。必要に応じてピン留めを解除し、「ピン留め」リストを整理しましょう。",
+  "Are you sure you want to delete the": "本当に削除しますか：",
+  "This will permanently delete": "これにより内部の",
+  "within it.": "が完全に削除されます。"
 }

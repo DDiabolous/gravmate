@@ -40,7 +40,15 @@ gravmate apply
 
 `gravmate --version` 显示 CLI 版本。`gravmate status` 显示 Antigravity 版本、补丁状态、运行时文件和备份位置。
 
-更新到 npm 上的最新版后，完全退出 Antigravity，再应用新版补丁并重新打开应用。
+首次迁移时，安装新版 GravMate CLI，完全退出 Antigravity 并运行一次 `gravmate apply`。随后可以独立更新补丁：
+
+```bash
+gravmate patch update
+gravmate patch status
+gravmate patch rollback
+```
+
+功能、词典和原生菜单译名使用同一份签名补丁。更新和回滚在下次启动 Antigravity 时生效。离线时可使用安装包内置的补丁。
 
 ```bash
 npm install -g gravmate@latest
@@ -72,7 +80,7 @@ npm run gravmate -- apply
 
 ## 主要特性
 
-- **多语言与词典热更新**：支持 `zh-CN`、`zh-TW`、`ja-JP`、`ko-KR`、`en`，可在「设置 → 外观」即时切换界面语言，后台自动热更新最新词典包；原生菜单和弹窗语言由 `--locale` 指定。
+- **多语言与词典热更新**：支持 `zh-CN`、`zh-TW`、`ja-JP`、`ko-KR`、`en`，可在「设置 → 外观」即时切换界面语言，词典随功能补丁统一更新。原生菜单和弹窗语言由 `--locale` 指定。
 - **多账号免重启切换**：侧边栏快捷切号与「设置 → 我的账号」统一管理，支持通过浏览器 OAuth 登录添加账号、各账号双配额环与保留会话上下文的无感热切换。
 - **视觉主题**：内置五套浅色／深色主题（Gemini 星耀、幻彩极光、浅樱柔雾、静谧森屿、琥珀暖阳）与顶栏调色盘快捷入口，可预览启动动画或导入自定义主题 ZIP。
 - **互动宠物**：Gemini 会在任务进行时切换动作和气泡，也可喂可乐、喂薯片或摸摸头。支持输入框上沿和桌面悬浮两种模式，可导入宠物 ZIP，或同步兼容的本地 Codex 宠物。

@@ -55,7 +55,13 @@ jobs:
 
       - name: Pack gravmate tarball
         if: steps.meta.outputs.already_published == 'false'
-        run: npm run pack:cli
+        env:
+          PAYLOAD_SIGNING_KEY: ${{ secrets.PAYLOAD_SIGNING_KEY }}
+        run: |
+          test -n "$PAYLOAD_SIGNING_KEY" || { echo "::error::PAYLOAD_SIGNING_KEY is required"; exit 1; }
+          npm run pack:cli
+          tar -tzf ".tmp/npm-dist/gravmate-${{ steps.meta.outputs.version }}.tgz" > .tmp/npm-dist/files.txt
+          grep -Fx package/baseline/manifest.json.sig .tmp/npm-dist/files.txt
 
       - name: Publish to npm via Trusted Publishing (OIDC)
         if: steps.meta.outputs.already_published == 'false'

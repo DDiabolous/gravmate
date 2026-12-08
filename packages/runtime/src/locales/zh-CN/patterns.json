@@ -573,12 +573,6 @@
     "description": "Generic help greeting"
   },
   {
-    "pattern": "^(\\d+)mo$",
-    "flags": "i",
-    "replace": "$1 个月",
-    "description": "Relative months in sidebar"
-  },
-  {
     "pattern": "^See (\\d+) more$",
     "flags": "i",
     "replace": "再显示 $1 项",
@@ -799,12 +793,25 @@
     "description": "Elapsed seconds"
   },
   {
-    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+(Minimal|Low|Medium|High|Extra High)$",
+    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+(Minimal|Low|Medium|High|Extra High|XHigh)$",
     "replace": "$1 $2",
     "translateCaptures": [
       2
     ],
     "description": "Model name with inline reasoning effort level"
+  },
+  {
+    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+\\((Minimal|Low|Medium|High|Extra High|XHigh)\\)$",
+    "replace": "$1（$2）",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Model name with parenthesized reasoning effort level"
+  },
+  {
+    "pattern": "^Orchestrator\\s+\\(([^)]+)\\)$",
+    "replace": "协调智能体（$1）",
+    "description": "Orchestrator with model name in parentheses"
   },
   {
     "pattern": "^Explored\\s+(\\d+)\\s+files?,\\s+edited\\s+(\\d+)\\s+files?$",
@@ -840,5 +847,55 @@
     "pattern": "^Ran\\s+(\\d+)\\s+commands?$",
     "replace": "已运行 $1 条命令",
     "description": "Collapsed step summary: ran N commands"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) days?, (\\d+) hours?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "你已达到每周配额上限，配额将在 $1 天 $2 小时后恢复。若你订阅了受支持的付费方案，在此期间可使用 AI 积分，或升级至更高套餐。",
+    "description": "Weekly quota hit limit (days and hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) days?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "你已达到每周配额上限，配额将在 $1 天后恢复。若你订阅了受支持的付费方案，在此期间可使用 AI 积分，或升级至更高套餐。",
+    "description": "Weekly quota hit limit (days)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) hours?, (\\d+) minutes?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "你已达到每周配额上限，配额将在 $1 小时 $2 分钟后恢复。若你订阅了受支持的付费方案，在此期间可使用 AI 积分，或升级至更高套餐。",
+    "description": "Weekly quota hit limit (hours and minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) hours?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "你已达到每周配额上限，配额将在 $1 小时后恢复。若你订阅了受支持的付费方案，在此期间可使用 AI 积分，或升级至更高套餐。",
+    "description": "Weekly quota hit limit (hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) minutes?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "你已达到每周配额上限，配额将在 $1 分钟后恢复。若你订阅了受支持的付费方案，在此期间可使用 AI 积分，或升级至更高套餐。",
+    "description": "Weekly quota hit limit (minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) days?, (\\d+) hours?\\.$",
+    "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 天 $2 小时后完全恢复。",
+    "description": "Weekly limit hit notice in 5-hour row (days and hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) days?\\.$",
+    "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 天后完全恢复。",
+    "description": "Weekly limit hit notice in 5-hour row (days)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+    "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 小时 $2 分钟后完全恢复。",
+    "description": "Weekly limit hit notice in 5-hour row (hours and minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) hours?\\.$",
+    "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 小时后完全恢复。",
+    "description": "Weekly limit hit notice in 5-hour row (hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) minutes?\\.$",
+    "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 分钟后完全恢复。",
+    "description": "Weekly limit hit notice in 5-hour row (minutes)"
   }
 ]

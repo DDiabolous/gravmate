@@ -37,14 +37,14 @@ function capture(cmd, args) {
   }
 }
 
-function run(cmd, args, { dryRun = false, label = '' } = {}) {
+function run(cmd, args, { dryRun = false, label = '', env = process.env } = {}) {
   const display = `${cmd} ${args.join(' ')}`;
   if (label) {
     console.log(`\n${C.cyan}${C.bold}▶ ${label}${C.reset}`);
   }
   console.log(`${C.dim}$ ${display}${C.reset}`);
   if (dryRun) return;
-  execFileSync(cmd, args, { cwd: ROOT, stdio: 'inherit' });
+  execFileSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env });
 }
 
 async function askYesNo(rl, question, defaultYes) {
@@ -279,7 +279,10 @@ async function main() {
 
     if (doBuildDesktop) {
       run('npm', ['run', 'build:cli'], { dryRun, label: '构建 CLI 与运行时' });
-      run('npm', ['run', 'build:desktop:all'], { dryRun, label: '构建 macOS (arm64/x64)、Windows 与 Linux 安装包' });
+      run('npm', ['run', 'build:desktop:all'], {
+        dryRun, label: '构建 macOS (arm64/x64)、Windows 与 Linux 安装包',
+        env: { ...process.env, GRAVMATE_RELEASE_BUILD: '1' },
+      });
     }
 
     if (doSync) {

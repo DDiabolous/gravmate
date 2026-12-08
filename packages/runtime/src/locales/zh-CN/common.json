@@ -275,5 +275,8 @@
   "There was an unexpected issue setting up your account.": "设置你的账号时出现意外问题。",
   "Continue with different account": "使用其他账号继续",
   "Having trouble signing in?": "登录遇到问题？",
-  "Idle": "空闲"
+  "Idle": "空闲",
+  "Loading plugin...": "正在加载插件…",
+  "Loading plugin…": "正在加载插件…",
+  "Overview": "概览"
 }

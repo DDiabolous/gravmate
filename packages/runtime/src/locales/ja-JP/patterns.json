@@ -550,12 +550,6 @@
     "description": "Generic help greeting"
   },
   {
-    "pattern": "^(\\d+)mo$",
-    "flags": "i",
-    "replace": "$1 か月",
-    "description": "Relative months in sidebar"
-  },
-  {
     "pattern": "^See (\\d+) more$",
     "flags": "i",
     "replace": "$1 件さらに表示",
@@ -776,12 +770,20 @@
     "description": "Elapsed seconds"
   },
   {
-    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+(Minimal|Low|Medium|High|Extra High)$",
+    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+(Minimal|Low|Medium|High|Extra High|XHigh)$",
     "replace": "$1 $2",
     "translateCaptures": [
       2
     ],
     "description": "Model name with inline reasoning effort level"
+  },
+  {
+    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+\\((Minimal|Low|Medium|High|Extra High|XHigh)\\)$",
+    "replace": "$1（$2）",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Model name with parenthesized reasoning effort level"
   },
   {
     "pattern": "^Explored\\s+(\\d+)\\s+files?,\\s+edited\\s+(\\d+)\\s+files?$",
@@ -817,5 +819,55 @@
     "pattern": "^Ran\\s+(\\d+)\\s+commands?$",
     "replace": "$1 件のコマンドを実行",
     "description": "Collapsed step summary: ran N commands"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) days?, (\\d+) hours?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "週間上限に達しました。$1 日 $2 時間後にリセットされます。対象の有料プランをご利用の場合は、それまで AI クレジットを使用するか、上位プランにアップグレードできます。",
+    "description": "Weekly quota hit limit (days and hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) days?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "週間上限に達しました。$1 日後にリセットされます。対象の有料プランをご利用の場合は、それまで AI クレジットを使用するか、上位プランにアップグレードできます。",
+    "description": "Weekly quota hit limit (days)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) hours?, (\\d+) minutes?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "週間上限に達しました。$1 時間 $2 分後にリセットされます。対象の有料プランをご利用の場合は、それまで AI クレジットを使用するか、上位プランにアップグレードできます。",
+    "description": "Weekly quota hit limit (hours and minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) hours?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "週間上限に達しました。$1 時間後にリセットされます。対象の有料プランをご利用の場合は、それまで AI クレジットを使用するか、上位プランにアップグレードできます。",
+    "description": "Weekly quota hit limit (hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) minutes?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "週間上限に達しました。$1 分後にリセットされます。対象の有料プランをご利用の場合は、それまで AI クレジットを使用するか、上位プランにアップグレードできます。",
+    "description": "Weekly quota hit limit (minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) days?, (\\d+) hours?\\.$",
+    "replace": "週間上限に達しているため、現在 5 時間上限は適用されません。週間上限は $1 日 $2 時間後に完全にリセットされます。",
+    "description": "Weekly limit hit notice in 5-hour row (days and hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) days?\\.$",
+    "replace": "週間上限に達しているため、現在 5 時間上限は適用されません。週間上限は $1 日後に完全にリセットされます。",
+    "description": "Weekly limit hit notice in 5-hour row (days)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+    "replace": "週間上限に達しているため、現在 5 時間上限は適用されません。週間上限は $1 時間 $2 分後に完全にリセットされます。",
+    "description": "Weekly limit hit notice in 5-hour row (hours and minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) hours?\\.$",
+    "replace": "週間上限に達しているため、現在 5 時間上限は適用されません。週間上限は $1 時間後に完全にリセットされます。",
+    "description": "Weekly limit hit notice in 5-hour row (hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) minutes?\\.$",
+    "replace": "週間上限に達しているため、現在 5 時間上限は適用されません。週間上限は $1 分後に完全にリセットされます。",
+    "description": "Weekly limit hit notice in 5-hour row (minutes)"
   }
 ]

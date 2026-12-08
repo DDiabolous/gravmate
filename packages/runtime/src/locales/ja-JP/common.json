@@ -274,5 +274,8 @@
   "There was an unexpected issue setting up your account.": "アカウントの設定中に予期しない問題が発生しました。",
   "Continue with different account": "別のアカウントで続行",
   "Having trouble signing in?": "ログインでお困りですか？",
-  "Idle": "待機中"
+  "Idle": "待機中",
+  "Loading plugin...": "プラグインを読み込み中…",
+  "Loading plugin…": "プラグインを読み込み中…",
+  "Overview": "概要"
 }

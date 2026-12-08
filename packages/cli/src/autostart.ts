@@ -5,6 +5,7 @@ import path from 'node:path';
 import { readManifest, sha256File } from './backup.ts';
 import { locateAntigravityApp } from './locator.ts';
 import { applyPatch } from './patcher.ts';
+import { runPayloadOperation } from './payload-commands.ts';
 import { getGravMateHomeDir } from './paths.ts';
 import {
   getWindowsAutostartTarget,
@@ -83,6 +84,13 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
   }
 
   const locale = options.locale || manifest?.locale || 'zh-CN';
+  if (manifest?.loaderVersion && currentSha256 !== manifest.originalSha256) {
+    try {
+      await runPayloadOperation('update', loc.appPath);
+    } catch {
+      // Restore the loader from local files when the release service is unavailable.
+    }
+  }
   await applyPatch({
     appPath: options.appPath,
     runtimeSourcePath: options.runtimeSourcePath,

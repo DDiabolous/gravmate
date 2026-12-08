@@ -10,6 +10,12 @@ export interface BackupManifest {
   originalSha256: string;
   patchedSha256?: string;
   patchVersion?: string;
+  loaderVersion?: number;
+  externalMain?: boolean;
+  externalAssets?: boolean;
+  shellRulesVersion?: string;
+  shellRulesUnmatched?: string[];
+  baselinePayloadVersion?: string;
   locale?: string;
   backupPath: string;
   patchedHtmlFiles: string[];
@@ -112,6 +118,19 @@ export function ensureBackup(asarPath: string, appVersion: string): BackupManife
   return manifest;
 }
 
+export function replaceAsarFile(source: string, asarPath: string): void {
+  const temporary = `${asarPath}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.copyFileSync(source, temporary, fs.constants.COPYFILE_EXCL);
+    const existing = fs.statSync(asarPath, { throwIfNoEntry: false });
+    if (existing) fs.chmodSync(temporary, existing.mode);
+    fs.renameSync(temporary, asarPath);
+    uncache(asarPath);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
 export function restoreBackup(targetAsarPath?: string): { restoredTo: string; backupPath: string } {
   const currentHash = targetAsarPath && fs.existsSync(targetAsarPath) ? sha256File(targetAsarPath) : undefined;
   const manifest = readManifest(targetAsarPath, currentHash);
@@ -122,8 +141,7 @@ export function restoreBackup(targetAsarPath?: string): { restoredTo: string; ba
   const asarPath = targetAsarPath || manifest.asarPath;
   const backupPath = storeOriginal(manifest.backupPath, manifest.appVersion, manifest.originalSha256);
 
-  fs.copyFileSync(backupPath, asarPath);
-  uncache(asarPath);
+  replaceAsarFile(backupPath, asarPath);
   writeManifest({
     ...manifest,
     backupPath,

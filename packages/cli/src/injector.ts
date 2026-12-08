@@ -55,27 +55,35 @@ export function injectHtml(html: string, snippet: string): string {
 }
 
 /**
- * Builds a CSP-safe preload injection block:
- * 1. Tries `require(runtimeFilePath)` first (works when sandbox=false, enabling `gravmate sync` hot reload).
- * 2. Falls back to running the embedded runtime directly (works when sandbox=true, zero eval, zero CSP issues).
+ * Builds the preload Loader (a few KB; the runtime itself is NOT embedded any more).
+ *
+ * Antigravity's preload is sandboxed, so `require(<external file>)` is impossible. Instead the
+ * Loader asks the main process (see payload-loader-ipc.ts) for the verified runtime source over
+ * a sync IPC channel and evaluates it. Evaluation via `new Function` works in the preload world
+ * even under a strict page CSP. The main process decides which payload (cloud / previous /
+ * baseline) is served and rolls back automatically if a payload keeps failing to boot.
  */
-export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string, preserveLanguage = false): string {
-  const escapedPath = JSON.stringify(runtimeFilePath);
+export function buildPreloadSnippet(preserveLanguage = false, legacyRuntime?: string): string {
   return [
     JS_MARKER_START,
     `;(function __haLoader__() {`,
     ...(preserveLanguage ? [`  globalThis.__GRAVMATE_DEFAULT_LOCALE__ = 'en';`] : []),
+    `  var __haIpc = null;`,
     `  try {`,
     `    if (typeof require === 'function') {`,
     `      var __haElectron = require('electron');`,
-    `      if (__haElectron && __haElectron.ipcRenderer && typeof __haElectron.ipcRenderer.invoke === 'function') {`,
-    `        globalThis.__GRAVMATE_IPC_INVOKE__ = __haElectron.ipcRenderer.invoke.bind(__haElectron.ipcRenderer);`,
+    `      if (__haElectron && __haElectron.ipcRenderer) __haIpc = __haElectron.ipcRenderer;`,
+    `      if (__haIpc && typeof __haIpc.invoke === 'function') {`,
+    `        globalThis.__GRAVMATE_IPC_INVOKE__ = __haIpc.invoke.bind(__haIpc);`,
     `      }`,
-    `      if (__haElectron && __haElectron.ipcRenderer && typeof __haElectron.ipcRenderer.on === 'function') {`,
+    `      if (__haIpc && typeof __haIpc.sendSync === 'function') {`,
+    `        globalThis.__GRAVMATE_IPC_SEND_SYNC__ = __haIpc.sendSync.bind(__haIpc);`,
+    `      }`,
+    `      if (__haIpc && typeof __haIpc.on === 'function') {`,
     `        globalThis.__GRAVMATE_IPC_ON__ = function(channel, listener) {`,
     `          var wrapped = function(_e, payload) { listener(payload); };`,
-    `          __haElectron.ipcRenderer.on(channel, wrapped);`,
-    `          return function() { __haElectron.ipcRenderer.removeListener(channel, wrapped); };`,
+    `          __haIpc.on(channel, wrapped);`,
+    `          return function() { __haIpc.removeListener(channel, wrapped); };`,
     `        };`,
     `      }`,
     `      if (__haElectron && __haElectron.webFrame && typeof __haElectron.webFrame.executeJavaScript === 'function') {`,
@@ -95,21 +103,30 @@ export function buildPreloadSnippet(runtimeFilePath: string, runtimeCode: string
     `      };`,
     `    }`,
     `  } catch (_) {}`,
-    `  let loadedExternal = false;`,
+    `  if (typeof process !== 'undefined' && process.isMainFrame === false) return;`,
+    `  globalThis.__GRAVMATE_PAYLOAD_ASSET__ = function(name) { try { return __haIpc.sendSync('gravmate:payload-asset', name); } catch (_) { return null; } };`,
+    `  globalThis.__GRAVMATE_PAYLOAD_READY__ = function() { try { __haIpc.send('gravmate:payload-ready'); } catch (_) {} };`,
+    ...(legacyRuntime === undefined ? [] : [
+      `  try {`, legacyRuntime, `  } catch (err) { console.error('[gravmate] runtime error:', err); }`,
+      `})();`, JS_MARKER_END,
+    ]),
+    ...(legacyRuntime !== undefined ? [] : [
+    `  var __haSrc = null;`,
     `  try {`,
-    `    if (typeof require === 'function') {`,
-    `      require(${escapedPath});`,
-    `      loadedExternal = true;`,
-    `    }`,
+    `    if (__haIpc && typeof __haIpc.sendSync === 'function') globalThis.__GRAVMATE_SAVED_LOCALE__ = __haIpc.sendSync('gravmate:get-locale-pref-sync');`,
     `  } catch (_) {}`,
-    `  if (loadedExternal) return;`,
     `  try {`,
-    runtimeCode,
+    `    if (__haIpc && typeof __haIpc.sendSync === 'function') __haSrc = __haIpc.sendSync('gravmate:payload-runtime');`,
+    `  } catch (_) {}`,
+    `  if (typeof __haSrc !== 'string' || !__haSrc) return;`,
+    `  try {`,
+    `    (new Function(__haSrc))();`,
     `  } catch (err) {`,
     `    console.error('[gravmate] runtime error:', err);`,
     `  }`,
     `})();`,
     JS_MARKER_END,
+    ]),
   ].join('\n');
 }
 
@@ -121,8 +138,10 @@ export function removeJsInjection(js: string): string {
   return js.replace(JS_MARKER_BLOCK_RE, '').replace(LEGACY_JS_MARKER_BLOCK_RE, '');
 }
 
-export function injectPreloadJs(js: string, runtimeFilePath: string, runtimeCode: string, preserveLanguage = false): string {
+export function injectPreloadJs(js: string, preserveLanguage = false, legacyRuntime?: string): string {
   const cleaned = removeJsInjection(js);
-  const snippet = buildPreloadSnippet(runtimeFilePath, runtimeCode, preserveLanguage);
-  return `${cleaned}\n${snippet}\n`;
+  const snippet = buildPreloadSnippet(preserveLanguage, legacyRuntime);
+  return `${cleaned}
+${snippet}
+`;
 }

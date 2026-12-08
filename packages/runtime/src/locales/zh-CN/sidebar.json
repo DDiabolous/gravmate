@@ -276,6 +276,12 @@
   "with the same folder exists": "已存在相同文件夹",
   "Project already exists": "项目已存在",
   "already exists for this folder. Would you like to continue using it or make a new one?": "已在此文件夹中存在。你想继续使用它，还是新建一个？",
+  "already exists for this folder.": "已在此文件夹中存在。",
+  "Would you like to continue using it or make a new one?": "你想继续使用它，还是新建一个？",
   "Create New": "新建",
-  "Use Existing": "使用现有项目"
+  "Use Existing": "使用现有项目",
+  "Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.": "发送消息时自动置顶会话。可按需取消置顶，保持「已置顶」列表精简聚焦。",
+  "Are you sure you want to delete the": "确定要删除",
+  "This will permanently delete": "这将永久删除其中的",
+  "within it.": "。"
 }

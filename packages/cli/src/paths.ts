@@ -13,6 +13,19 @@ export function getHaRuntimePath(): string {
   return path.join(getHaDistDir(), 'runtime.js');
 }
 
+/** Root of the cloud-updatable payload store: baseline/, versions/<v>/, state.json */
+export function getPayloadDir(): string {
+  return path.join(getGravMateHomeDir(), 'payload');
+}
+
+export function getPayloadBaselineDir(): string {
+  return path.join(getPayloadDir(), 'baseline');
+}
+
+export function getPayloadStatePath(): string {
+  return path.join(getPayloadDir(), 'state.json');
+}
+
 export function getHaBackupsDir(): string {
   return path.join(getGravMateHomeDir(), 'backups');
 }

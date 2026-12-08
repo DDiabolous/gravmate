@@ -10,6 +10,7 @@ import {
 import { locateAntigravityApp } from '../../cli/src/locator.ts';
 import { applyPatch, getStatus, restorePatch } from '../../cli/src/patcher.ts';
 import { restartAntigravityOnWindows } from '../../cli/src/windows-restart.ts';
+import { formatPayloadResult, runPayloadOperation } from '../../cli/src/payload-commands.ts';
 import { checkForDesktopUpdate } from './updates.ts';
 
 async function main() {
@@ -20,6 +21,11 @@ async function main() {
   }
   if (operation === 'check-update') {
     console.log(JSON.stringify(await checkForDesktopUpdate(desktopPackage.version)));
+    return;
+  }
+  if (operation === 'patch-update' || operation === 'patch-rollback') {
+    const result = await runPayloadOperation(operation === 'patch-update' ? 'update' : 'rollback', appPath);
+    console.log(JSON.stringify({ ...result, message: formatPayloadResult(result) }));
     return;
   }
   if (operation === 'restart') {
@@ -49,7 +55,7 @@ async function main() {
     const result = installAutostart({
       appPath: appPath || undefined,
       cliEntryPath: cliEntry,
-      runtimeSourcePath: path.join(__dirname, 'runtime.js'),
+      runtimeSourcePath: path.join(__dirname, 'baseline', 'runtime.js'),
     });
     console.log(JSON.stringify(result));
     return;
@@ -67,9 +73,16 @@ async function main() {
 
   if (operation === 'apply') {
     const manifest = readManifest(target.asarPath);
+    if (manifest?.loaderVersion && getStatus({ appPath: target.appPath }).appUpdatedSincePatch) {
+      try {
+        await runPayloadOperation('update', target.appPath);
+      } catch {
+        // Reapply using the cached payload or signed baseline while offline.
+      }
+    }
     await applyPatch({
       appPath: target.appPath,
-      runtimeSourcePath: path.join(__dirname, 'runtime.js'),
+      runtimeSourcePath: path.join(__dirname, 'baseline', 'runtime.js'),
       locale: manifest?.locale || 'zh-CN',
       patchVersion: desktopPackage.version,
     });
@@ -86,7 +99,7 @@ async function main() {
   console.log(
     JSON.stringify({
       ...getStatus({ appPath: target.appPath }),
-      bundledPatchVersion: desktopPackage.version,
+
     }),
   );
 }

@@ -201,6 +201,8 @@
   "View Stacked Diff": "上下查看 Diff",
   "Viewing Diff": "正在查看 Diff",
   "Working": "处理中",
+  "Working...": "处理中…",
+  "Working…": "处理中…",
   "Working directory:": "工作目录：",
   "Collapse Diffs": "折叠 Diff",
   "Collapse questionnaire": "收起问卷",

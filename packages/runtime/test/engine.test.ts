@@ -223,4 +223,25 @@ describe('I18nEngine composite text & standalone guard', () => {
       cleanup();
     }
   });
+
+  it('translates per-character shimmer span animations like "Working" and restores cleanly', () => {
+    const cleanup = installFakeDomGlobals();
+    try {
+      const root = new FakeElement('DIV');
+      const shimmer = new FakeElement('DIV');
+      for (const ch of 'Working') {
+        shimmer.append(new FakeElement('SPAN').append(new FakeText(ch)));
+      }
+      root.append(shimmer);
+
+      const engine = new I18nEngine(new TextMatcher(zhCN));
+      engine.rescan(root as unknown as Node);
+      assert.equal(shimmer.textContent, '处理中');
+
+      engine.setEnabled(false);
+      assert.equal(shimmer.textContent, 'Working');
+    } finally {
+      cleanup();
+    }
+  });
 });

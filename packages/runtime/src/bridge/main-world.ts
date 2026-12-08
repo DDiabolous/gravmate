@@ -1,3 +1,5 @@
+import { installEmptyProjectSidebar } from './empty-project-sidebar.ts';
+
 export type EffortLevelId = 'minimal' | 'low' | 'medium' | 'high' | 'max';
 
 export interface MainWorldQuotaLimit {
@@ -140,7 +142,7 @@ export function groupClientModelsIntoFamilies(
 
 const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
 (() => {
-  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 6) {
+  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 8) {
     return true;
   }
 
@@ -432,12 +434,13 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   }
 
   window.__haMainWorldBridge = {
-    version: 6,
+    version: 8,
     getSnapshot,
     selectModelById,
     invalidateQuotaCache,
     navigateRoute,
   };
+  (${installEmptyProjectSidebar.toString()})(getFiber, getProviders);
   return true;
 })();
 `;

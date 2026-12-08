@@ -44,11 +44,14 @@ describe('HTML & Preload JS injectors', () => {
 
   it('injects preload JS idempotently and removes cleanly', () => {
     const js = 'console.log("original preload");';
-    const once = injectPreloadJs(js, '/tmp/runtime.js', 'console.log("ha");');
+    const once = injectPreloadJs(js);
     assert.equal(isJsPatched(once), true);
-    assert.ok(once.includes('console.log("ha");'));
+    // The runtime is not embedded any more: the Loader fetches it from the main process.
+    assert.ok(once.includes('gravmate:payload-runtime'));
+    assert.ok(once.length < js.length + 6000);
+    assert.doesNotThrow(() => new Function('require', once));
 
-    const twice = injectPreloadJs(once, '/tmp/runtime.js', 'console.log("ha");');
+    const twice = injectPreloadJs(once);
     assert.equal(twice, once);
 
     const removed = removeJsInjection(twice);

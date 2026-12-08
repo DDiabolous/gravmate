@@ -84,7 +84,11 @@ cp LICENSE "$contents/Resources/Licenses/GravMate-LICENSE.txt"
 cp NOTICE "$contents/Resources/Licenses/GravMate-NOTICE.txt"
 
 npm run build:runtime
-cp packages/runtime/dist/runtime.js "$contents/Resources/runtime.js"
+# Signed baseline payload (runtime + locales); the cloud updater layers newer payloads on top of it.
+npm run build:locales
+payload_args=(--baseline --out-baseline-in-place --out "$contents/Resources/baseline")
+if [ "${GRAVMATE_RELEASE_BUILD:-0}" = "1" ]; then payload_args+=(--require-signature); fi
+node scripts/build-payload.mjs "${payload_args[@]}"
 ./node_modules/.bin/esbuild packages/desktop/src/patch-helper.ts \
   --bundle --platform=node --target=node22 --format=cjs --external:original-fs \
   --metafile="$staging/patch-helper.json" --outfile="$contents/Resources/patch-helper.cjs"

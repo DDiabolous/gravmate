@@ -1,0 +1,100 @@
+name: Publish payload (signed)
+
+on:
+  push:
+    tags:
+      - 'payload-v*'
+  workflow_dispatch:
+
+concurrency:
+  group: publish-payload
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and run tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build locale bundles
+        run: npm run build:locales
+
+      - name: Build and sign payload
+        env:
+          PAYLOAD_SIGNING_KEY: ${{ secrets.PAYLOAD_SIGNING_KEY }}
+          PAYLOAD_ANTIGRAVITY_MIN: ${{ vars.PAYLOAD_ANTIGRAVITY_MIN }}
+        run: |
+          if [[ -z "${PAYLOAD_SIGNING_KEY}" ]]; then
+            echo "::error::PAYLOAD_SIGNING_KEY secret is not configured"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            export PAYLOAD_VERSION="${GITHUB_REF_NAME#payload-v}"
+          else
+            export PAYLOAD_VERSION="$(date -u +%Y.%m.%d.%H%M%S)"
+          fi
+          [[ "$PAYLOAD_VERSION" =~ ^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9]+)?$ ]]
+          node scripts/build-payload.mjs --out .tmp/payload --require-signature
+
+      - name: Resolve tag name
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=payload-v$(node -p "require('./.tmp/payload/manifest.json').payloadVersion")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.tag.outputs.name }}"
+          # Flatten into uniquely named assets: manifest.json, manifest.json.sig, runtime.js, locales__*.json
+          mkdir -p .tmp/assets
+          while IFS= read -r -d '' file; do
+            relative="${file#.tmp/payload/}"
+            cp "$file" ".tmp/assets/${relative//\//__}"
+          done < <(find .tmp/payload -type f -print0)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Payload $TAG already exists; publish a new version."
+            exit 1
+          fi
+          gh release create "$TAG" .tmp/assets/* --draft --latest=false \
+            --target "$GITHUB_SHA" --title "$TAG" --notes "Signed GravMate payload"
+          gh release edit "$TAG" --draft=false --latest=false
+
+      - name: Update rolling `payload-latest` pointer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.tag.outputs.name }}"
+          gh release view payload-latest >/dev/null 2>&1 || gh release create payload-latest --latest=false --target "$GITHUB_SHA" --title "payload-latest" --notes "Rolling pointer to the newest signed payload"
+          node --input-type=module - "$TAG" <<'NODE'
+          import fs from 'node:fs';
+          const catalog = {
+            tag: process.argv[2],
+            manifest: fs.readFileSync('.tmp/payload/manifest.json').toString('base64'),
+            signature: fs.readFileSync('.tmp/payload/manifest.json.sig', 'utf8'),
+          };
+          fs.writeFileSync('.tmp/assets/latest.json', JSON.stringify(catalog) + '\n');
+          NODE
+          gh release upload payload-latest .tmp/assets/latest.json --clobber

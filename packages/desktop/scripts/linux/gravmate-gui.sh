@@ -94,6 +94,22 @@ check_update() {
   fi
 }
 
+change_payload() {
+  local mode="$1" operation="$2" result message
+  if [[ "$mode" == "gui" && "$operation" == "patch-rollback" ]]; then
+    zenity --question --title="回滚补丁" --text="重启 Antigravity 后切回上一可用版本。" 2>/dev/null || return 0
+  fi
+  result="$(run_helper "$operation" "$CUSTOM_APP_PATH")"
+  message="$(parse_json_field "$result" 'd.message || d.error')"
+  message="${message:-补丁操作失败。}"
+  if [[ "$mode" == "gui" ]]; then
+    zenity --info --no-markup --title="GravMate 补丁" --text="$message" 2>/dev/null || true
+  else
+    printf '%s\n' "$message"
+    read -r -p "按回车继续..." _ || true
+  fi
+}
+
 run_gui_zenity() {
   while true; do
     local status_json auto_json err ver app_path is_patched updated has_backup auto_on summary auto_label
@@ -143,7 +159,9 @@ run_gui_zenity() {
       FALSE "autostart" "$auto_label" \
       FALSE "proxy" "$proxy_label" \
       FALSE "browse" "选择自定义 Antigravity 安装目录" \
-      FALSE "update" "检查 GravMate 更新" \
+      FALSE "patch-update" "更新补丁" \
+      FALSE "patch-rollback" "回滚补丁" \
+      FALSE "update" "检查客户端更新" \
       2>/dev/null || true)"
 
     [[ -z "$choice" ]] && break
@@ -194,6 +212,7 @@ run_gui_zenity() {
         picked="$(zenity --file-selection --directory --title="选择 Antigravity 安装目录" 2>/dev/null || true)"
         [[ -n "$picked" ]] && CUSTOM_APP_PATH="$picked"
         ;;
+      patch-update|patch-rollback) change_payload gui "$choice" ;;
       update) check_update gui ;;
     esac
   done
@@ -224,10 +243,12 @@ run_tui() {
     echo "  3) 开启/关闭后台自动恢复 (systemd)"
     echo "  4) 开启/关闭自动代理优化（免 TUN）"
     echo "  5) 指定自定义安装目录"
-    echo "  6) 检查 GravMate 更新"
+    echo "  6) 更新补丁"
+    echo "  7) 回滚补丁"
+    echo "  8) 检查客户端更新"
     echo "  0) 退出"
     echo ""
-    read -r -p "请选择 [0-6]: " choice || break
+    read -r -p "请选择 [0-8]: " choice || break
     case "$choice" in
       1) run_helper apply "$CUSTOM_APP_PATH"; read -r -p "按回车继续..." _ ;;
       2) run_helper restore "$CUSTOM_APP_PATH"; read -r -p "按回车继续..." _ ;;
@@ -245,7 +266,9 @@ run_tui() {
         read -r -p "按回车继续..." _
         ;;
       5) read -r -p "请输入 Antigravity 安装目录: " CUSTOM_APP_PATH ;;
-      6) check_update tui ;;
+      6) change_payload tui patch-update ;;
+      7) change_payload tui patch-rollback ;;
+      8) check_update tui ;;
       0) break ;;
     esac
   done

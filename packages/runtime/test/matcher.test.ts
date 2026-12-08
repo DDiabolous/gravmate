@@ -139,7 +139,7 @@ describe('TextMatcher (zh-CN)', () => {
     assert.equal(matcher.translate('Install Chrome DevTools'), '安装 Chrome DevTools');
     assert.equal(matcher.translate('Add Stripe'), '添加 Stripe');
     assert.equal(matcher.translate('Details for Context7'), 'Context7 详情');
-    assert.equal(matcher.translate('1mo'), '1 个月');
+    assert.equal(matcher.translate('1mo'), null);
     assert.equal(matcher.translate('No hosts in ~/.ssh/config yet'), '~/.ssh/config 中尚无主机');
     assert.equal(matcher.translate('+10 more lines'), '展开其余 10 行');
     assert.equal(matcher.translate('Line 17 → 18'), '第 17 → 18 行');

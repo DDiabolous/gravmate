@@ -427,7 +427,7 @@ final class ReleaseViewModel: ObservableObject {
 
             if stepSet.contains(.build) {
                 if !check(await runStreaming(label: "构建 CLI 与运行时", script: "npm run build:cli", dryRun: isDry)) { return }
-                if !check(await runStreaming(label: "构建 macOS (arm64/x64)、Windows 与 Linux 安装包", script: "npm run build:desktop:all", dryRun: isDry)) { return }
+                if !check(await runStreaming(label: "构建 macOS (arm64/x64)、Windows 与 Linux 安装包", script: "GRAVMATE_RELEASE_BUILD=1 npm run build:desktop:all", dryRun: isDry)) { return }
             }
 
             if stepSet.contains(.sync) {

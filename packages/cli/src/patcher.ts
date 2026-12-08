@@ -1,14 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getRawHeader, uncache } from '@electron/asar';
+import { getRawHeader } from '@electron/asar';
 import cliPackage from '../package.json' with { type: 'json' };
 import { patchAsarInPlace } from './asar-patch.ts';
-import { ensureBackup, readManifest, restoreBackup, sha256File, writeManifest } from './backup.ts';
+import { ensureBackup, readManifest, replaceAsarFile, restoreBackup, sha256File, writeManifest } from './backup.ts';
 import { isDesktopShellFile, localizeDesktopShell } from './desktop-shell.ts';
 import { buildLoaderSnippet, injectHtml, injectPreloadJs } from './injector.ts';
 import { locateAntigravityApp } from './locator.ts';
-import { getHaDistDir, getHaRuntimePath } from './paths.ts';
+import { getHaDistDir, getHaRuntimePath, getPayloadBaselineDir, getPayloadDir } from './paths.ts';
+import { BOOTSTRAP_API_VERSION, getPayloadSummary, installBaseline, readPayloadShellRules, type PayloadSummary } from './payload-store.ts';
 
 export interface PatchOptions {
   appPath?: string;
@@ -29,6 +30,12 @@ export interface StatusResult {
   appUpdatedSincePatch: boolean;
   appliedPatchVersion?: string;
   bundledPatchVersion: string;
+  loaderVersion?: number;
+  pendingPayloadVersion?: string;
+  canRollback?: boolean;
+  shellRulesUnmatched?: string[];
+  /** Cloud-updatable payload info (baseline + currently downloaded cloud version). */
+  payload?: PayloadSummary;
 }
 
 export function syncRuntime(sourcePath: string): string {
@@ -57,52 +64,116 @@ function isCandidateEntryHtml(relPath: string): boolean {
   return filename === 'index.html';
 }
 
-export async function applyPatch(options: PatchOptions = {}): Promise<{
+function withInstallLock<T>(action: () => T): T {
+  fs.mkdirSync(getPayloadDir(), { recursive: true });
+  const pathToLock = path.join(getPayloadDir(), 'install.lock');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.writeFileSync(pathToLock, String(process.pid), { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const owner = Number(fs.readFileSync(pathToLock, 'utf8'));
+      if (Number.isSafeInteger(owner) && owner > 0) {
+        try {
+          process.kill(owner, 0);
+        } catch (probe) {
+          if ((probe as NodeJS.ErrnoException).code === 'ESRCH') {
+            fs.rmSync(pathToLock, { force: true });
+            continue;
+          }
+        }
+      }
+      break;
+    }
+    try {
+      return action();
+    } finally {
+      fs.rmSync(pathToLock, { force: true });
+    }
+  }
+  throw new Error('正在应用或还原补丁，请稍后重试。');
+}
+
+export async function applyPatch(options: PatchOptions = {}) {
+  return withInstallLock(() => applyPatchLocked(options));
+}
+
+function applyPatchLocked(options: PatchOptions): {
   asarPath: string;
   version: string;
   runtimePath: string;
   patchedFiles: string[];
   backupPath: string;
-}> {
+} {
   const loc = locateAntigravityApp(options.appPath);
 
-  const runtimePath = options.runtimeSourcePath
-    ? syncRuntime(options.runtimeSourcePath)
-    : getHaRuntimePath();
+  // The runtime is no longer embedded in app.asar. Refresh the baseline payload that the
+  // main-process Loader falls back to (cloud updates are layered on top of it at runtime).
+  const baseline = installBaseline(options.runtimeSourcePath);
+  const loaderOptions = {
+    antigravityVersion: loc.version,
+    baselineManifestSha256: baseline.manifestSha256,
+    externalMain: baseline.externalMain,
+    externalAssets: baseline.externalAssets,
+    clientVersion: options.patchVersion || cliPackage.version,
+  };
+  const runtimePath = path.join(baseline.baselineDir, 'runtime.js');
 
-  if (!fs.existsSync(runtimePath)) {
-    throw new Error(`未找到运行时文件: ${runtimePath}，请先执行 sync 或构建 runtime。`);
-  }
-
-  const runtimeCode = fs.readFileSync(runtimePath, 'utf8');
   const manifest = ensureBackup(loc.asarPath, loc.version);
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-'));
   const tmpAsar = path.join(tmpDir, 'app.asar');
 
   try {
     const preserveLanguage = options.locale?.toLowerCase() === 'en';
-    const htmlSnippet = buildLoaderSnippet(runtimePath, preserveLanguage);
 
     // Prefer preload injection (Antigravity 2.0 Electron architecture); fallback to index.html
     const { header } = getRawHeader(manifest.backupPath);
     const hasPreload = checkHasMatchingFile(header as { files?: Record<string, unknown> }, isCandidatePreload);
     const isRuntimeEntry = hasPreload ? isCandidatePreload : isCandidateEntryHtml;
+    const hasPayloadHost = hasPreload && checkHasMatchingFile(
+      header as { files?: Record<string, unknown> }, (file) => file === 'dist/main.js',
+    );
 
     if (!hasPreload && !checkHasMatchingFile(header as { files?: Record<string, unknown> }, isRuntimeEntry)) {
       throw new Error('在 app.asar 中未找到 dist/preload.js 或 index.html 入口文件，请使用 inspect 子命令检查应用结构。');
     }
 
+    let legacyRuntime: string | undefined;
+    let legacyPath = runtimePath;
+    if (!hasPayloadHost) {
+      legacyRuntime = fs.readFileSync(runtimePath, 'utf8');
+      if (baseline.externalAssets) {
+        const assets = Object.fromEntries(['gemini-pet', 'gemini-theme'].map((name) => [
+          name, JSON.parse(fs.readFileSync(path.join(baseline.baselineDir, 'assets', name + '.json'), 'utf8')),
+        ]));
+        legacyRuntime = `globalThis.__GRAVMATE_PAYLOAD_ASSET__ = (name) => ({value: (${JSON.stringify(assets)})[name]});\n` + legacyRuntime;
+      }
+      if (!hasPreload) {
+        legacyPath = getHaRuntimePath();
+        fs.mkdirSync(path.dirname(legacyPath), { recursive: true });
+        fs.writeFileSync(legacyPath, legacyRuntime);
+      }
+    }
+    const htmlSnippet = buildLoaderSnippet(legacyPath, preserveLanguage);
+    const cloudRules = hasPayloadHost ? readPayloadShellRules(loc.version, loaderOptions.clientVersion) : null;
+    const fragments = cloudRules?.locales[options.locale ?? 'zh-CN'];
+    const shellRulesUnmatched = new Set(Object.keys(fragments ?? {}));
     const { patchedFiles } = patchAsarInPlace(
       manifest.backupPath,
       tmpAsar,
-      (relPath) => isRuntimeEntry(relPath) || (hasPreload && isDesktopShellFile(relPath)),
+      (relPath) =>
+        isRuntimeEntry(relPath) ||
+        (hasPreload && (isDesktopShellFile(relPath) || Boolean(fragments && Object.hasOwn(fragments, relPath)))),
       (relPath, originalBuf) => {
         const originalText = originalBuf.toString('utf8');
+        if (Object.keys(fragments?.[relPath] ?? {}).some((anchor) => anchor && originalText.includes(anchor))) {
+          shellRulesUnmatched.delete(relPath);
+        }
         const nextText = isRuntimeEntry(relPath)
           ? hasPreload
-            ? injectPreloadJs(originalText, runtimePath, runtimeCode, preserveLanguage)
+            ? injectPreloadJs(originalText, preserveLanguage, legacyRuntime)
             : injectHtml(originalText, htmlSnippet)
-          : localizeDesktopShell(relPath, originalText, options.locale);
+          : localizeDesktopShell(relPath, originalText, options.locale, hasPayloadHost ? loaderOptions : undefined, fragments);
         if (nextText === originalText) return originalBuf;
         return Buffer.from(nextText, 'utf8');
       },
@@ -132,16 +203,21 @@ export async function applyPatch(options: PatchOptions = {}): Promise<{
     }
 
     try {
-      fs.copyFileSync(tmpAsar, loc.asarPath);
+      replaceAsarFile(tmpAsar, loc.asarPath);
     } catch (err) {
       rethrowAsarWriteError(err, loc.asarPath);
     }
-    uncache(loc.asarPath);
 
     const patchedSha256 = sha256File(loc.asarPath);
     writeManifest({
       ...manifest,
       patchedSha256,
+      loaderVersion: hasPayloadHost ? BOOTSTRAP_API_VERSION : undefined,
+      externalMain: hasPayloadHost && baseline.externalMain,
+      externalAssets: hasPayloadHost && baseline.externalAssets,
+      shellRulesVersion: fragments ? cloudRules?.version : undefined,
+      shellRulesUnmatched: shellRulesUnmatched.size ? [...shellRulesUnmatched] : undefined,
+      baselinePayloadVersion: baseline.payloadVersion,
       patchVersion: options.patchVersion || cliPackage.version,
       locale: options.locale || manifest.locale || 'zh-CN',
       patchedHtmlFiles: patchedFiles,
@@ -204,7 +280,7 @@ export function restorePatch(options: { appPath?: string } = {}) {
     targetAsar = locateAntigravityApp(options.appPath).asarPath;
   }
   try {
-    return restoreBackup(targetAsar);
+    return withInstallLock(() => restoreBackup(targetAsar));
   } catch (err) {
     rethrowAsarWriteError(err, targetAsar ?? 'app.asar');
   }
@@ -283,7 +359,7 @@ function readSyncedRuntimeVersion(runtimePath: string): string | undefined {
 
 export function getStatus(options: { appPath?: string } = {}): StatusResult {
   const loc = locateAntigravityApp(options.appPath);
-  const runtimePath = getHaRuntimePath();
+  const runtimePath = path.join(getPayloadBaselineDir(), 'runtime.js');
   const runtimeSynced = fs.existsSync(runtimePath);
   const currentHash = sha256File(loc.asarPath);
   const manifest = readManifest(loc.asarPath, currentHash);
@@ -300,6 +376,7 @@ export function getStatus(options: { appPath?: string } = {}): StatusResult {
       currentHash !== manifest.originalSha256,
   );
 
+  const payload = manifest?.loaderVersion ? getPayloadSummary() : undefined;
   return {
     appPath: loc.appPath,
     asarPath: loc.asarPath,
@@ -311,8 +388,15 @@ export function getStatus(options: { appPath?: string } = {}): StatusResult {
     backupPath: manifest?.backupPath,
     appUpdatedSincePatch,
     appliedPatchVersion: isPatched
-      ? (readSyncedRuntimeVersion(runtimePath) ?? manifest?.patchVersion)
+      ? (manifest?.loaderVersion ? (payload?.runningVersion ?? payload?.pendingVersion ?? manifest.baselinePayloadVersion)
+        : readSyncedRuntimeVersion(getHaRuntimePath()) ?? manifest?.patchVersion)
       : undefined,
-    bundledPatchVersion: cliPackage.version,
+    bundledPatchVersion: payload?.baselineVersion ?? cliPackage.version,
+    loaderVersion: manifest?.loaderVersion,
+    pendingPayloadVersion: payload?.runningVersion && payload.pendingVersion !== payload.runningVersion
+      ? payload.pendingVersion : undefined,
+    canRollback: Boolean(isPatched && manifest?.loaderVersion && payload?.cloudVersion),
+    shellRulesUnmatched: manifest?.shellRulesUnmatched,
+    payload,
   };
 }

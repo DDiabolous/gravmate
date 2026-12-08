@@ -12,6 +12,12 @@ import {
   buildMainProcessLocaleHotUpdateIpcSnippet,
 } from './locale-hot-update-ipc.ts';
 import { prependProxyBootstrapToMain } from './network-proxy-ipc.ts';
+import {
+  PAYLOAD_LOADER_BLOCK_RE,
+  PAYLOAD_LOADER_MARKER,
+  buildMainProcessPayloadLoaderSnippet,
+  type PayloadLoaderSnippetOptions,
+} from './payload-loader-ipc.ts';
 import { buildMainProcessUsageIpcSnippet } from './session-usage-ipc.ts';
 import { DESKTOP_SHELL_DATA } from './desktop-shell-data.ts';
 
@@ -71,7 +77,7 @@ function readBuiltinGeneratedAt(): string {
   return '1970-01-01T00:00:00.000Z';
 }
 
-function buildMenuHelper(locale: string): string {
+function buildMenuHelper(locale: string, unifiedPayload: boolean): string {
   const data = DESKTOP_SHELL_DATA[locale]!;
   const f = data.menuFragments ?? {};
   const aboutPrefix = `${f.about ?? data.menuLabels.About ?? '关于'} `;
@@ -80,6 +86,7 @@ function buildMenuHelper(locale: string): string {
   const builtinGeneratedAt = readBuiltinGeneratedAt();
   return `
 function gravmateLoadExternalMenuLabels(locale, builtinGeneratedAt) {
+    if (${unifiedPayload}) return globalThis.__GRAVMATE_PAYLOAD_JSON__?.('locales/menu-labels.json')?.[locale]?.menuLabels || null;
     try {
         const fsMod = require('node:fs');
         const osMod = require('node:os');
@@ -155,9 +162,15 @@ export function isDesktopShellFile(file: string): boolean {
 const USAGE_IPC_BLOCK_RE = /\n?\/\* (?:gravmate|handsome-antigravity):usage-ipc:start \*\/[\s\S]*?\/\* (?:gravmate|handsome-antigravity):usage-ipc:end \*\/\n?/g;
 const APPEARANCE_IPC_BLOCK_RE = /\n?\/\* (?:gravmate|handsome-antigravity):appearance-ipc:start \*\/[\s\S]*?\/\* (?:gravmate|handsome-antigravity):appearance-ipc:end \*\/\n?/g;
 
-export function localizeDesktopShell(file: string, source: string, locale?: string): string {
+export function localizeDesktopShell(
+  file: string,
+  source: string,
+  locale?: string,
+  payload?: PayloadLoaderSnippetOptions,
+  cloudFragments?: Record<string, Record<string, string>>,
+): string {
   if (file === 'dist/loadingOverlay.js') {
-    return patchLoadingOverlaySource(source);
+    return patchLoadingOverlaySource(source, payload?.externalAssets);
   }
 
   const resolved = resolveShellLocale(locale);
@@ -177,25 +190,40 @@ export function localizeDesktopShell(file: string, source: string, locale?: stri
       )
       .replace("label: 'Connect to WSL'", `label: '${markers.connectToWsl}'`)
       .replace("label: 'Reopen Locally'", `label: '${markers.reopenLocally}'`)
-      + buildMenuHelper(resolved);
+      + buildMenuHelper(resolved, Boolean(payload));
   }
 
-  for (const [english, localized] of Object.entries(data?.fragments[file] ?? {})) {
+  const localFragments = data?.fragments[file] ?? {};
+  const cloud = cloudFragments?.[file];
+  const replacements = new Map(Object.entries(localFragments));
+  if (data && cloud && typeof cloud === 'object') {
+    for (const [anchor, translation] of Object.entries(cloud)) {
+      if (anchor && typeof translation === 'string') replacements.set(anchor, translation);
+    }
+  }
+  for (const [english, localized] of replacements) {
     source = source.replaceAll(english, () => localized);
   }
   if (file === 'dist/main.js') {
-    source = installAccountSwitchIpc(prependProxyBootstrapToMain(source));
+    if (!payload?.externalMain) source = installAccountSwitchIpc(prependProxyBootstrapToMain(source));
     source = source.replace(USAGE_IPC_BLOCK_RE, '');
-    if (!source.includes('__GRAVMATE_USAGE_IPC_INSTALLED__')) {
+    if (!payload?.externalMain && !source.includes('__GRAVMATE_USAGE_IPC_INSTALLED__')) {
       source += buildMainProcessUsageIpcSnippet();
     }
     source = source.replace(APPEARANCE_IPC_BLOCK_RE, '');
-    if (!source.includes(APPEARANCE_IPC_MARKER)) {
+    if (!payload?.externalMain && !source.includes(APPEARANCE_IPC_MARKER)) {
       source += buildMainProcessAppearanceIpcSnippet();
     }
     source = source.replace(LOCALE_HOT_UPDATE_BLOCK_RE, '');
     if (!source.includes(LOCALE_HOT_UPDATE_IPC_MARKER)) {
-      source += buildMainProcessLocaleHotUpdateIpcSnippet();
+      source += buildMainProcessLocaleHotUpdateIpcSnippet(Boolean(payload));
+    }
+    source = source.replace(PAYLOAD_LOADER_BLOCK_RE, '');
+    if (!source.includes(PAYLOAD_LOADER_MARKER)) {
+      const start = /^(?:#![^\n]*\n)?(?:['"]use strict['"];?[^\S\n]*\n)?/.exec(source)?.[0].length ?? 0;
+      const early = payload?.externalMain ? '\nglobalThis.__GRAVMATE_LOAD_PAYLOAD_MAIN__?.("early");\n' : '';
+      source = source.slice(0, start) + buildMainProcessPayloadLoaderSnippet(payload) + early + source.slice(start);
+      if (payload?.externalMain) source += '\nglobalThis.__GRAVMATE_LOAD_PAYLOAD_MAIN__?.("late");\n';
     }
   }
   return source;

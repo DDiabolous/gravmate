@@ -269,6 +269,12 @@
   "with the same folder exists": "에 동일한 폴더가 이미 있습니다",
   "Project already exists": "프로젝트가 이미 있습니다",
   "already exists for this folder. Would you like to continue using it or make a new one?": "이(가) 이 폴더에 이미 있습니다. 계속 사용하시겠습니까, 아니면 새로 만드시겠습니까?",
+  "already exists for this folder.": "이(가) 이 폴더에 이미 있습니다.",
+  "Would you like to continue using it or make a new one?": "계속 사용하시겠습니까, 아니면 새로 만드시겠습니까?",
   "Create New": "새로 만들기",
-  "Use Existing": "기존 항목 사용"
+  "Use Existing": "기존 항목 사용",
+  "Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.": "메시지를 보내면 대화가 자동으로 고정됩니다. 필요에 따라 고정을 해제하여 '고정됨' 목록을 깔끔하게 유지하세요.",
+  "Are you sure you want to delete the": "정말 삭제하시겠습니까:",
+  "This will permanently delete": "이 작업은 내부의",
+  "within it.": "을(를) 영구적으로 삭제합니다."
 }

@@ -46,6 +46,8 @@ constexpr int IDC_BTN_RESTART = 1008;
 constexpr int IDM_OPEN_PANEL = 1101;
 constexpr int IDM_EXIT = 1102;
 constexpr int IDM_CHECK_UPDATE = 1103;
+constexpr int IDM_PATCH_UPDATE = 1111;
+constexpr int IDM_PATCH_ROLLBACK = 1112;
 constexpr UINT SC_EXIT_GRAVMATE = 0x0010;
 constexpr int kHeroTextLeft = 78;
 constexpr int kHeroTextRight = 372;
@@ -61,6 +63,8 @@ enum class ActionKind {
   Restore,
   ToggleAutostart,
   CheckUpdate,
+  PatchUpdate,
+  PatchRollback,
 };
 
 struct HelperResult {
@@ -104,7 +108,6 @@ struct AppState {
   std::wstring helperCjs;
   std::wstring cliMjs;
   std::wstring customAppPath;
-  std::wstring updateUrl;
   std::wstring updateStatusText;
 
   bool busy = false;
@@ -377,9 +380,9 @@ void DispatchAction(ActionKind kind) {
   if (g.busy) return;
   SetBusy(true);
   if (kind == ActionKind::CheckUpdate) {
-    g.updateUrl.clear();
-    SetWindowTextW(g.btnUpdate, L"检查更新");
-    SetUpdateStatusText(L"正在检查更新…");
+    SetUpdateStatusText(L"正在检查客户端更新…");
+  } else if (kind == ActionKind::PatchUpdate || kind == ActionKind::PatchRollback) {
+    SetUpdateStatusText(kind == ActionKind::PatchUpdate ? L"正在检查补丁…" : L"正在回滚补丁…");
   } else if (kind == ActionKind::Restart) {
     SetWindowTextW(g.btnRestart, L"正在重启…");
   }
@@ -392,6 +395,11 @@ void DispatchAction(ActionKind kind) {
     res->kind = kind;
     if (kind == ActionKind::CheckUpdate) {
       res->actionJson = RunNodeHelper(L"check-update");
+      if (!PostMessageW(g.hwnd, WM_HELPER_DONE, 0, reinterpret_cast<LPARAM>(res))) delete res;
+      return;
+    }
+    if (kind == ActionKind::PatchUpdate || kind == ActionKind::PatchRollback) {
+      res->actionJson = RunNodeHelper(kind == ActionKind::PatchUpdate ? L"patch-update" : L"patch-rollback", appPath);
       if (!PostMessageW(g.hwnd, WM_HELPER_DONE, 0, reinterpret_cast<LPARAM>(res))) delete res;
       return;
     }
@@ -430,15 +438,23 @@ void ApplyStatusToUI(const HelperResult& res) {
     SetBusy(false);
     return;
   }
+  if (res.kind == ActionKind::PatchUpdate || res.kind == ActionKind::PatchRollback) {
+    const std::string text = actionError.empty() ? JsonGetString(res.actionJson, "message") : actionError;
+    SetUpdateStatusText(text.empty() ? L"补丁操作失败。" : Utf8ToWide(text).c_str());
+    SetBusy(false);
+    return;
+  }
   if (res.kind == ActionKind::CheckUpdate) {
     const std::string latest = JsonGetString(res.actionJson, "latestVersion");
     const std::string url = JsonGetString(res.actionJson, "releaseUrl");
     if (!actionError.empty() || latest.empty() || url.empty()) {
       SetUpdateStatusText(L"检查更新失败，请稍后重试。");
     } else if (JsonGetBool(res.actionJson, "updateAvailable")) {
-      g.updateUrl = Utf8ToWide(url);
-      SetUpdateStatusText((L"发现新版本 " + Utf8ToWide(latest)).c_str());
-      SetWindowTextW(g.btnUpdate, L"前往下载…");
+      const auto message = L"发现客户端版本 " + Utf8ToWide(latest) + L"。前往下载？";
+      SetUpdateStatusText(message.c_str());
+      if (MessageBoxW(g.hwnd, message.c_str(), L"GravMate 客户端", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+        ShellExecuteW(g.hwnd, L"open", Utf8ToWide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      }
     } else {
       SetUpdateStatusText(L"没有可用更新。");
     }
@@ -465,18 +481,18 @@ void ApplyStatusToUI(const HelperResult& res) {
     bool hasBackup = JsonGetBool(res.statusJson, "hasBackup");
     std::string ver = JsonGetString(res.statusJson, "version");
     std::string appliedPatch = JsonGetString(res.statusJson, "appliedPatchVersion");
-    std::string bundledPatch = JsonGetString(res.statusJson, "bundledPatchVersion");
-    std::wstring wBundled = bundledPatch.empty() ? std::wstring(GRAVMATE_VERSION) : Utf8ToWide(bundledPatch);
+    const std::string pendingPayload = JsonGetString(res.statusJson, "pendingPayloadVersion");
+    const std::wstring wPending = Utf8ToWide(pendingPayload);
     if (updated) {
       g.statusColor = RGB(217, 119, 6);
       SetWindowTextW(g.lblStatus, L"更新后需要重新应用");
     } else if (isPatched) {
       if (!appliedPatch.empty()) {
         std::wstring wApplied = Utf8ToWide(appliedPatch);
-        if (!wBundled.empty() && wApplied != wBundled) {
+        if (!wPending.empty() && wApplied != wPending) {
           g.statusColor = RGB(217, 119, 6);
-          SetWindowTextW(g.lblStatus, L"可更新");
-          patchVersionText = wApplied + L" → " + wBundled;
+          SetWindowTextW(g.lblStatus, L"待重启");
+          patchVersionText = wApplied + L" → " + wPending;
         } else {
           g.statusColor = RGB(5, 150, 105);
           SetWindowTextW(g.lblStatus, L"已应用");
@@ -583,10 +599,14 @@ void HandleCommand(int id, bool fromTray = false) {
       DispatchAction(ActionKind::RefreshStatus);
       break;
     case IDC_BTN_UPDATE:
-      if (g.updateUrl.empty()) {
-        DispatchAction(ActionKind::CheckUpdate);
-      } else if ((INT_PTR)ShellExecuteW(g.hwnd, L"open", g.updateUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32) {
-        SetUpdateStatusText(L"无法打开发布页面。");
+    case IDM_PATCH_UPDATE:
+      if (fromTray) ShowPanel();
+      DispatchAction(ActionKind::PatchUpdate);
+      break;
+    case IDM_PATCH_ROLLBACK:
+      if (MessageBoxW(g.hwnd, L"回滚补丁将在重启 Antigravity 后生效。", L"确认回滚",
+              MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) {
+        DispatchAction(ActionKind::PatchRollback);
       }
       break;
     case IDM_CHECK_UPDATE:
@@ -628,7 +648,9 @@ void ShowTrayMenu(POINT point) {
   AppendMenuW(menu, MF_STRING | (g.canRestore ? available : MF_GRAYED), IDC_BTN_RESTORE, L"还原原版…");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, kManagerVersionLabel);
-  AppendMenuW(menu, MF_STRING | available, IDM_CHECK_UPDATE, L"检查更新…");
+  AppendMenuW(menu, MF_STRING | available, IDM_PATCH_UPDATE, L"更新补丁…");
+  AppendMenuW(menu, MF_STRING | available, IDM_PATCH_ROLLBACK, L"回滚补丁…");
+  AppendMenuW(menu, MF_STRING | available, IDM_CHECK_UPDATE, L"检查客户端更新…");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | available, IDM_EXIT, L"退出管理器");
 
@@ -1024,7 +1046,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         SendMessageW(updateTip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
       }
 
-      g.btnUpdate = CreateWindowExW(0, L"BUTTON", L"检查更新",
+      g.btnUpdate = CreateWindowExW(0, L"BUTTON", L"更新补丁",
           WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
           S(kUpdateButtonLeft), S(317), S(104), S(28), hwnd, (HMENU)(INT_PTR)IDC_BTN_UPDATE, nullptr, nullptr);
       AttachFluentHover(g.btnUpdate);

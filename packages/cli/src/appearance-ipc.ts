@@ -18,7 +18,7 @@ import {
 export const APPEARANCE_IPC_MARKER = '__GRAVMATE_APPEARANCE_IPC_INSTALLED__';
 export const LOADING_OVERLAY_MARKER = '__GRAVMATE_LOADING_OVERLAY_PATCHED__';
 
-export function buildMainProcessAppearanceIpcSnippet(): string {
+export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): string {
   return `
 /* gravmate:appearance-ipc:start */
 ;(function __haInstallAppearanceIpc__() {
@@ -771,8 +771,6 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
     // --- System-level Floating Desktop Pet Window ---
     const DESKTOP_PET_PRELOAD = ${JSON.stringify(DESKTOP_PET_PRELOAD_JS)};
     const DESKTOP_PET_DOC = ${JSON.stringify(DESKTOP_PET_HTML)};
-    const BUILTIN_GEMINI_SHEET = ${JSON.stringify(GEMINI_PET_SHEET_DATA_URL)};
-    const BUILTIN_GEMINI_ACTIONS = ${JSON.stringify(GEMINI_PET_BUILTIN_ACTIONS)};
     let desktopPetWin = null;
     let lastPetState = null;
 
@@ -781,10 +779,13 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
     }
 
     function buildDesktopPetAssetPayload(prefs) {
-      let spritesheetDataUrl = BUILTIN_GEMINI_SHEET;
+      const builtin = ${externalAssets
+        ? "globalThis.__GRAVMATE_PAYLOAD_JSON__?.('assets/gemini-pet.json') || {}"
+        : JSON.stringify({ sheet: GEMINI_PET_SHEET_DATA_URL, actions: GEMINI_PET_BUILTIN_ACTIONS })};
+      let spritesheetDataUrl = builtin.sheet || '';
       let defaultFacing = undefined;
       let rowFacing = undefined;
-      let actions = BUILTIN_GEMINI_ACTIONS;
+      let actions = builtin.actions || [];
       if (prefs.activePetId && prefs.activePetId !== 'gemini') {
         actions = [];
         try {
@@ -1150,7 +1151,7 @@ export function buildMainProcessAppearanceIpcSnippet(): string {
  * startup animations persisted in `~/.gravmate/preferences.json`.
  * When set to `'default'`, original loading behavior is preserved verbatim.
  */
-export function patchLoadingOverlaySource(source: string): string {
+export function patchLoadingOverlaySource(source: string, externalAssets = false): string {
   if (source.includes(LOADING_OVERLAY_MARKER)) {
     return source;
   }
@@ -1276,10 +1277,10 @@ export function patchLoadingOverlaySource(source: string): string {
     return source;
   }
 
-  return next + buildLoadingOverlayHelpersSnippet();
+  return next + buildLoadingOverlayHelpersSnippet(externalAssets);
 }
 
-function buildLoadingOverlayHelpersSnippet(): string {
+function buildLoadingOverlayHelpersSnippet(externalAssets: boolean): string {
   return `
 /* gravmate:loading-overlay:start */
 const ${LOADING_OVERLAY_MARKER} = true;
@@ -1517,8 +1518,12 @@ function __haGetSplashHtml(mode, foregroundColor, backgroundColor) {
     \`;
 
     if (mode === 'gemini') {
-        const bgImg = ${JSON.stringify(GEMINI_THEME_BG_DARK_DATA_URL)};
-        const portraitImg = ${JSON.stringify(GEMINI_SPLASH_PORTRAIT_DATA_URL)};
+        const bgImg = ${externalAssets
+          ? "globalThis.__GRAVMATE_PAYLOAD_JSON__?.('assets/gemini-theme.json')?.dark || ''"
+          : JSON.stringify(GEMINI_THEME_BG_DARK_DATA_URL)};
+        const portraitImg = ${externalAssets
+          ? "globalThis.__GRAVMATE_PAYLOAD_JSON__?.('assets/gemini-theme.json')?.portrait || ''"
+          : JSON.stringify(GEMINI_SPLASH_PORTRAIT_DATA_URL)};
         return \`<!DOCTYPE html><html><head><style>
           * { box-sizing: border-box; }
           html { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }

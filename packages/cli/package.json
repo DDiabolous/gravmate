@@ -18,7 +18,7 @@
     "url": "https://github.com/DDiabolous/gravmate/issues"
   },
   "type": "module",
-  "files": ["dist/index.js", "dist/runtime.js", "README.md", "LICENSE", "NOTICE"],
+  "files": ["dist/index.js", "baseline/", "README.md", "LICENSE", "NOTICE"],
   "bin": {
     "gravmate": "./dist/index.js"
   },
@@ -36,7 +36,7 @@
   "scripts": {
     "prebuild": "npm --prefix ../.. run build:runtime",
     "build": "esbuild src/index.ts --bundle --format=esm --target=node22 --platform=node --packages=external --banner:js=\"#!/usr/bin/env node\" --outfile=dist/index.js",
-    "prepack": "npm run build",
+    "prepack": "npm run build && npm --prefix ../.. run build:payload -- --baseline",
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {

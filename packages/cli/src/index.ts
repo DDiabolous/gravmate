@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
@@ -10,11 +11,17 @@ import {
 } from './autostart.ts';
 import { listGravMatePets, syncCodexPetsToGravMate } from './codex-pet-sync.ts';
 import { applyPatch, getStatus, inspectApp, restorePatch, syncRuntime } from './patcher.ts';
+import { formatPayloadResult, runPayloadOperation } from './payload-commands.ts';
 import { restartAntigravity } from './app-restart.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_RUNTIME_SOURCE = path.join(__dirname, 'runtime.js');
+function defaultRuntimeSource(): string | undefined {
+  if (fs.existsSync(path.resolve(__dirname, '../baseline/manifest.json'))) return undefined;
+  return fs.existsSync(DEFAULT_RUNTIME_SOURCE) ? DEFAULT_RUNTIME_SOURCE : undefined;
+}
+
 const LOCALE_OPTION = '原生菜单与弹窗语言：en（保留原文） / zh-CN / zh-TW / ja-JP / ko-KR';
 
 const program = new Command();
@@ -58,6 +65,9 @@ program
       console.log(`补丁状态:   ${s.isPatched ? '已应用' : '未应用'}`);
       console.log(`运行时同步: ${s.runtimeSynced ? `已就绪 (${s.runtimePath})` : '未同步'}`);
       console.log(`原始备份:   ${s.hasBackup ? s.backupPath : '无'}`);
+      if (s.shellRulesUnmatched?.length) {
+        console.log(`部分原生菜单或弹窗规则未匹配：${s.shellRulesUnmatched.join(', ')}`);
+      }
       if (s.appUpdatedSincePatch) {
         console.log('提示: 检测到应用可能已更新，可重新执行 apply 以恢复中文补丁。');
       }
@@ -75,7 +85,7 @@ program
     try {
       const dest = syncRuntime(opts.runtime);
       console.log(`已同步最新中文运行时到: ${dest}`);
-      console.log('如果补丁使用内嵌运行时，请退出 Antigravity，重新执行 apply，再打开应用。');
+      console.log(`新版加载器可在开发时使用 GRAVMATE_DEV_RUNTIME_PATH=${dest} 启动 Antigravity。`);
     } catch (err) {
       console.error(`错误: ${(err as Error).message}`);
       process.exitCode = 1;
@@ -86,14 +96,14 @@ program
   .command('apply')
   .description('备份原始 app.asar 并应用 GravMate 插件')
   .option('--app-path <path>', '手动指定 Antigravity.app 或 app.asar 路径')
-  .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
+  .option('--runtime <path>', '使用指定的本地 runtime.js（开发）')
   .option('--locale <id>', LOCALE_OPTION, 'en')
   .action(async (opts: { appPath?: string; runtime: string; locale: string }) => {
     try {
       console.log('正在同步运行时并应用轻量补丁...');
       const res = await applyPatch({
         appPath: opts.appPath,
-        runtimeSourcePath: opts.runtime,
+        runtimeSourcePath: opts.runtime ?? defaultRuntimeSource(),
         locale: opts.locale,
       });
       console.log('=== 补丁应用成功 ===');
@@ -115,6 +125,31 @@ program
       process.exitCode = 1;
     }
   });
+
+const payloadCommand = program.command('patch').description('管理功能与词典补丁');
+for (const [operation, description] of [
+  ['status', '查看本地补丁状态'],
+  ['update', '检查并下载最新兼容补丁'],
+  ['rollback', '切回上一可用补丁或离线基线'],
+] as const) {
+  payloadCommand.command(operation).description(description)
+    .option('--app-path <path>', '指定 Antigravity 应用路径')
+    .action(async ({ appPath }: { appPath?: string }) => {
+      try {
+        if (operation === 'status') {
+          console.log(JSON.stringify(await runPayloadOperation('status', appPath), null, 2));
+          return;
+        }
+        const result = await runPayloadOperation(operation, appPath);
+        console.log(formatPayloadResult(result));
+        if (!result.updated && !result.requiresRestart &&
+            !['up-to-date', 'no-rollback'].includes(result.reason ?? '')) process.exitCode = 1;
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      }
+    });
+}
 
 program
   .command('restart')
@@ -150,13 +185,13 @@ program
   .command('watch')
   .description('持续监听 Antigravity 更新并在应用退出后自动重新应用补丁')
   .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
-  .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
+  .option('--runtime <path>', '使用指定的本地 runtime.js（开发）')
   .option('--locale <id>', LOCALE_OPTION)
   .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
     console.log('GravMate 自动监听已启动（Ctrl+C 退出）...');
     const stop = startWatchLoop({
       appPath: opts.appPath,
-      runtimeSourcePath: opts.runtime,
+      runtimeSourcePath: opts.runtime ?? defaultRuntimeSource(),
       locale: opts.locale,
     });
     const shutdown = () => {
@@ -175,14 +210,14 @@ autostartCmd
   .command('install')
   .description('安装并立即启动后台自动恢复服务（客户端更新后自动重新应用补丁）')
   .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
-  .option('--runtime <path>', '指定 runtime.js 路径', DEFAULT_RUNTIME_SOURCE)
+  .option('--runtime <path>', '使用指定的本地 runtime.js（开发）')
   .option('--locale <id>', LOCALE_OPTION)
   .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
     try {
       const res = installAutostart({
         cliEntryPath: __filename,
         appPath: opts.appPath,
-        runtimeSourcePath: opts.runtime,
+        runtimeSourcePath: opts.runtime ?? defaultRuntimeSource(),
         locale: opts.locale,
       });
       console.log('=== 后台自动恢复服务已安装并启动 ===');

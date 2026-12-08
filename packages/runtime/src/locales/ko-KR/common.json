@@ -274,5 +274,8 @@
   "There was an unexpected issue setting up your account.": "계정을 설정하는 중 예기치 않은 문제가 발생했습니다.",
   "Continue with different account": "다른 계정으로 계속하기",
   "Having trouble signing in?": "로그인에 문제가 있나요?",
-  "Idle": "대기 중"
+  "Idle": "대기 중",
+  "Loading plugin...": "플러그인 로드 중…",
+  "Loading plugin…": "플러그인 로드 중…",
+  "Overview": "개요"
 }

@@ -550,12 +550,6 @@
     "description": "Generic help greeting"
   },
   {
-    "pattern": "^(\\d+)mo$",
-    "flags": "i",
-    "replace": "$1개월",
-    "description": "Relative months in sidebar"
-  },
-  {
     "pattern": "^See (\\d+) more$",
     "flags": "i",
     "replace": "$1개 더 표시",
@@ -776,12 +770,20 @@
     "description": "Elapsed seconds"
   },
   {
-    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+(Minimal|Low|Medium|High|Extra High)$",
+    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+(Minimal|Low|Medium|High|Extra High|XHigh)$",
     "replace": "$1 $2",
     "translateCaptures": [
       2
     ],
     "description": "Model name with inline reasoning effort level"
+  },
+  {
+    "pattern": "^((?:Gemini|Claude|GPT|o[134]|DeepSeek|Qwen|Llama)[^\\n]{1,40}?)\\s+\\((Minimal|Low|Medium|High|Extra High|XHigh)\\)$",
+    "replace": "$1 ($2)",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Model name with parenthesized reasoning effort level"
   },
   {
     "pattern": "^Explored\\s+(\\d+)\\s+files?,\\s+edited\\s+(\\d+)\\s+files?$",
@@ -817,5 +819,55 @@
     "pattern": "^Ran\\s+(\\d+)\\s+commands?$",
     "replace": "명령 $1개 실행됨",
     "description": "Collapsed step summary: ran N commands"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) days?, (\\d+) hours?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "주간 한도에 도달했습니다. $1일 $2시간 후에 초기화됩니다. 지원되는 유료 요금제를 사용 중인 경우 그 동안 AI 크레딧을 사용하거나 상위 요금제로 업그레이드할 수 있습니다.",
+    "description": "Weekly quota hit limit (days and hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) days?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "주간 한도에 도달했습니다. $1일 후에 초기화됩니다. 지원되는 유료 요금제를 사용 중인 경우 그 동안 AI 크레딧을 사용하거나 상위 요금제로 업그레이드할 수 있습니다.",
+    "description": "Weekly quota hit limit (days)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) hours?, (\\d+) minutes?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "주간 한도에 도달했습니다. $1시간 $2분 후에 초기화됩니다. 지원되는 유료 요금제를 사용 중인 경우 그 동안 AI 크레딧을 사용하거나 상위 요금제로 업그레이드할 수 있습니다.",
+    "description": "Weekly quota hit limit (hours and minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) hours?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "주간 한도에 도달했습니다. $1시간 후에 초기화됩니다. 지원되는 유료 요금제를 사용 중인 경우 그 동안 AI 크레딧을 사용하거나 상위 요금제로 업그레이드할 수 있습니다.",
+    "description": "Weekly quota hit limit (hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, it refreshes in (\\d+) minutes?\\. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+    "replace": "주간 한도에 도달했습니다. $1분 후에 초기화됩니다. 지원되는 유료 요금제를 사용 중인 경우 그 동안 AI 크레딧을 사용하거나 상위 요금제로 업그레이드할 수 있습니다.",
+    "description": "Weekly quota hit limit (minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) days?, (\\d+) hours?\\.$",
+    "replace": "주간 한도에 도달하여 현재 5시간 한도가 적용되지 않습니다. 주간 한도는 $1일 $2시간 후에 완전히 초기화됩니다.",
+    "description": "Weekly limit hit notice in 5-hour row (days and hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) days?\\.$",
+    "replace": "주간 한도에 도달하여 현재 5시간 한도가 적용되지 않습니다. 주간 한도는 $1일 후에 완전히 초기화됩니다.",
+    "description": "Weekly limit hit notice in 5-hour row (days)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+    "replace": "주간 한도에 도달하여 현재 5시간 한도가 적용되지 않습니다. 주간 한도는 $1시간 $2분 후에 완전히 초기화됩니다.",
+    "description": "Weekly limit hit notice in 5-hour row (hours and minutes)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) hours?\\.$",
+    "replace": "주간 한도에 도달하여 현재 5시간 한도가 적용되지 않습니다. 주간 한도는 $1시간 후에 완전히 초기화됩니다.",
+    "description": "Weekly limit hit notice in 5-hour row (hours)"
+  },
+  {
+    "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) minutes?\\.$",
+    "replace": "주간 한도에 도달하여 현재 5시간 한도가 적용되지 않습니다. 주간 한도는 $1분 후에 완전히 초기화됩니다.",
+    "description": "Weekly limit hit notice in 5-hour row (minutes)"
   }
 ]

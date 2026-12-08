@@ -1,4 +1,4 @@
-import { GEMINI_PET_BUILTIN_ACTIONS, GEMINI_PET_SHEET_DATA_URL } from '../assets/gemini-assets.ts';
+import { getGeminiPetAssets } from '../assets/gemini-asset-reader.ts';
 import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
 import {
@@ -630,7 +630,7 @@ export class GeminiPetCompanion {
     this.activeCustomAction = null;
     this.loadingPetId = petId;
     const bundle = petId === 'gemini' ? null : await this.manager.getPetBundle(petId);
-    const dataUrl = bundle?.dataUrl || GEMINI_PET_SHEET_DATA_URL;
+    const dataUrl = bundle?.dataUrl || getGeminiPetAssets().sheet;
     if (this.loadingPetId !== petId) return;
 
     const img = new Image();
@@ -655,7 +655,7 @@ export class GeminiPetCompanion {
       // Preload optional 1xN custom action strips in the background
       const actionSources: readonly PetCustomActionAsset[] =
         petId === 'gemini'
-          ? (GEMINI_PET_BUILTIN_ACTIONS as unknown as readonly PetCustomActionAsset[])
+          ? (getGeminiPetAssets().actions as readonly PetCustomActionAsset[])
           : (bundle?.actions ?? []);
       for (const act of actionSources) {
         const actImg = new Image();

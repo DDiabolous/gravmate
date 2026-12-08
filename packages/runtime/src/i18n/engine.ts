@@ -164,7 +164,7 @@ export class I18nEngine {
       },
       (element) => {
         this.processAttributes(element);
-        if (this.tryTranslateCompositeElement(element)) {
+        if (this.tryTranslateCompositeElement(element, handledComposite)) {
           handledComposite.add(element);
         }
       },
@@ -183,8 +183,41 @@ export class I18nEngine {
     return textNodes.length >= 2 ? textNodes : null;
   }
 
-  private tryTranslateCompositeElement(el: Element): boolean {
-    const textNodes = this.getCompositeTextNodes(el);
+  /**
+   * Handles shimmer/wave text animations where a single short word (e.g. "Working")
+   * is split into per-character `<span>` children (`<span>W</span><span>o</span>...`).
+   */
+  private getSplitCharSpanTextNodes(el: Element, handledComposite?: Set<Element>): Text[] | null {
+    if (el.closest('textarea') || shouldSkipElement(el)) return null;
+    const spanChildren: Element[] = [];
+    const textNodes: Text[] = [];
+    for (let child = el.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        if ((child.nodeValue ?? '').trim()) return null;
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const childEl = child as Element;
+      if (childEl.tagName !== 'SPAN' || shouldSkipElement(childEl)) return null;
+      if (childEl.childNodes.length !== 1 || childEl.firstChild?.nodeType !== Node.TEXT_NODE) return null;
+      const textNode = childEl.firstChild as Text;
+      const val = textNode.nodeValue ?? '';
+      // Either untouched single character or previously translated/cleared node
+      const rec = this.textRecords.get(textNode);
+      const origLen = rec ? rec.original.length : val.length;
+      if (origLen !== 1) return null;
+      spanChildren.push(childEl);
+      textNodes.push(textNode);
+    }
+    if (textNodes.length < 3 || textNodes.length > 30) return null;
+    if (handledComposite) {
+      for (const sp of spanChildren) handledComposite.add(sp);
+    }
+    return textNodes;
+  }
+
+  private tryTranslateCompositeElement(el: Element, handledComposite?: Set<Element>): boolean {
+    const textNodes = this.getCompositeTextNodes(el) ?? this.getSplitCharSpanTextNodes(el, handledComposite);
     if (!textNodes) return false;
 
     const allUnchanged = textNodes.every((node) => {

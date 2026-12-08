@@ -1,11 +1,7 @@
 import { BACKDROP_ID, THEME_BACKDROP_GRADIENTS } from './appearance-backdrop.ts';
 import { findFloatingComposer, FLOATING_COMPOSER_PRESENCE_SELECTOR } from './floating-composer.ts';
 import { hasCenterLoadingIndicator, hasVisibleWorkspaceEditor, isVisibleWorkspaceElement } from './workspace-readiness.ts';
-import {
-  GEMINI_SPLASH_PORTRAIT_DATA_URL,
-  GEMINI_THEME_BG_DARK_DATA_URL,
-  GEMINI_THEME_BG_LIGHT_DATA_URL,
-} from '../assets/gemini-assets.ts';
+import { getGeminiThemeAssets } from '../assets/gemini-asset-reader.ts';
 
 export type StartupAnimationId =
   | 'default'
@@ -2084,7 +2080,7 @@ export class AppearanceManager {
       overlay.style.color = '#f8f7ff';
       const starSvg = `<svg viewBox="0 0 24 24" fill="currentColor" style="width:100%;height:100%"><path d="M12 1.5L14.3 9.7L22.5 12L14.3 14.3L12 22.5L9.7 14.3L1.5 12L9.7 9.7Z"/></svg>`;
       overlay.innerHTML = `
-        <div style="position:fixed;inset:-4%;background:url('${GEMINI_THEME_BG_DARK_DATA_URL}') center/cover no-repeat;opacity:0.94;animation:ha-pv-aurora-drift 9s ease-in-out infinite alternate;"></div>
+        <div style="position:fixed;inset:-4%;background:url('${getGeminiThemeAssets().dark}') center/cover no-repeat;opacity:0.94;animation:ha-pv-aurora-drift 9s ease-in-out infinite alternate;"></div>
         <div style="position:fixed;inset:-6%;background:
           radial-gradient(46% 42% at 50% 48%, rgba(124,140,255,0.24), transparent 72%),
           radial-gradient(36% 34% at 36% 60%, rgba(244,114,208,0.20), transparent 70%),
@@ -2123,7 +2119,7 @@ export class AppearanceManager {
             <span style="position:absolute;top:52px;right:24px;z-index:4;width:22px;height:22px;color:#F472D0;filter:drop-shadow(0 0 12px rgba(244,114,208,0.92));animation:ha-pv-g-twinkle 2.4s ease-in-out 0.6s infinite">${starSvg}</span>
             <span style="position:absolute;bottom:52px;left:20px;z-index:4;width:14px;height:14px;color:#93C5FD;filter:drop-shadow(0 0 8px rgba(147,197,253,0.85));animation:ha-pv-g-twinkle 2.4s ease-in-out 1.15s infinite">${starSvg}</span>
             <span style="position:absolute;bottom:42px;right:38px;z-index:4;width:13px;height:13px;color:#FDE68A;filter:drop-shadow(0 0 8px rgba(253,230,138,0.88));animation:ha-pv-g-twinkle 2.4s ease-in-out 1.65s infinite">${starSvg}</span>
-            <img src="${GEMINI_SPLASH_PORTRAIT_DATA_URL}" alt="Gemini" style="position:relative;z-index:3;height:294px;width:auto;filter:drop-shadow(0 14px 36px rgba(94,74,227,0.56)) drop-shadow(0 0 22px rgba(244,114,208,0.34));opacity:0;animation:ha-pv-g-portrait-in 760ms cubic-bezier(0.16,1,0.3,1) 120ms forwards, ha-pv-float 3.6s ease-in-out 880ms infinite" />
+            <img src="${getGeminiThemeAssets().portrait}" alt="Gemini" style="position:relative;z-index:3;height:294px;width:auto;filter:drop-shadow(0 14px 36px rgba(94,74,227,0.56)) drop-shadow(0 0 22px rgba(244,114,208,0.34));opacity:0;animation:ha-pv-g-portrait-in 760ms cubic-bezier(0.16,1,0.3,1) 120ms forwards, ha-pv-float 3.6s ease-in-out 880ms infinite" />
           </div>
           <div style="font-size:21px;font-weight:700;letter-spacing:0.36em;padding-left:0.36em;background:linear-gradient(90deg,#93C5FD 0%,#C47DFF 24%,#F472D0 48%,#F5B951 70%,#FFF7D6 82%,#93C5FD 100%);background-size:240% 100%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 14px rgba(196,125,255,0.34));opacity:0;animation:ha-pv-fade-up 560ms cubic-bezier(0.16,1,0.3,1) 240ms forwards, ha-pv-g-shimmer 3.4s linear 240ms infinite">GEMINI</div>
           <div style="font-size:10.5px;letter-spacing:0.26em;padding-left:0.26em;text-transform:uppercase;color:rgba(236,233,254,0.68);opacity:0;animation:ha-pv-fade-up 560ms cubic-bezier(0.16,1,0.3,1) 340ms forwards">A SMALL STAR IN A BIG WORLD</div>
@@ -3013,7 +3009,7 @@ export class AppearanceManager {
     let bgBlur = 0;
 
     if (builtin?.background === 'gemini') {
-      bgSrc = isDark ? GEMINI_THEME_BG_DARK_DATA_URL : GEMINI_THEME_BG_LIGHT_DATA_URL;
+      bgSrc = isDark ? getGeminiThemeAssets().dark : getGeminiThemeAssets().light;
     } else if (bundle?.meta.background) {
       const b = bundle.meta.background;
       if (b.type === 'image') {
@@ -3027,7 +3023,7 @@ export class AppearanceManager {
       } else if (b.type === 'builtin' && b.preset) {
         bgMode = b.preset;
         if (b.preset === 'gemini') {
-          bgSrc = isDark ? GEMINI_THEME_BG_DARK_DATA_URL : GEMINI_THEME_BG_LIGHT_DATA_URL;
+          bgSrc = isDark ? getGeminiThemeAssets().dark : getGeminiThemeAssets().light;
         }
         if (typeof b.ambientOrbs === 'boolean') {
           ambientOrbs = b.ambientOrbs;
