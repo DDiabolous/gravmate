@@ -109,8 +109,13 @@ cp packages/desktop/src/win/gravmate.manifest "$icon_dir/gravmate.manifest"
 pkg_root="$staging/GravMate-Windows-${arch}"
 mkdir -p "$pkg_root/runtime" "$pkg_root/resources/licenses"
 
+win_display_version="$version"
+if [[ "${GRAVMATE_DEBUG_BUILD:-0}" = "1" ]]; then
+  win_display_version="${version} debug"
+fi
+
 "$win_cxx" -std=c++17 -O2 -Wall \
-  "-DGRAVMATE_VERSION=L\"$version\"" \
+  "-DGRAVMATE_VERSION=L\"$win_display_version\"" \
   packages/desktop/src/win/gravmate.cpp "$icon_dir/gravmate.res" \
   -mwindows -municode "${win_static_flags[@]}" \
   -lcomctl32 -lshell32 -lole32 -luuid -lgdiplus -ldwmapi \
@@ -155,7 +160,11 @@ GravMate v${version} - Antigravity 伴侣 Windows 版（免安装 Node.js）
 EOF
 
 # 4. Pack single-file NSIS Setup.exe installer
-setup_name="GravMate-${version}-Windows-${arch}-Setup.exe"
+debug_suffix=""
+if [[ "${GRAVMATE_DEBUG_BUILD:-0}" = "1" ]]; then
+  debug_suffix="-debug"
+fi
+setup_name="GravMate-${version}-Windows-${arch}-Setup${debug_suffix}.exe"
 rm -f "$output_dir/$setup_name"
 makensis -V2 \
   -DAPP_VERSION="$version" \

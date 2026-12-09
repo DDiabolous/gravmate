@@ -333,5 +333,18 @@
   "Ran commands": "複数のコマンドを実行",
   "Export Artifact": "アーティファクトをエクスポート",
   "Export as PDF": "PDF としてエクスポート",
-  "Fork in New Git Worktree": "新しい Git Worktree でフォーク"
+  "Fork in New Git Worktree": "新しい Git Worktree でフォーク",
+  "Undo": "元に戻す",
+  "View archived in the sidebar (": "サイドバーでアーカイブ済みを表示（",
+  "Customize Sidebar).": "サイドバーをカスタマイズ）。",
+  "View archived in the sidebar": "サイドバーでアーカイブ済みを表示",
+  "View archived in the sidebar (Customize Sidebar).": "サイドバーでアーカイブ済みを表示（サイドバーをカスタマイズ）。",
+  "Table options": "テーブル オプション",
+  "Maximize Width": "幅を最大化",
+  "Minimize Width": "幅を最小化",
+  "At Mention Code Block": "コード ブロックを @ メンション",
+  "Keeps working in this folder. Nothing is copied.": "このフォルダーで作業を続けます。ファイルはコピーされません。",
+  "Keeps working in this folder.": "このフォルダーで作業を続けます。",
+  "Nothing is copied.": "ファイルはコピーされません。",
+  "Creates a git worktree of this repository, with a working copy of its own.": "このリポジトリに独立した作業コピーを持つ Git Worktree を作成します。"
 }

@@ -11,7 +11,6 @@ import {
   LOCALE_HOT_UPDATE_IPC_MARKER,
   buildMainProcessLocaleHotUpdateIpcSnippet,
 } from './locale-hot-update-ipc.ts';
-import { prependProxyBootstrapToMain } from './network-proxy-ipc.ts';
 import {
   PAYLOAD_LOADER_BLOCK_RE,
   PAYLOAD_LOADER_MARKER,
@@ -205,7 +204,7 @@ export function localizeDesktopShell(
     source = source.replaceAll(english, () => localized);
   }
   if (file === 'dist/main.js') {
-    if (!payload?.externalMain) source = installAccountSwitchIpc(prependProxyBootstrapToMain(source));
+    if (!payload?.externalMain) source = installAccountSwitchIpc(source);
     source = source.replace(USAGE_IPC_BLOCK_RE, '');
     if (!payload?.externalMain && !source.includes('__GRAVMATE_USAGE_IPC_INSTALLED__')) {
       source += buildMainProcessUsageIpcSnippet();

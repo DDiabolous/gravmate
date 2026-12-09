@@ -196,12 +196,7 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
       const patchedJs = extractFile(mockAsar, 'dist/preload.js').toString('utf8');
       assert.equal(isJsPatched(patchedJs), true);
       const patchedMain = extractFile(mockAsar, 'dist/main.js').toString('utf8');
-      assert.ok(patchedMain.includes('__GRAVMATE_NETWORK_PROXY_BOOTSTRAPPED__'));
       assert.ok(patchedMain.includes("const quitDialog = { title: '确认退出', buttons: ['取消', '退出'] };\n"));
-      assert.ok(
-        patchedMain.indexOf('__GRAVMATE_NETWORK_PROXY_BOOTSTRAPPED__') <
-          patchedMain.indexOf("const quitDialog = { title: '确认退出'"),
-      );
       assert.ok(patchedMain.includes('gravmate:get-session-usage'));
       assert.equal(extractFile(mockAsar, 'dist/updater.js').toString('utf8'), '// No recognized update labels');
       assert.equal(extractFile(mockAsar, 'other.txt').toString('utf8'), 'keep me intact');

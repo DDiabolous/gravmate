@@ -869,5 +869,11 @@
     "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) minutes?\\.$",
     "replace": "주간 한도에 도달하여 현재 5시간 한도가 적용되지 않습니다. 주간 한도는 $1분 후에 완전히 초기화됩니다.",
     "description": "Weekly limit hit notice in 5-hour row (minutes)"
+  },
+  {
+    "pattern": "^Forked from\\s+(.+)$",
+    "replace": "포크 원본: $1",
+    "allowCjk": true,
+    "description": "Forked conversation source label"
   }
 ]

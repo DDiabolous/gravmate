@@ -9,6 +9,7 @@ export class I18nEngine {
   private matcher: TextMatcher;
 
   private observer: MutationObserver | null = null;
+  private readonly shadowObservers = new Map<ShadowRoot, MutationObserver>();
   private rootNode: Node | null = null;
   private enabled = true;
 
@@ -27,14 +28,38 @@ export class I18nEngine {
     this.matcher = matcher;
   }
 
-  start(root: Node = document.body): void {
+  start(root: Node = document.documentElement ?? document.body): void {
     if (!root) return;
     this.stop();
     this.rootNode = root;
 
-    this.rescan(root);
+    this.observer = this.createObserver();
+    this.observer.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: [...TRANSLATABLE_ATTRS],
+    });
 
-    this.observer = new MutationObserver((mutations) => {
+    this.rescan(root);
+  }
+
+  stop(): void {
+    if (this.observer) {
+      this.observer.disconnect();
+      this.observer = null;
+    }
+    for (const obs of this.shadowObservers.values()) {
+      obs.disconnect();
+    }
+    this.shadowObservers.clear();
+    this.pendingNodes.clear();
+    this.flushScheduled = false;
+  }
+
+  private createObserver(): MutationObserver {
+    return new MutationObserver((mutations) => {
       if (!this.enabled) return;
 
       for (const m of mutations) {
@@ -52,23 +77,20 @@ export class I18nEngine {
 
       this.scheduleFlush();
     });
+  }
 
-    this.observer.observe(root, {
+  private observeShadowRoot(shadow: ShadowRoot): void {
+    if (!this.observer || this.shadowObservers.has(shadow)) return;
+    if (typeof MutationObserver === 'undefined') return;
+    const obs = this.createObserver();
+    obs.observe(shadow, {
       childList: true,
       subtree: true,
       characterData: true,
       attributes: true,
       attributeFilter: [...TRANSLATABLE_ATTRS],
     });
-  }
-
-  stop(): void {
-    if (this.observer) {
-      this.observer.disconnect();
-      this.observer = null;
-    }
-    this.pendingNodes.clear();
-    this.flushScheduled = false;
+    this.shadowObservers.set(shadow, obs);
   }
 
   setEnabled(enabled: boolean): void {
@@ -109,7 +131,7 @@ export class I18nEngine {
     return this.matcher.locale;
   }
 
-  rescan(root: Node = this.rootNode ?? document.body): void {
+  rescan(root: Node = this.rootNode ?? document.documentElement ?? document.body): void {
     if (!root || !this.enabled) return;
     this.rootNode = root;
     this.walkAndTranslate(root);
@@ -260,10 +282,18 @@ export class I18nEngine {
       return;
     }
 
+    const visitShadow = (el: Element) => {
+      const shadow = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+      if (!shadow) return;
+      this.observeShadowRoot(shadow);
+      this.visitPage(shadow, visitText, visitElement);
+    };
+
     if (root.nodeType === Node.ELEMENT_NODE) {
       const el = root as Element;
       if (shouldSkipElement(el)) return;
       visitElement(el);
+      visitShadow(el);
     }
 
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
@@ -283,7 +313,9 @@ export class I18nEngine {
       if (current.nodeType === Node.TEXT_NODE) {
         readText(current as Text);
       } else if (current.nodeType === Node.ELEMENT_NODE) {
-        visitElement(current as Element);
+        const el = current as Element;
+        visitElement(el);
+        visitShadow(el);
       }
       current = walker.nextNode();
     }
@@ -373,6 +405,12 @@ export class I18nEngine {
     for (const el of this.trackedAttrElements) {
       if (!el.isConnected) {
         this.trackedAttrElements.delete(el);
+      }
+    }
+    for (const [shadow, obs] of this.shadowObservers.entries()) {
+      if (!shadow.host?.isConnected) {
+        obs.disconnect();
+        this.shadowObservers.delete(shadow);
       }
     }
   }

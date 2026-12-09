@@ -248,19 +248,22 @@ export interface PayloadSummary {
 
 export function getPayloadSummary(): PayloadSummary {
   const out: PayloadSummary = {};
+  let baselineSeq = 0;
   try {
     const m = JSON.parse(
       fs.readFileSync(path.join(getPayloadBaselineDir(), 'manifest.json'), 'utf8'),
     ) as PayloadManifest;
     out.baselineVersion = m.payloadVersion;
+    if (Number.isSafeInteger(m.seq) && m.seq > 0) baselineSeq = m.seq;
   } catch {
     // no baseline installed yet
   }
   const state = readPayloadState();
   if (state) {
+    const minAllowedSeq = Math.max(state.minSeq ?? 0, baselineSeq);
     if (!state.useBaseline && process.env.GRAVMATE_DISABLE_PAYLOAD_UPDATE !== '1') {
       out.cloudVersion = [state.current, state.previous].find((slot) => slot &&
-        !state.bad?.includes(slot.version) && slot.seq >= (state.minSeq ?? 0))?.version;
+        !state.bad?.includes(slot.version) && slot.seq >= minAllowedSeq)?.version;
     }
     out.knownSeq = state.knownSeq;
     out.lastCheck = state.lastCheck;
@@ -282,8 +285,19 @@ export function getPayloadSummary(): PayloadSummary {
 export function readPayloadShellRules(antigravityVersion: string, clientVersion: string) {
   const state = readPayloadState();
   if (!state || state.useBaseline || process.env.GRAVMATE_DISABLE_PAYLOAD_UPDATE === '1') return null;
+  let baselineSeq = 0;
+  try {
+    const m = JSON.parse(
+      fs.readFileSync(path.join(getPayloadBaselineDir(), 'manifest.json'), 'utf8'),
+    ) as PayloadManifest;
+    if (Number.isSafeInteger(m.seq) && m.seq > 0) baselineSeq = m.seq;
+  } catch {
+    // no baseline installed yet
+  }
+  const minAllowedSeq = Math.max(state.minSeq ?? 0, baselineSeq);
   for (const slot of [state.current, state.previous]) {
-    if (!slot || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(slot.version) || state.bad?.includes(slot.version)) continue;
+    if (!slot || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(slot.version) || state.bad?.includes(slot.version) ||
+        slot.seq < minAllowedSeq) continue;
     const dir = path.join(getPayloadDir(), 'versions', slot.version);
     const { ok, signed, manifest } = checkPayloadDir(dir, PAYLOAD_PUBLIC_KEYS, true);
     if (!ok || !signed || !manifest || manifest.payloadVersion !== slot.version ||

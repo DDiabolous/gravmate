@@ -207,7 +207,7 @@ async function main() {
       '构建 CLI 与 macOS (arm64/x64) / Windows / Linux 安装包 (build:cli + build:desktop:all)?',
       true,
     );
-    const doSync = await askYesNo(rl, '同步本地运行时 (npm run sync)?', true);
+    const doSync = await askYesNo(rl, '同步本地补丁到本机 (npm run sync)?', true);
     const doGit = await askYesNo(rl, `创建 Git commit、打 tag (v${targetVersion}) 并推送远程?`, true);
     const commitMsg = doGit
       ? await askText(rl, 'Commit 提交信息', `chore: release v${targetVersion}`)

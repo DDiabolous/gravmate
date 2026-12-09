@@ -143,7 +143,7 @@ for (const [operation, description] of [
         const result = await runPayloadOperation(operation, appPath);
         console.log(formatPayloadResult(result));
         if (!result.updated && !result.requiresRestart &&
-            !['up-to-date', 'no-rollback'].includes(result.reason ?? '')) process.exitCode = 1;
+            !['up-to-date', 'older-than-seen', 'no-rollback'].includes(result.reason ?? '')) process.exitCode = 1;
       } catch (error) {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;

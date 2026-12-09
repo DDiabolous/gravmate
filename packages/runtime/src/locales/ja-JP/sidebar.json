@@ -276,5 +276,6 @@
   "Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.": "メッセージを送信すると会話を自動的にピン留めします。必要に応じてピン留めを解除し、「ピン留め」リストを整理しましょう。",
   "Are you sure you want to delete the": "本当に削除しますか：",
   "This will permanently delete": "これにより内部の",
-  "within it.": "が完全に削除されます。"
+  "within it.": "が完全に削除されます。",
+  "Project deleted": "プロジェクトが削除されました"
 }

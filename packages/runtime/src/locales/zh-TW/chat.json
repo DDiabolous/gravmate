@@ -341,5 +341,18 @@
   "Ran commands": "已執行多條命令",
   "Export Artifact": "匯出產物",
   "Export as PDF": "匯出為 PDF",
-  "Fork in New Git Worktree": "在新建 Git Worktree 中創建分支會話"
+  "Fork in New Git Worktree": "在新建 Git Worktree 中創建分支會話",
+  "Undo": "撤銷",
+  "View archived in the sidebar (": "在側邊欄中查看已歸檔會話（",
+  "Customize Sidebar).": "自訂側邊欄）。",
+  "View archived in the sidebar": "在側邊欄中查看已歸檔會話",
+  "View archived in the sidebar (Customize Sidebar).": "在側邊欄中查看已歸檔會話（自訂側邊欄）。",
+  "Table options": "表格選項",
+  "Maximize Width": "最大化寬度",
+  "Minimize Width": "最小化寬度",
+  "At Mention Code Block": "@ 引用程式碼區塊",
+  "Keeps working in this folder. Nothing is copied.": "繼續在此資料夾中工作，不會複製任何檔案。",
+  "Keeps working in this folder.": "繼續在此資料夾中工作。",
+  "Nothing is copied.": "不會複製任何檔案。",
+  "Creates a git worktree of this repository, with a working copy of its own.": "為此儲存庫建立一個獨立的 Git Worktree 工作複本。"
 }

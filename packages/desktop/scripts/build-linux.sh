@@ -84,7 +84,12 @@ GravMate v${version} - Antigravity 伴侣 Linux 便携版（免安装 Node.js）
 4. 也可以直接当 CLI 使用：./gravmate.sh apply / ./gravmate.sh status / ./gravmate.sh restore
 EOF
 
-tar_name="GravMate-${version}-Linux-${arch}.tar.xz"
+debug_suffix=""
+if [[ "${GRAVMATE_DEBUG_BUILD:-0}" = "1" ]]; then
+  debug_suffix="-debug"
+  touch "$pkg_root/resources/debug-build"
+fi
+tar_name="GravMate-${version}-Linux-${arch}${debug_suffix}.tar.xz"
 tar -cJf "$output_dir/$tar_name" -C "$staging" "GravMate-Linux-${arch}"
 tar -tJf "$output_dir/$tar_name" >/dev/null
 printf 'Linux (%s) 安装包 %s\n' "$arch" "$output_dir/$tar_name"

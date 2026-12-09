@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,11 @@ import {
   isWindowsProgramFilesPath,
   uninstallWindowsAutostart,
 } from './windows-autostart.ts';
+import {
+  getWindowsAntigravityLaunchAgeSeconds,
+  restartAntigravityOnWindows,
+  stopAntigravityOnWindows,
+} from './windows-restart.ts';
 
 export const LAUNCHD_LABEL = 'com.gravmate.watch';
 export const SYSTEMD_UNIT_NAME = 'gravmate-watch.service';
@@ -24,6 +30,8 @@ export interface AutoApplyOptions {
   runtimeSourcePath?: string;
   locale?: string;
   forceWhenRunning?: boolean;
+  /** On Windows, automatically stop -> patch -> reopen Antigravity when an upstream update is detected while running. */
+  autoRestartWhenUpdated?: boolean;
 }
 
 export interface AutoApplyResult {
@@ -61,7 +69,7 @@ export function isAntigravityRunning(platform: NodeJS.Platform = process.platfor
       return /antigravity\.exe/i.test(out);
     }
     if (platform === 'linux') {
-      execFileSync('pgrep', ['-x', 'antigravity'], { stdio: 'ignore' });
+      execFileSync('pgrep', ['-xi', 'antigravity'], { stdio: 'ignore' });
       return true;
     }
   } catch {
@@ -79,43 +87,114 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
     return { status: 'up-to-date', asarPath: loc.asarPath, version: loc.version };
   }
 
+  const appUpdatedSincePatch = Boolean(
+    manifest &&
+      manifest.asarPath === loc.asarPath &&
+      manifest.patchedSha256 &&
+      currentSha256 !== manifest.patchedSha256 &&
+      currentSha256 !== manifest.originalSha256,
+  );
+
+  let stoppedForRestart = false;
   if (!options.forceWhenRunning && isAntigravityRunning()) {
-    return { status: 'waiting-app-exit', asarPath: loc.asarPath, version: loc.version };
+    if (process.platform === 'win32' && options.autoRestartWhenUpdated && appUpdatedSincePatch) {
+      appendLog(`检测到 Antigravity 已更新且正在运行，准备重启以自动恢复补丁 (version=${loc.version})`);
+      const stopRes = stopAntigravityOnWindows(loc.appPath);
+      stoppedForRestart = stopRes.stopped;
+    } else if (process.platform === 'linux' && options.autoRestartWhenUpdated && appUpdatedSincePatch) {
+      // On POSIX/Linux, replaceAsarFile uses atomic renameSync, so the running Electron
+      // process keeps reading its old inode safely and the patch takes effect on next launch.
+      appendLog(`检测到 Antigravity 已更新，Linux 下原子写入补丁（下次重启 Antigravity 生效，version=${loc.version}）`);
+    } else {
+      return { status: 'waiting-app-exit', asarPath: loc.asarPath, version: loc.version };
+    }
   }
 
   const locale = options.locale || manifest?.locale || 'zh-CN';
-  if (manifest?.loaderVersion && currentSha256 !== manifest.originalSha256) {
-    try {
-      await runPayloadOperation('update', loc.appPath);
-    } catch {
-      // Restore the loader from local files when the release service is unavailable.
+  try {
+    if (manifest?.loaderVersion && currentSha256 !== manifest.originalSha256) {
+      try {
+        await runPayloadOperation('update', loc.appPath);
+      } catch {
+        // Restore the loader from local files when the release service is unavailable.
+      }
+    }
+    await applyPatch({
+      appPath: options.appPath,
+      runtimeSourcePath: options.runtimeSourcePath,
+      locale,
+    });
+    appendLog(`自动重新应用补丁成功 (version=${loc.version}, locale=${locale}, asar=${loc.asarPath})`);
+    return { status: 'applied', asarPath: loc.asarPath, version: loc.version };
+  } finally {
+    if (stoppedForRestart) {
+      try {
+        restartAntigravityOnWindows(loc.appPath);
+      } catch (reopenErr) {
+        appendLog(`自动恢复后重新启动 Antigravity 失败: ${(reopenErr as Error).message}`);
+      }
     }
   }
-  await applyPatch({
-    appPath: options.appPath,
-    runtimeSourcePath: options.runtimeSourcePath,
-    locale,
-  });
-  appendLog(`自动重新应用补丁成功 (version=${loc.version}, locale=${locale}, asar=${loc.asarPath})`);
-  return { status: 'applied', asarPath: loc.asarPath, version: loc.version };
 }
 
 export function startWatchLoop(
   options: AutoApplyOptions & { intervalMs?: number } = {},
 ): () => void {
-  const intervalMs = options.intervalMs ?? 15_000;
+  const intervalMs = options.intervalMs ?? 8_000;
   let running = false;
   let watchedAsar = '';
+  let lastSeenAsarSha256 = '';
+  let lastFailedAutoRestartSha256 = '';
 
   const tick = async () => {
     if (running) return;
     running = true;
     try {
-      const res = await checkAndAutoApply(options);
+      let currentSha = '';
+      try {
+        const loc = locateAntigravityApp(options.appPath);
+        currentSha = sha256File(loc.asarPath);
+      } catch {
+        // Let checkAndAutoApply report the error cleanly.
+      }
+
+      const changedLive = Boolean(lastSeenAsarSha256 && currentSha && currentSha !== lastSeenAsarSha256);
+      const recentlyLaunchedOnWin =
+        process.platform === 'win32' &&
+        !changedLive &&
+        (() => {
+          const age = getWindowsAntigravityLaunchAgeSeconds(options.appPath);
+          return age !== null && age < 90;
+        })();
+
+      const allowAutoRestart =
+        Boolean(currentSha && currentSha !== lastFailedAutoRestartSha256) &&
+        (changedLive || recentlyLaunchedOnWin);
+
+      let res: AutoApplyResult;
+      try {
+        res = await checkAndAutoApply({
+          ...options,
+          autoRestartWhenUpdated: options.autoRestartWhenUpdated ?? allowAutoRestart,
+        });
+      } catch (err) {
+        if (allowAutoRestart && currentSha) {
+          lastFailedAutoRestartSha256 = currentSha;
+        }
+        throw err;
+      }
+
+      if (res.asarPath) {
+        try {
+          lastSeenAsarSha256 = sha256File(res.asarPath);
+        } catch {
+          if (currentSha) lastSeenAsarSha256 = currentSha;
+        }
+      }
       if (res.asarPath && res.asarPath !== watchedAsar) {
         if (watchedAsar) fs.unwatchFile(watchedAsar);
         watchedAsar = res.asarPath;
-        fs.watchFile(watchedAsar, { interval: 5_000 }, () => {
+        fs.watchFile(watchedAsar, { interval: 2_000 }, () => {
           void tick();
         });
       }
@@ -313,14 +392,17 @@ export function installAutostart(opts: {
     if (isWindowsProgramFilesPath(asarPath) || isWindowsProgramFilesPath(fs.realpathSync.native(asarPath))) {
       throw new Error('Windows 自动恢复以普通权限运行，无法更新 Program Files 中的 Antigravity。请以管理员身份手动应用补丁，或将 Antigravity 安装到当前用户可写的目录。');
     }
+    const probePath = path.join(path.dirname(asarPath), `.gravmate-write-probe-${crypto.randomUUID()}.tmp`);
     try {
-      fs.closeSync(fs.openSync(asarPath, 'r+'));
+      fs.writeFileSync(probePath, '');
+      fs.rmSync(probePath, { force: true });
     } catch (error) {
+      try { fs.rmSync(probePath, { force: true }); } catch {}
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'EACCES' || code === 'EPERM') {
         throw new Error('Windows 自动恢复无法写入 Antigravity 安装目录。请检查写入权限，或以管理员身份手动应用补丁。');
       }
-      if (code !== 'EBUSY' && code !== 'ETXTBSY') throw error;
+      throw error;
     }
     const target = installWindowsAutostart(nodePath, [
       opts.cliEntryPath,
@@ -333,6 +415,19 @@ export function installAutostart(opts: {
   }
 
   if (process.platform === 'linux') {
+    const { asarPath } = locateAntigravityApp(opts.appPath);
+    const probePath = path.join(path.dirname(asarPath), `.gravmate-write-probe-${crypto.randomUUID()}.tmp`);
+    try {
+      fs.writeFileSync(probePath, '');
+      fs.rmSync(probePath, { force: true });
+    } catch (error) {
+      try { fs.rmSync(probePath, { force: true }); } catch {}
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM') {
+        throw new Error('Linux 自动恢复（systemd --user）以普通用户权限运行，无法写入当前 Antigravity 安装目录（如 /opt 或 /usr/share）。请使用 sudo 手动应用补丁，或将 Antigravity 安装到当前用户可写的目录。');
+      }
+      throw error;
+    }
     removeLinuxUnit(LEGACY_SYSTEMD_UNIT_NAME);
     removeLinuxUnit(SYSTEMD_UNIT_NAME);
     const unitPath = getLinuxSystemdUnitPath();

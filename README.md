@@ -73,12 +73,12 @@
     <td align="center" width="50%">
       <img src="docs/images/desktop-manager.png" alt="GravMate 独立桌面管理器深色模式窗口" width="360" />
       <br />
-      <sub><strong>独立桌面端管理器（macOS / Windows）</strong><br />补丁状态与版本标识、一键应用 / 重启 / 还原、自动恢复与代理优化</sub>
+      <sub><strong>独立桌面端管理器（macOS / Windows）</strong><br />补丁状态与版本标识、一键应用 / 重启 / 还原、自动恢复</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/images/desktop-menu.png" alt="GravMate 菜单栏与系统托盘快捷菜单" width="260" />
       <br />
-      <sub><strong>菜单栏 / 系统托盘快捷菜单</strong><br />随时一键应用、重启、切换自动恢复与免 TUN 代理、检查更新</sub>
+      <sub><strong>菜单栏 / 系统托盘快捷菜单</strong><br />随时一键应用、重启、切换自动恢复与开机自启</sub>
     </td>
   </tr>
 </table>
@@ -130,9 +130,8 @@
 
 用量统计只读本地 SQLite 会话数据库 `~/.gemini/antigravity/conversations/*.db`，统计数据保留在本机。模型选择器保留原生模型与思考强度选项，并隐藏底部的用量和升级横幅。
 
-### 代理、备份与更新自动恢复
+### 备份与更新自动恢复
 
-- **自动代理优化**。在 macOS 和 Windows 读取系统代理，Linux 可通过代理环境变量提供配置。GravMate 会把代理传给 Antigravity 的语言服务子进程，无需为此启用系统级 TUN。切换设置后需重启 Antigravity。
 - **备份与无损还原**。自动探测安装位置。首次应用时备份原始 `app.asar`，还原前校验 SHA-256，并兼容旧版备份清单。
 - **更新后自动恢复**。启用 `autostart` 后，监听器等 Antigravity 退出再重新应用被更新覆盖的补丁。支持 macOS LaunchAgent、Windows 计划任务和 Linux 用户级 systemd。
 
@@ -156,7 +155,7 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 
 - **macOS（Apple 芯片 / Intel，macOS 13+）**：打开对应架构的 DMG，将 **GravMate** 拖入「应用程序」，从菜单栏打开管理器，可应用补丁、还原原版、重启 Antigravity、开启更新自动恢复以及一键检查 GravMate 更新。
   - **首次使用权限说明**：macOS 修改 `/Applications/Antigravity.app` 需要应用管理权限，请在 **系统设置 → 隐私与安全 → App 管理** 中开启 **GravMate** 的开关（使用 npm CLI 时则开启对应终端应用的开关）。
-- **Windows（x64 / ARM64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。左键打开面板，右键可应用或还原补丁、刷新状态、切换自动恢复与代理优化、检查更新，或退出管理器。
+- **Windows（x64 / ARM64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。点击托盘图标可打开快捷菜单，快速打开主界面、安装补丁、重启应用、切换自动恢复，或退出管理器。
 - **Linux（x64 / ARM64）**：下载或构建便携包（`.tar.xz`），解压后运行 `./gravmate.sh`。已安装 `zenity` 时显示图形菜单（支持检查更新），否则使用终端菜单。
 
 > 从 CLI 切换过来时，如已启用后台监听，请先执行 `gravmate autostart uninstall`。
@@ -189,9 +188,8 @@ npm run gravmate -- status
 # 3. 备份并应用补丁（这里选用简体中文）
 npm run gravmate -- apply --locale zh-CN
 
-# 4. 修改词典或代码后，同步运行时并重新应用补丁
+# 4. 修改词典或代码后，一键同步最新本地补丁（有本地签名密钥时重启 Antigravity 即可生效，无需重新 apply）
 npm run sync
-npm run gravmate -- apply
 
 # 5. 无损还原原始应用
 npm run gravmate -- restore
@@ -285,14 +283,18 @@ packages/
 # 类型检查、构建、单元测试与同步运行时
 npm run typecheck && npm run build && npm test && npm run sync
 
-# 打包 npm 包到 .tmp/npm-dist/gravmate-1.1.2.tgz
+# 打包 npm 包到 .tmp/npm-dist/gravmate-1.2.0.tgz
 npm run pack:cli
 
 # 分别构建 macOS (arm64 / x64) / Windows / Linux 客户端到 .tmp/desktop-dist/
-npm run build:desktop
-npm run build:desktop:x64
+npm run build:desktop:mac
+npm run build:desktop:mac:x64
 npm run build:desktop:win
 npm run build:desktop:linux
+
+# 本地测试可追加 :debug 后缀（输出 *-debug.*，不参与发布）
+npm run build:desktop:mac:debug
+npm run build:desktop:win:debug
 
 # 或一次性构建全平台安装包
 npm run build:desktop:all
@@ -303,10 +305,10 @@ npm run build:locales
 
 桌面产物位于 `.tmp/desktop-dist/`，均包含 Node.js 运行时和构建好的补丁。
 
-- macOS（Apple 芯片）：`GravMate-1.1.2-macOS-arm64.dmg`
-- macOS（Intel）：`GravMate-1.1.2-macOS-x64.dmg`
-- Windows：`GravMate-1.1.2-Windows-x64-Setup.exe`
-- Linux：`GravMate-1.1.2-Linux-x64.tar.xz` / `GravMate-1.1.2-Linux-arm64.tar.xz`
+- macOS（Apple 芯片）：`GravMate-1.2.0-macOS-arm64.dmg`
+- macOS（Intel）：`GravMate-1.2.0-macOS-x64.dmg`
+- Windows：`GravMate-1.2.0-Windows-x64-Setup.exe`
+- Linux：`GravMate-1.2.0-Linux-x64.tar.xz` / `GravMate-1.2.0-Linux-arm64.tar.xz`
 
 ## 开源协议
 

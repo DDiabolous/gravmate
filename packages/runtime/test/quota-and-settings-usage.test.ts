@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import vm from 'node:vm';
 import { fetchMainWorldSnapshot } from '../src/bridge/main-world.ts';
+import { installEmptyProjectSidebar } from '../src/bridge/empty-project-sidebar.ts';
 import { SettingsUsageInjector } from '../src/ui/settings-usage.ts';
 
 describe('main-world quota bridge (Antigravity 2.39+)', () => {
@@ -351,6 +352,118 @@ describe('SettingsUsageInjector Models page layout pinning (Antigravity 2.39+)',
       (globalThis as Record<string, unknown>).document = prevDocument;
       (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
       (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    }
+  });
+});
+
+describe('installEmptyProjectSidebar', () => {
+  it('keeps projects visible when all their conversations are archived', () => {
+    let renderedItems: Array<{ id: string; type: string; label?: string }> = [];
+    const nativeSidebar = (props: { items: Array<{ id: string; type: string; label?: string }> }) => {
+      renderedItems = props.items;
+      return null;
+    };
+
+    const virtualizer = {
+      getVirtualItems: () => [],
+      options: {
+        onChange: () => {
+          // Simulate React re-rendering the patched fiber with the sidebar props
+          (sidebarFiber.type as unknown as (p: unknown) => unknown)(sidebarFiber.memoizedProps);
+        },
+      },
+    };
+
+    const sidebarFiber: Record<string, unknown> = {
+      tag: 0,
+      elementType: nativeSidebar,
+      type: nativeSidebar,
+      return: null,
+      memoizedState: { memoizedState: virtualizer, next: null },
+      memoizedProps: {
+        surface: 'sidebar',
+        subtitleContext: { groupBy: 'project' },
+        items: [
+          { type: 'section-header', id: 'main-section-header', title: 'Projects', isCollapsed: false },
+          { type: 'header', id: 'header-active-proj', label: 'ActiveProj', count: 1, isCollapsed: false },
+        ],
+        customHeaderRenderer: (item: { id: string }) => ({ props: { projectId: item.id.replace(/^header-/, '') } }),
+        onToggleSectionHeader: () => {},
+      },
+    };
+
+    const fakeList = { isConnected: true } as unknown as Element;
+    const prevDocument = (globalThis as Record<string, unknown>).document;
+    const prevMO = (globalThis as Record<string, unknown>).MutationObserver;
+    const prevRAF = (globalThis as Record<string, unknown>).requestAnimationFrame;
+    const prevCAF = (globalThis as Record<string, unknown>).cancelAnimationFrame;
+
+    const rafQueue: Array<() => void> = [];
+    (globalThis as Record<string, unknown>).document = {
+      body: {},
+      querySelector: (sel: string) => (sel === '[data-testid="conversation-list-sidebar"]' ? fakeList : null),
+    };
+    (globalThis as Record<string, unknown>).MutationObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    (globalThis as Record<string, unknown>).requestAnimationFrame = (cb: () => void) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    };
+    (globalThis as Record<string, unknown>).cancelAnimationFrame = () => {};
+
+    try {
+      installEmptyProjectSidebar(
+        () => sidebarFiber as never,
+        () => [
+          {
+            core: {
+              projectManagementService: {
+                projectsStateProvider: {
+                  getState: () => [
+                    { project: { id: 'active-proj', name: 'ActiveProj' } },
+                    { project: { id: 'all-archived-proj', name: 'AllArchivedProj' } },
+                    { project: { id: 'truly-empty-proj', name: 'TrulyEmptyProj' } },
+                  ],
+                },
+                projectListStateProvider: {
+                  getState: () => ({ projectIds: ['active-proj', 'all-archived-proj', 'truly-empty-proj'] }),
+                },
+              },
+            },
+          },
+          {
+            store: {
+              getState: () => ({
+                trajectorySummaries: {
+                  hasLoadedInitialSummaries: true,
+                  summaries: {
+                    c1: { trajectoryMetadata: { projectId: 'active-proj' }, annotations: { archived: false } },
+                    c2: { trajectoryMetadata: { projectId: 'all-archived-proj' }, annotations: { archived: true } },
+                  },
+                  externalSummaries: {},
+                },
+              }),
+              subscribe: () => () => {},
+            },
+          },
+        ],
+      );
+
+      while (rafQueue.length > 0) rafQueue.shift()?.();
+
+      const headerIds = renderedItems.filter((i) => i.type === 'header').map((i) => i.id);
+      assert.deepEqual(headerIds, [
+        'header-active-proj',
+        'header-all-archived-proj',
+        'header-truly-empty-proj',
+      ]);
+    } finally {
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).MutationObserver = prevMO;
+      (globalThis as Record<string, unknown>).requestAnimationFrame = prevRAF;
+      (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCAF;
     }
   });
 });

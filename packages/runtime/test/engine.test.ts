@@ -37,6 +37,8 @@ class FakeComment extends FakeNode {
 class FakeElement extends FakeNode {
   readonly tagName: string;
   readonly childNodes: FakeNode[] = [];
+  readonly attrs = new Map<string, string>();
+  shadowRoot: FakeShadowRoot | null = null;
 
   constructor(tagName = 'DIV') {
     super(1);
@@ -63,19 +65,53 @@ class FakeElement extends FakeNode {
     return this;
   }
 
-  closest(_selector: string): Element | null {
+  closest(selector: string): Element | null {
+    let cur: FakeElement | null = this;
+    while (cur) {
+      if (cur.matches(selector)) return cur as unknown as Element;
+      cur = cur.parentElement;
+    }
     return null;
   }
 
-  matches(_selector: string): boolean {
+  matches(selector: string): boolean {
+    const parts = selector.split(',').map((s) => s.trim()).filter(Boolean);
+    for (const part of parts) {
+      if (part === '[data-markdown-root]' && this.attrs.has('data-markdown-root')) return true;
+      const eq = /^\[([^=\]]+)="([^"]*)"\]$/.exec(part);
+      if (eq && this.attrs.get(eq[1]!) === eq[2]) return true;
+      if (part.toUpperCase() === this.tagName) return true;
+    }
     return false;
   }
 
-  getAttribute(_name: string): string | null {
-    return null;
+  getAttribute(name: string): string | null {
+    return this.attrs.get(name) ?? null;
   }
 
-  setAttribute(_name: string, _value: string): void {}
+  setAttribute(name: string, value: string): void {
+    this.attrs.set(name, value);
+  }
+}
+
+class FakeShadowRoot extends FakeNode {
+  readonly host: FakeElement;
+  readonly childNodes: FakeNode[] = [];
+
+  constructor(host: FakeElement) {
+    super(11);
+    this.host = host;
+  }
+
+  append(...nodes: FakeNode[]): this {
+    for (const node of nodes) {
+      const prev = this.childNodes[this.childNodes.length - 1];
+      if (prev) prev.nextSibling = node;
+      node.parentElement = null;
+      this.childNodes.push(node);
+    }
+    return this;
+  }
 }
 
 function installFakeDomGlobals() {
@@ -98,11 +134,16 @@ function installFakeDomGlobals() {
     FILTER_REJECT: 2,
   };
   (globalThis as Record<string, unknown>).document = {
-    createTreeWalker(root: FakeElement) {
+    createTreeWalker(
+      root: FakeElement | FakeShadowRoot,
+      _whatToShow?: number,
+      filter?: { acceptNode: (node: FakeNode) => number },
+    ) {
       const list: FakeNode[] = [];
-      const collect = (el: FakeElement) => {
+      const collect = (el: FakeElement | FakeShadowRoot) => {
         for (const child of el.childNodes) {
           if (child.nodeType === 1 || child.nodeType === 3) {
+            if (filter && filter.acceptNode(child) === 2) continue;
             list.push(child);
             if (child instanceof FakeElement) collect(child);
           }
@@ -240,6 +281,88 @@ describe('I18nEngine composite text & standalone guard', () => {
 
       engine.setEnabled(false);
       assert.equal(shimmer.textContent, 'Working');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('translates archived-conversation toasts mounted outside body or inside open shadow roots while skipping head', () => {
+    const cleanup = installFakeDomGlobals();
+    try {
+      const html = new FakeElement('HTML');
+      const head = new FakeElement('HEAD').append(
+        new FakeElement('TITLE').append(new FakeText('Conversation Archived')),
+      );
+      const body = new FakeElement('BODY');
+
+      const portalToast = new FakeElement('DIV');
+      const portalTitle = new FakeElement('DIV').append(new FakeText('Conversation Archived'));
+      const portalBody = new FakeElement('DIV').append(
+        new FakeText('View archived in the sidebar ('),
+        new FakeElement('SVG'),
+        new FakeText(' Customize Sidebar).'),
+      );
+      const portalUndo = new FakeElement('BUTTON').append(new FakeText('Undo'));
+      portalToast.append(portalTitle, portalBody, portalUndo);
+
+      const shadowHost = new FakeElement('DIV');
+      const shadowRoot = new FakeShadowRoot(shadowHost);
+      const shadowTitle = new FakeElement('DIV').append(new FakeText('Conversation Archived'));
+      const shadowUndo = new FakeElement('BUTTON').append(new FakeText('Undo'));
+      shadowRoot.append(shadowTitle, shadowUndo);
+      shadowHost.shadowRoot = shadowRoot;
+      body.append(shadowHost);
+
+      html.append(head, body, portalToast);
+
+      const engine = new I18nEngine(new TextMatcher(zhCN));
+      engine.rescan(html as unknown as Node);
+
+      assert.equal(head.textContent, 'Conversation Archived');
+      assert.equal(portalTitle.textContent, '会话已归档');
+      assert.equal(portalBody.textContent, '在侧边栏中查看已归档会话（ 自定义侧边栏）。');
+      assert.equal(portalUndo.textContent, '撤销');
+      assert.equal(shadowTitle.textContent, '会话已归档');
+      assert.equal(shadowUndo.textContent, '撤销');
+
+      engine.setEnabled(false);
+      assert.equal(portalTitle.textContent, 'Conversation Archived');
+      assert.equal(portalBody.textContent, 'View archived in the sidebar ( Customize Sidebar).');
+      assert.equal(portalUndo.textContent, 'Undo');
+      assert.equal(shadowTitle.textContent, 'Conversation Archived');
+      assert.equal(shadowUndo.textContent, 'Undo');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('translates [data-markdown-root] inside toasts while still skipping chat markdown replies', () => {
+    const cleanup = installFakeDomGlobals();
+    try {
+      const root = new FakeElement('DIV');
+
+      const toast = new FakeElement('DIV');
+      toast.setAttribute('role', 'status');
+      const toastTitleMd = new FakeElement('DIV');
+      toastTitleMd.setAttribute('data-markdown-root', '');
+      toastTitleMd.append(new FakeText('Project deleted'));
+      const toastDescMd = new FakeElement('DIV');
+      toastDescMd.setAttribute('data-markdown-root', '');
+      toastDescMd.append(new FakeText('Conversation Archived'));
+      toast.append(toastTitleMd, toastDescMd);
+
+      const chatMd = new FakeElement('DIV');
+      chatMd.setAttribute('data-markdown-root', '');
+      chatMd.append(new FakeText('Conversation Archived'));
+
+      root.append(toast, chatMd);
+
+      const engine = new I18nEngine(new TextMatcher(zhCN));
+      engine.rescan(root as unknown as Node);
+
+      assert.equal(toastTitleMd.textContent, '项目已删除');
+      assert.equal(toastDescMd.textContent, '会话已归档');
+      assert.equal(chatMd.textContent, 'Conversation Archived');
     } finally {
       cleanup();
     }

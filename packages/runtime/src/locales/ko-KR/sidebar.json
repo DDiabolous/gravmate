@@ -276,5 +276,6 @@
   "Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.": "메시지를 보내면 대화가 자동으로 고정됩니다. 필요에 따라 고정을 해제하여 '고정됨' 목록을 깔끔하게 유지하세요.",
   "Are you sure you want to delete the": "정말 삭제하시겠습니까:",
   "This will permanently delete": "이 작업은 내부의",
-  "within it.": "을(를) 영구적으로 삭제합니다."
+  "within it.": "을(를) 영구적으로 삭제합니다.",
+  "Project deleted": "프로젝트가 삭제되었습니다"
 }

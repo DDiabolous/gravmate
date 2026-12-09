@@ -119,6 +119,12 @@ public static class GravMateRestartManager {
       if ($wait.Elapsed.TotalSeconds -ge 15) { throw '等待 Antigravity 退出超时。请保存工作并退出应用后重试。' }
       Start-Sleep -Milliseconds 250
     }
+    Start-Sleep -Milliseconds 500
+  }
+
+  if ($env:GRAVMATE_RESTART_REOPEN -eq '0') {
+    if ($running.Count -gt 0) { 'stopped' } else { 'not-running' }
+    return
   }
 
   if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Antigravity 安装已变更，请刷新安装状态后重试。' }
@@ -146,7 +152,7 @@ public static class GravMateRestartManager {
 }
 `;
 
-export function restartAntigravityOnWindows(appPath?: string): { restarted: boolean } {
+function runWindowsLifecycleScript(appPath: string | undefined, reopen: boolean): string {
   if (process.platform !== 'win32') {
     throw new Error('此重启命令目前仅支持 Windows。');
   }
@@ -163,19 +169,73 @@ export function restartAntigravityOnWindows(appPath?: string): { restarted: bool
   const systemDir = process.arch === 'ia32' && process.env.PROCESSOR_ARCHITEW6432 ? 'Sysnative' : 'System32';
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', systemDir, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   try {
-    const output = execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    return execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
       encoding: 'utf8', windowsHide: true, timeout: 90_000, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GRAVMATE_RESTART_TARGET: resolvedExe, GRAVMATE_RESTART_MUTEX: `Local\\GravMateRestart-${restartKey}` },
+      env: {
+        ...process.env,
+        GRAVMATE_RESTART_TARGET: resolvedExe,
+        GRAVMATE_RESTART_MUTEX: `Local\\GravMateRestart-${restartKey}`,
+        GRAVMATE_RESTART_REOPEN: reopen ? '1' : '0',
+      },
     }).trim();
-    if (output !== 'restarted' && output !== 'opened') throw new Error('未收到 Antigravity 启动确认。');
-    return { restarted: output === 'restarted' };
   } catch (error) {
     const result = error as Error & { stderr?: string; code?: string };
-    if (result.code === 'ETIMEDOUT') throw new Error('重启 Antigravity 超时，请检查应用是否仍在运行。');
+    if (result.code === 'ETIMEDOUT') throw new Error(reopen ? '重启 Antigravity 超时，请检查应用是否仍在运行。' : '退出 Antigravity 超时，请手动退出应用后重试。');
     const cleanedStderr = (result.stderr || '')
       .replace(/^#<\s*CLIXML\s*\r?\n?/gm, '')
       .replace(/<Objs[\s\S]*?<\/Objs>/g, '')
       .trim();
     throw new Error(cleanedStderr || result.message);
+  }
+}
+
+export function stopAntigravityOnWindows(appPath?: string): { stopped: boolean } {
+  const output = runWindowsLifecycleScript(appPath, false);
+  if (output !== 'stopped' && output !== 'not-running') throw new Error('未收到 Antigravity 退出确认。');
+  return { stopped: output === 'stopped' };
+}
+
+export function restartAntigravityOnWindows(appPath?: string): { restarted: boolean } {
+  const output = runWindowsLifecycleScript(appPath, true);
+  if (output !== 'restarted' && output !== 'opened') throw new Error('未收到 Antigravity 启动确认。');
+  return { restarted: output === 'restarted' };
+}
+
+const LAUNCH_AGE_SCRIPT = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+$exe = $env:GRAVMATE_RESTART_TARGET
+$sessionId = (Get-Process -Id $PID).SessionId
+$procs = @(Get-Process -Name Antigravity -ErrorAction SilentlyContinue | Where-Object {
+  $_.SessionId -eq $sessionId -and -not $_.HasExited -and $_.Path -ieq $exe
+})
+if ($procs.Count -eq 0) { exit 0 }
+$newest = $procs | Sort-Object StartTime -Descending | Select-Object -First 1
+if ($newest -and $newest.StartTime) {
+  [Math]::Max(0, [int][Math]::Floor(((Get-Date) - $newest.StartTime).TotalSeconds))
+}
+`;
+
+export function getWindowsAntigravityLaunchAgeSeconds(appPath?: string): number | null {
+  if (process.platform !== 'win32') return null;
+  try {
+    const { asarPath } = locateAntigravityApp(appPath);
+    const exe = path.resolve(path.dirname(asarPath), '..', 'Antigravity.exe');
+    if (!fs.statSync(exe, { throwIfNoEntry: false })?.isFile()) return null;
+    const resolvedExe = fs.realpathSync.native(exe);
+    const systemDir = process.arch === 'ia32' && process.env.PROCESSOR_ARCHITEW6432 ? 'Sysnative' : 'System32';
+    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', systemDir, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const encoded = Buffer.from(LAUNCH_AGE_SCRIPT, 'utf16le').toString('base64');
+    const out = execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 15_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, GRAVMATE_RESTART_TARGET: resolvedExe },
+    }).trim();
+    if (!out) return null;
+    const secs = Number(out);
+    return Number.isFinite(secs) ? secs : null;
+  } catch {
+    return null;
   }
 }

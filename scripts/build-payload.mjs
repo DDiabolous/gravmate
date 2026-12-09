@@ -32,7 +32,6 @@ import { PAYLOAD_PUBLIC_KEYS, verifyManifest } from '../packages/cli/src/payload
 import { buildMainProcessAccountIpcSnippet } from '../packages/cli/src/account-switch-ipc.ts';
 import { buildMainProcessAppearanceIpcSnippet } from '../packages/cli/src/appearance-ipc.ts';
 import { buildMainProcessUsageIpcSnippet } from '../packages/cli/src/session-usage-ipc.ts';
-import { buildMainProcessProxyBootstrapSnippet } from '../packages/cli/src/network-proxy-ipc.ts';
 import {
   GEMINI_PET_BUILTIN_ACTIONS, GEMINI_PET_SHEET_DATA_URL, GEMINI_SPLASH_PORTRAIT_DATA_URL,
   GEMINI_THEME_BG_DARK_DATA_URL, GEMINI_THEME_BG_LIGHT_DATA_URL,
@@ -56,19 +55,17 @@ function keyIdOf(publicKey) {
   return sha256(publicKey.export({ type: 'spki', format: 'der' })).slice(0, 16);
 }
 
-function loadSigningKey(requireSignature) {
+function loadSigningKey() {
   const inline = process.env.PAYLOAD_SIGNING_KEY;
   if (inline && inline.trim()) return crypto.createPrivateKey(inline);
   const file = process.env.PAYLOAD_SIGNING_KEY_FILE;
   if (file) return crypto.createPrivateKey(fs.readFileSync(file, 'utf8'));
-  if (requireSignature) {
-    const defaultPaths = [
-      path.join(ROOT, '.payload-keys', 'primary.private.pem'),
-      path.join(os.homedir(), '.gravmate', 'signing-keys', 'primary.pem'),
-    ];
-    for (const localKey of defaultPaths) {
-      if (fs.existsSync(localKey)) return crypto.createPrivateKey(fs.readFileSync(localKey, 'utf8'));
-    }
+  const defaultPaths = [
+    path.join(ROOT, '.payload-keys', 'primary.private.pem'),
+    path.join(os.homedir(), '.gravmate', 'signing-keys', 'primary.pem'),
+  ];
+  for (const localKey of defaultPaths) {
+    if (fs.existsSync(localKey)) return crypto.createPrivateKey(fs.readFileSync(localKey, 'utf8'));
   }
   return null;
 }
@@ -110,7 +107,8 @@ async function main() {
   }
 
   const mainModules = {
-    proxy: buildMainProcessProxyBootstrapSnippet(),
+    // Keep a no-op stub so existing v1.1.2 loaders (which expect main/proxy.cjs) remain compatible.
+    proxy: '/* proxy optimization removed */\n',
     account: buildMainProcessAccountIpcSnippet(),
     usage: buildMainProcessUsageIpcSnippet(),
     appearance: buildMainProcessAppearanceIpcSnippet(true),
@@ -164,11 +162,12 @@ async function main() {
   }
 
   const now = new Date();
+  const shanghaiNow = new Date(now.getTime() + 8 * 60 * 60 * 1000);
   const payloadVersion =
     process.env.PAYLOAD_VERSION ||
-    `${now.getUTCFullYear()}.${pad(now.getUTCMonth() + 1)}.${pad(now.getUTCDate())}.${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}`;
+    `${shanghaiNow.getUTCFullYear()}.${pad(shanghaiNow.getUTCMonth() + 1)}.${pad(shanghaiNow.getUTCDate())}.${pad(shanghaiNow.getUTCHours())}${pad(shanghaiNow.getUTCMinutes())}`;
   const seq = process.env.PAYLOAD_SEQ === undefined
-    ? (baseline ? 0 : Math.floor(now.getTime() / 1000))
+    ? Math.floor(now.getTime() / 1000)
     : Number(process.env.PAYLOAD_SEQ);
   if (!Number.isSafeInteger(seq) || seq < 0 || (!baseline && seq === 0)) {
     throw new Error('PAYLOAD_SEQ must be a valid positive sequence for remote releases');
@@ -193,7 +192,7 @@ async function main() {
   fs.writeFileSync(path.join(outDir, 'manifest.json'), manifestBytes);
 
   // 4) sign
-  const key = loadSigningKey(requireSignature);
+  const key = loadSigningKey();
   if (requireSignature && !key) {
     throw new Error('Set PAYLOAD_SIGNING_KEY or PAYLOAD_SIGNING_KEY_FILE, or place the local key at .payload-keys/primary.private.pem.');
   }

@@ -14,7 +14,7 @@
   </p>
 </div>
 
-面向 **Antigravity 2.0** 的全能增强伴侣：多语言本地化与词典热更新、多账号免重启切换、视觉主题、互动宠物伴侣、免 TUN 自动代理优化与本地用量统计仪表盘。使用前需安装 Node.js 22 或更高版本。
+面向 **Antigravity 2.0** 的全能增强伴侣：多语言本地化与词典热更新、多账号免重启切换、视觉主题、互动宠物伴侣与本地用量统计仪表盘。使用前需安装 Node.js 22 或更高版本。
 
 ## 安装与使用
 
@@ -85,7 +85,7 @@ npm run gravmate -- apply
 - **视觉主题**：内置五套浅色／深色主题（Gemini 星耀、幻彩极光、浅樱柔雾、静谧森屿、琥珀暖阳）与顶栏调色盘快捷入口，可预览启动动画或导入自定义主题 ZIP。
 - **互动宠物**：Gemini 会在任务进行时切换动作和气泡，也可喂可乐、喂薯片或摸摸头。支持输入框上沿和桌面悬浮两种模式，可导入宠物 ZIP，或同步兼容的本地 Codex 宠物。
 - **本地用量与双配额环**：输入框展示上下文占用，回复旁展示本轮 token 与耗时，「设置 → 模型与用量」展示 26 周活跃及分模型用量；侧边栏底部以紧凑双配额环展示 5 小时与每周配额。
-- **代理与补丁管理**：语言服务可跟随系统代理，无需系统级 TUN。首次应用时备份原始应用，支持校验还原，以及 Antigravity 更新后自动恢复补丁。
+- **备份与补丁管理**：首次应用时备份原始应用，支持校验还原，以及 Antigravity 更新后自动恢复补丁。
 
 ### 常用管理命令
 
@@ -112,7 +112,7 @@ gravmate autostart uninstall            # 还原原版前先停止监听
 
 ## English
 
-An all-in-one companion for **Antigravity 2.0**: multi-language UI localization with hot-updated dictionaries, zero-restart multi-account switching, visual themes, an interactive pet companion, TUN-free automatic system proxy propagation, and a local usage analytics dashboard. Requires Node.js 22 or later.
+An all-in-one companion for **Antigravity 2.0**: multi-language UI localization with hot-updated dictionaries, zero-restart multi-account switching, visual themes, an interactive pet companion, and a local usage analytics dashboard. Requires Node.js 22 or later.
 
 ### Install & Quick Start
 
@@ -175,7 +175,7 @@ npm run gravmate -- apply
 - **Themes**: five light/dark themes (Gemini Starlight, Soft Aurora, Sakura, Sage Mist, Amber Glow) plus a header palette shortcut and default appearance. Preview startup animations or import a custom theme ZIP.
 - **Interactive Pets**: Gemini reacts to tasks in progress and can drink cola, eat chips, or respond to a head pat. Switch between the composer and a floating desktop window, sync compatible local Codex pets, or import a pet ZIP.
 - **Local Usage & Dual Quota Rings**: see context use at the composer and per-turn tokens and timing on replies. **Settings → Models & Usage** shows a 26-week activity view and per-model usage. The sidebar footer displays compact dual quota rings for 5-hour and weekly quotas.
-- **Proxy and Patch Management**: forward proxy settings to Antigravity’s language service without system-wide TUN. Back up and verify the original app, restore it when needed, or automatically reapply the patch after updates.
+- **Backup and Patch Management**: back up and verify the original app on first apply, restore it when needed, or automatically reapply the patch after updates.
 
 ### Common Commands
 

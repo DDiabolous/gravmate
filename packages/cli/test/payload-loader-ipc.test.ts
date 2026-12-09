@@ -76,6 +76,8 @@ function publish(map: Map<string, Buffer>, p: BuiltPayload, tag: string): void {
 
 function startLoader(opts: { home: string; publicKeys: string[]; net: Map<string, Buffer> }) {
   process.env.GRAVMATE_HOME_DIR = opts.home;
+  delete process.env.GRAVMATE_DEV_RUNTIME_PATH;
+  delete process.env.GRAVMATE_DISABLE_PAYLOAD_UPDATE;
   const on = new Map<string, (...a: unknown[]) => void>();
   const handle = new Map<string, (...a: unknown[]) => unknown>();
   const sent: Array<{ channel: string; payload: unknown }> = [];
@@ -107,7 +109,7 @@ function startLoader(opts: { home: string; publicKeys: string[]; net: Map<string
     setInterval: () => ({ unref() {} }),
     fetch: async (url: string) => {
       requested.push(url);
-      const body = opts.net.get(url);
+      const body = opts.net.get(url) ?? opts.net.get(url.split('?')[0]!);
       if (!body) return { ok: false };
       return { ok: true, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.length) };
     },
@@ -350,10 +352,11 @@ test('atomic update and manual rollback switch runtime and native menu together'
     assert.equal((await fallback.check()).updated, true);
     assert.equal(fallback.runtime(), '/*baseline*/');
     assert.equal(fallback.status().pendingRestart, true);
-    assert.deepEqual(fallback.requested, [
+    assert.deepEqual(fallback.requested.map((u) => u.split('?')[0]), [
       `${ROOT}/payload-latest/latest.json`,
       `${ROOT}/payload-latest/latest.json`,
     ]);
+    assert.ok(fallback.requested.every((u) => /\?t=\d+$/.test(u)));
     assert.deepEqual(await fallback.check(), { updated: false, reason: 'up-to-date' });
     fallback.restore();
   } finally {
@@ -459,4 +462,37 @@ test('preload Loader is a no-op (and never throws) when the main process has no 
   const g: Record<string, unknown> = {};
   g.globalThis = g;
   assert.doesNotThrow(() => new Function('require', 'globalThis', snippet)(() => fakeElectron, g));
+});
+
+test('newer baseline takes precedence over stale cached cloud payload and refuses downgrade', async () => {
+  const { home, key, net } = setup();
+  try {
+    // 1. Download cloud payload v2 (seq=200)
+    const cloudOld = buildPayload(key.privateKeyPem, '2026.12.09.0234', 200, '/* old cloud */');
+    publish(net, cloudOld, 'payload-v2026.12.09.0234');
+    const first = startLoader({ home, publicKeys: [key.publicKeyPem], net });
+    const updateRes = await first.check();
+    assert.equal(updateRes.updated, true);
+    first.restore();
+
+    // 2. Replace baseline with a newer local/bundled baseline (seq=500)
+    const newerBaseline = buildPayload(key.privateKeyPem, '2026.12.09.1436', 500, '/* newer baseline */');
+    writeDir(path.join(home, 'payload', 'baseline'), newerBaseline);
+
+    // 3. Restarting should load the newer baseline instead of the stale cloud payload
+    const second = startLoader({ home, publicKeys: [key.publicKeyPem], net });
+    try {
+      assert.equal(second.runtime(), '/* newer baseline */');
+      assert.equal(second.status().running?.version, '2026.12.09.1436');
+
+      // 4. Checking against the older cloud feed refuses downgrade
+      const checkOld = await second.check();
+      assert.equal(checkOld.updated, false);
+      assert.equal(checkOld.reason, 'older-than-seen');
+    } finally {
+      second.restore();
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

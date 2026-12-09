@@ -125,7 +125,7 @@ export function uninstallWindowsAutostart(): boolean {
       $source = [IO.File]::ReadAllText($script)
       if ($source -match '(?m)^sh\.Run "(.*)", 0, (?:True|False)\r?$') {
         $command = $Matches[1].Replace('""', '"')
-        if ($command -notmatch '^"[^"]+"\s+"[^"]+"\s+"?watch"?\s+.*--locale') { continue }
+        if ($command -notmatch '^"[^"]+"\s+"[^"]+"\s+"?watch"?(?:\s+|$)') { continue }
         # Node's previous direct launch omitted quotes around arguments without spaces.
         $tokens = [regex]::Matches($command, '"[^"]*"|[^\s"]+') | ForEach-Object {
           if ($_.Value -match '^"([^"\s]+)"$') {

@@ -14,7 +14,10 @@ export const PAYLOAD_CHECK_CHANNEL = 'gravmate:payload-check';
 export const PAYLOAD_ROLLBACK_CHANNEL = 'gravmate:payload-rollback';
 export const PAYLOAD_RESTART_CHANNEL = 'gravmate:payload-restart';
 
-export const DEFAULT_PAYLOAD_RELEASE_ROOTS = ['https://github.com/DDiabolous/gravmate/releases/download'];
+export const DEFAULT_PAYLOAD_RELEASE_ROOTS = [
+  'https://ddiabolous.github.io/gravmate',
+  'https://github.com/DDiabolous/gravmate/releases/download',
+];
 
 export interface PayloadLoaderSnippetOptions {
   publicKeys?: string[];
@@ -263,10 +266,12 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
           candidates.push({ version: slot.version, dir: pathMod.join(versionsDir(), slot.version), source: 'cloud' });
         }
       }
+      const base = getVerifiedBaseline();
+      const minAllowedSeq = Math.max(state.minSeq || 0, base?.manifest.seq || 0);
       for (const cand of candidates) {
         const loaded = loadDir(cand.dir);
         if (!loaded || loaded.manifest.payloadVersion !== cand.version ||
-            loaded.manifest.seq < (state.minSeq || 0)) continue;
+            loaded.manifest.seq < minAllowedSeq) continue;
         if (!state.boot || state.boot.version !== cand.version) state.boot = { version: cand.version, attempts: 0 };
         if (state.boot.attempts >= MAX_BOOT_ATTEMPTS) {
           state.bad = (state.bad || []).concat(cand.version);
@@ -278,7 +283,6 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
         saveState();
         return { version: cand.version, source: 'cloud', seq: loaded.manifest.seq, runtimeSource: loaded.runtimeSource, json: loaded.json, main: loaded.main, dir: loaded.dir, manifest: loaded.manifest };
       }
-      const base = getVerifiedBaseline();
       if (base) {
         return { version: base.manifest.payloadVersion, source: 'baseline', seq: base.manifest.seq, runtimeSource: base.runtimeSource, json: base.json, main: base.main };
       }
@@ -524,16 +528,17 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
       inFlight = withUpdateLock(async () => {
         try {
           state = readJson(statePath()) || state;
-          const pointerBuf = await fetchFromRoots('payload-latest/latest.json', MAX_MANIFEST_BYTES * 2, MANIFEST_TIMEOUT_MS);
+          const cacheBuster = '?t=' + Date.now();
+          const pointerBuf = await fetchFromRoots('payload-latest/latest.json' + cacheBuster, MAX_MANIFEST_BYTES * 2, MANIFEST_TIMEOUT_MS);
           let pointer;
           try { pointer = JSON.parse(pointerBuf.toString('utf8')); } catch {}
           const tag = pointer?.tag;
           if (typeof tag !== 'string' || !TAG_RE.test(tag)) return fail(pointerBuf ? 'invalid-pointer' : 'fetch-failed');
           // Older feeds published manifest and signature as separate assets.
           const manifestBytes = typeof pointer.manifest === 'string' ? Buffer.from(pointer.manifest, 'base64')
-            : await fetchFromRoots('payload-latest/latest-manifest.json', MAX_MANIFEST_BYTES, MANIFEST_TIMEOUT_MS);
+            : await fetchFromRoots('payload-latest/latest-manifest.json' + cacheBuster, MAX_MANIFEST_BYTES, MANIFEST_TIMEOUT_MS);
           const sigText = typeof pointer.signature === 'string' ? pointer.signature
-            : (await fetchFromRoots('payload-latest/latest-manifest.json.sig', 8192, MANIFEST_TIMEOUT_MS))?.toString('utf8');
+            : (await fetchFromRoots('payload-latest/latest-manifest.json.sig' + cacheBuster, 8192, MANIFEST_TIMEOUT_MS))?.toString('utf8');
           if (!manifestBytes || !sigText || manifestBytes.length > MAX_MANIFEST_BYTES || sigText.length > 8192) return fail('fetch-failed');
           const res = verifyManifestBytes(manifestBytes, sigText);
           if (!res.ok) return fail(res.reason);

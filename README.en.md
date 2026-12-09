@@ -73,12 +73,12 @@
     <td align="center" width="50%">
       <img src="docs/images/desktop-manager.png" alt="GravMate Standalone Desktop Manager in Dark Mode" width="360" />
       <br />
-      <sub><strong>Standalone Desktop Manager (macOS / Windows)</strong><br />Patch status &amp; version badge, one-click apply / restart / restore, auto-heal &amp; proxy</sub>
+      <sub><strong>Standalone Desktop Manager (macOS / Windows)</strong><br />Patch status &amp; version badge, one-click apply / restart / restore, and auto-heal</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/images/desktop-menu.png" alt="GravMate Menu Bar &amp; System Tray Quick Menu" width="260" />
       <br />
-      <sub><strong>Menu Bar / System Tray Quick Menu</strong><br />Quick apply, restart, toggle auto-heal &amp; TUN-free proxy, or check for updates</sub>
+      <sub><strong>Menu Bar / System Tray Quick Menu</strong><br />Quick apply, restart, and toggle auto-heal or launch at login</sub>
     </td>
   </tr>
 </table>
@@ -130,9 +130,8 @@ A custom ZIP theme can bundle a startup image or video, separate light and dark 
 
 Usage analytics read the local SQLite conversation database at `~/.gemini/antigravity/conversations/*.db`. Usage data stays on the device. The model picker keeps its native model and reasoning controls while hiding the footer’s usage and upgrade banners.
 
-### Proxy, backups, and recovery after updates
+### Backups and recovery after updates
 
-- **Automatic proxy forwarding.** GravMate reads system proxy settings on macOS and Windows, or proxy environment variables on Linux. It passes the proxy to Antigravity’s language service without requiring system-wide TUN. Restart Antigravity after changing the setting.
 - **Backup and restore.** GravMate locates Antigravity automatically, backs up the original `app.asar` the first time you apply the patch, and verifies its SHA-256 before restoring. It also recognizes backup manifests from older releases.
 - **Reapply after updates.** With `autostart` enabled, the watcher reapplies a patch replaced by an Antigravity update once the app exits. It uses LaunchAgent on macOS, Task Scheduler on Windows, and user-level systemd on Linux.
 
@@ -156,7 +155,7 @@ Check [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) for pub
 
 - **macOS (Apple silicon / Intel, macOS 13+)**. Open the DMG for your architecture and drag **GravMate** to Applications. Use the menu bar manager to apply or restore the patch, restart Antigravity, enable automatic re-patching, or check for GravMate updates.
   - **macOS permission note**: Modifying `/Applications/Antigravity.app` requires App Management permission. Enable **GravMate** (or your Terminal app when using the CLI) under **System Settings → Privacy & Security → App Management**.
-- **Windows (x64 / ARM64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Left-click to reopen it, or right-click to apply or restore a patch, refresh status, toggle recovery or proxy forwarding, check for updates, or quit.
+- **Windows (x64 / ARM64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Click the tray icon to open the quick menu to open the main window, install the patch, restart Antigravity, toggle recovery, or quit.
 - **Linux (x64 / ARM64)**. Download or build and unpack the portable `.tar.xz` archive, then run `./gravmate.sh`. It opens a graphical menu (with update check) if `zenity` is available, or a terminal menu otherwise.
 
 ### Option 2: npm Package
@@ -187,9 +186,8 @@ npm run gravmate -- status
 # 3. Back up and apply the patch (using Simplified Chinese here)
 npm run gravmate -- apply --locale zh-CN
 
-# 4. Sync runtime after local changes and re-apply
+# 4. Sync the latest local payload after changes (with a local signing key, just restart Antigravity without re-applying)
 npm run sync
-npm run gravmate -- apply
 
 # 5. Restore original Antigravity app losslessly
 npm run gravmate -- restore
@@ -281,14 +279,18 @@ packages/
 # Typecheck, build, test, and sync runtime
 npm run typecheck && npm run build && npm test && npm run sync
 
-# Pack npm tarball to .tmp/npm-dist/gravmate-1.1.2.tgz
+# Pack npm tarball to .tmp/npm-dist/gravmate-1.2.0.tgz
 npm run pack:cli
 
 # Build macOS (arm64 / x64) / Windows / Linux standalone clients to .tmp/desktop-dist/
-npm run build:desktop
-npm run build:desktop:x64
+npm run build:desktop:mac
+npm run build:desktop:mac:x64
 npm run build:desktop:win
 npm run build:desktop:linux
+
+# Local test builds support the :debug suffix (outputs *-debug.*, excluded from release)
+npm run build:desktop:mac:debug
+npm run build:desktop:win:debug
 
 # Or build all platform installers at once
 npm run build:desktop:all
@@ -299,10 +301,10 @@ npm run build:locales
 
 Desktop packages are written to `.tmp/desktop-dist/` and include Node.js and the built patch.
 
-- macOS (Apple silicon): `GravMate-1.1.2-macOS-arm64.dmg`
-- macOS (Intel): `GravMate-1.1.2-macOS-x64.dmg`
-- Windows: `GravMate-1.1.2-Windows-x64-Setup.exe`
-- Linux: `GravMate-1.1.2-Linux-x64.tar.xz` / `GravMate-1.1.2-Linux-arm64.tar.xz`
+- macOS (Apple silicon): `GravMate-1.2.0-macOS-arm64.dmg`
+- macOS (Intel): `GravMate-1.2.0-macOS-x64.dmg`
+- Windows: `GravMate-1.2.0-Windows-x64-Setup.exe`
+- Linux: `GravMate-1.2.0-Linux-x64.tar.xz` / `GravMate-1.2.0-Linux-arm64.tar.xz`
 
 ## License
 

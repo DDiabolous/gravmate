@@ -6,7 +6,17 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NODE_BIN="$ROOT_DIR/runtime/node"
 HELPER_CJS="$ROOT_DIR/resources/patch-helper.cjs"
 CLI_MJS="$ROOT_DIR/resources/cli.mjs"
+RELEASES_FALLBACK_URL="https://github.com/DDiabolous/gravmate/releases"
 CUSTOM_APP_PATH=""
+
+format_short_version() {
+  local raw="$1"
+  if [[ "$raw" =~ ^[0-9]{4}\.([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  else
+    printf '%s' "$raw"
+  fi
+}
 
 run_helper() {
   local op="$1"
@@ -27,31 +37,6 @@ parse_json_field() {
   "$NODE_BIN" -e "try { const d = JSON.parse(process.argv[1]); const v = ($expr); console.log(v === undefined || v === null ? '' : String(v)); } catch { console.log(''); }" "$json"
 }
 
-proxy_config_path() {
-  echo "${GRAVMATE_HOME_DIR:-$HOME/.gravmate}/network-proxy.json"
-}
-
-is_proxy_enabled() {
-  local cfg
-  cfg="$(proxy_config_path)"
-  if [[ ! -f "$cfg" ]]; then
-    echo "true"
-    return
-  fi
-  "$NODE_BIN" -e "const fs = require('node:fs'); try { const d = JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); console.log(d.mode === 'off' ? 'false' : 'true'); } catch { console.log('true'); }" "$cfg"
-}
-
-toggle_proxy_enabled() {
-  local cfg next_mode
-  cfg="$(proxy_config_path)"
-  if [[ "$(is_proxy_enabled)" == "true" ]]; then
-    next_mode="off"
-  else
-    next_mode="system"
-  fi
-  "$NODE_BIN" -e "const fs = require('node:fs'), path = require('node:path'); const p = process.argv[1]; fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify({ mode: process.argv[2], customUrl: '' }, null, 2) + '\n', 'utf8');" "$cfg" "$next_mode"
-}
-
 check_update() {
   local mode="$1" result error latest url message
   if [[ "$mode" == "gui" ]]; then
@@ -70,24 +55,36 @@ check_update() {
   latest="$(parse_json_field "$result" 'd.latestVersion')"
   url="$(parse_json_field "$result" 'd.updateAvailable === true ? d.releaseUrl : ""')"
 
+  local failed=0
   if [[ -n "$error" ]]; then
     message="$error"
+    failed=1
   elif [[ -z "$latest" ]]; then
     message="检查更新失败，请稍后重试。"
+    failed=1
   elif [[ -n "$url" ]]; then
     message="发现新版本 $latest"
   else
-    message="没有可用更新。"
+    message="已是最新版本。"
   fi
 
   if [[ "$mode" == "tui" ]]; then
     printf '%s\n' "$message"
-    if [[ -n "$url" ]]; then printf '下载地址：%s\n' "$url"; fi
+    if [[ -n "$url" ]]; then
+      printf '下载地址：%s\n' "$url"
+    elif [[ "$failed" -eq 1 ]]; then
+      printf '发布页：%s\n' "$RELEASES_FALLBACK_URL"
+    fi
     read -r -p "按回车继续..." _ || true
   elif [[ -n "$url" ]]; then
     if zenity --question --no-markup --title="GravMate 更新" --text="$message" \
         --ok-label="前往下载" --cancel-label="关闭" 2>/dev/null; then
       xdg-open "$url" >/dev/null 2>&1 || zenity --info --no-markup --title="下载 GravMate" --text="$url" 2>/dev/null || true
+    fi
+  elif [[ "$failed" -eq 1 ]]; then
+    if zenity --question --no-markup --title="GravMate 更新" --text="$message" \
+        --ok-label="前往发布页" --cancel-label="关闭" 2>/dev/null; then
+      xdg-open "$RELEASES_FALLBACK_URL" >/dev/null 2>&1 || zenity --info --no-markup --title="GravMate 发布页" --text="$RELEASES_FALLBACK_URL" 2>/dev/null || true
     fi
   else
     zenity --info --no-markup --title="GravMate 更新" --text="$message" 2>/dev/null || true
@@ -112,11 +109,21 @@ change_payload() {
 
 run_gui_zenity() {
   while true; do
-    local status_json auto_json err ver app_path is_patched updated has_backup auto_on summary auto_label
+    local status_json auto_json err ver app_path is_patched updated has_backup has_loader can_rollback
+    local applied_ver bundled_ver pending_ver auto_on summary auto_label
     status_json="$(run_helper status "$CUSTOM_APP_PATH")"
     auto_json="$(run_helper autostart-status)"
     err="$(parse_json_field "$status_json" 'd.error')"
     auto_on="$(parse_json_field "$auto_json" 'd.installed')"
+
+    is_patched="false"
+    updated="false"
+    has_backup="false"
+    has_loader="false"
+    can_rollback="false"
+    applied_ver=""
+    bundled_ver=""
+    pending_ver=""
 
     if [[ -n "$err" ]]; then
       summary="未检测到 Antigravity：$err"
@@ -125,28 +132,64 @@ run_gui_zenity() {
       app_path="$(parse_json_field "$status_json" 'd.appPath')"
       is_patched="$(parse_json_field "$status_json" 'd.isPatched')"
       updated="$(parse_json_field "$status_json" 'd.appUpdatedSincePatch')"
-      if [[ "$is_patched" == "true" && "$updated" == "true" ]]; then
-        summary="Antigravity $ver（应用已更新，建议重新应用）\n目录：$app_path"
-      elif [[ "$is_patched" == "true" ]]; then
-        summary="Antigravity $ver（已应用插件 ✓）\n目录：$app_path"
+      has_backup="$(parse_json_field "$status_json" 'd.hasBackup')"
+      has_loader="$(parse_json_field "$status_json" 'd.loaderVersion != null')"
+      can_rollback="$(parse_json_field "$status_json" 'd.canRollback === true')"
+      applied_ver="$(parse_json_field "$status_json" 'd.appliedPatchVersion')"
+      bundled_ver="$(parse_json_field "$status_json" 'd.bundledPatchVersion')"
+      pending_ver="$(parse_json_field "$status_json" 'd.pendingPayloadVersion')"
+
+      local short_applied short_pending patch_line
+      short_applied="$(format_short_version "${applied_ver:-$bundled_ver}")"
+      short_pending="$(format_short_version "$pending_ver")"
+
+      if [[ "$is_patched" == "true" ]]; then
+        if [[ "$has_loader" != "true" ]]; then
+          patch_line="需重新安装补丁（旧版 ${short_applied:-未知}）"
+        elif [[ -n "$pending_ver" && "$pending_ver" != "$applied_ver" ]]; then
+          patch_line="新补丁待生效（${short_applied} → ${short_pending}，重启 Antigravity 后生效）"
+        else
+          patch_line="补丁已生效 · ${short_applied:-已安装}"
+        fi
+      elif [[ "$updated" == "true" ]]; then
+        patch_line="需重新安装补丁（Antigravity 已更新）"
       else
-        summary="Antigravity $ver（未应用插件）\n目录：$app_path"
+        patch_line="未安装补丁"
       fi
+      summary="${patch_line}\nAntigravity ${ver} · ${app_path}"
     fi
 
     if [[ "$auto_on" == "true" ]]; then
-      auto_label="关闭后台自动恢复（systemd）"
+      auto_label="关闭自动恢复补丁（systemd）"
     else
-      auto_label="开启后台自动恢复（systemd）"
+      auto_label="开启自动恢复补丁（systemd）"
     fi
 
-    local proxy_on proxy_label
-    proxy_on="$(is_proxy_enabled)"
-    if [[ "$proxy_on" == "true" ]]; then
-      proxy_label="关闭自动代理优化（当前：跟随系统代理）"
+    local items=()
+    if [[ -n "$err" ]]; then
+      items+=(TRUE "browse" "选择自定义 Antigravity 安装目录")
+    elif [[ "$is_patched" != "true" || "$has_loader" != "true" ]]; then
+      local install_desc="安装补丁（请先退出 Antigravity）"
+      [[ "$updated" == "true" || "$has_loader" != "true" && "$is_patched" == "true" ]] && install_desc="重新安装补丁（请先退出 Antigravity）"
+      items+=(TRUE "apply" "$install_desc")
+      if [[ "$is_patched" == "true" && "$has_backup" == "true" ]]; then
+        items+=(FALSE "restore" "卸载补丁并还原原版")
+      fi
     else
-      proxy_label="开启自动代理优化（免 TUN，跟随系统代理）"
+      items+=(TRUE "patch-update" "更新补丁")
+      if [[ "$can_rollback" == "true" ]]; then
+        items+=(FALSE "patch-rollback" "回滚补丁")
+      fi
+      if [[ "$has_backup" == "true" ]]; then
+        items+=(FALSE "restore" "卸载补丁并还原原版")
+      fi
     fi
+
+    items+=(FALSE "autostart" "$auto_label")
+    if [[ -z "$err" ]]; then
+      items+=(FALSE "browse" "选择自定义 Antigravity 安装目录")
+    fi
+    items+=(FALSE "update" "检查客户端更新")
 
     local choice
     choice="$(zenity --list --radiolist \
@@ -154,14 +197,7 @@ run_gui_zenity() {
       --text="$summary" \
       --width=480 --height=395 \
       --column="选择" --column="操作" --column="说明" \
-      TRUE "apply" "应用插件（请先退出 Antigravity）" \
-      FALSE "restore" "还原为原生 Antigravity" \
-      FALSE "autostart" "$auto_label" \
-      FALSE "proxy" "$proxy_label" \
-      FALSE "browse" "选择自定义 Antigravity 安装目录" \
-      FALSE "patch-update" "更新补丁" \
-      FALSE "patch-rollback" "回滚补丁" \
-      FALSE "update" "检查客户端更新" \
+      "${items[@]}" \
       2>/dev/null || true)"
 
     [[ -z "$choice" ]] && break
@@ -199,14 +235,6 @@ run_gui_zenity() {
           zenity --error --title="设置失败" --text="$rerr" 2>/dev/null || true
         fi
         ;;
-      proxy)
-        toggle_proxy_enabled
-        if [[ "$(is_proxy_enabled)" == "true" ]]; then
-          zenity --info --title="已开启" --text="已开启自动代理优化（跟随系统代理），重启 Antigravity 后生效。" 2>/dev/null || true
-        else
-          zenity --info --title="已关闭" --text="已关闭自动代理优化，重启 Antigravity 后生效。" 2>/dev/null || true
-        fi
-        ;;
       browse)
         local picked
         picked="$(zenity --file-selection --directory --title="选择 Antigravity 安装目录" 2>/dev/null || true)"
@@ -233,22 +261,38 @@ run_tui() {
     else
       echo "版本：Antigravity $(parse_json_field "$status_json" 'd.version')"
       echo "目录：$(parse_json_field "$status_json" 'd.appPath')"
-      echo "补丁：$(parse_json_field "$status_json" 'd.isPatched ? (d.appUpdatedSincePatch ? "已更新待修复" : "已应用 ✓") : "未应用"')"
+      local t_applied t_pending t_patched t_loader t_updated
+      t_patched="$(parse_json_field "$status_json" 'd.isPatched')"
+      t_loader="$(parse_json_field "$status_json" 'd.loaderVersion != null')"
+      t_updated="$(parse_json_field "$status_json" 'd.appUpdatedSincePatch')"
+      t_applied="$(format_short_version "$(parse_json_field "$status_json" 'd.appliedPatchVersion || d.bundledPatchVersion')")"
+      t_pending="$(format_short_version "$(parse_json_field "$status_json" 'd.pendingPayloadVersion')")"
+      if [[ "$t_patched" == "true" ]]; then
+        if [[ "$t_loader" != "true" ]]; then
+          echo "补丁：需重新安装（旧版 ${t_applied:-未知}）"
+        elif [[ -n "$t_pending" && "$t_pending" != "$t_applied" ]]; then
+          echo "补丁：新补丁待生效（${t_applied} → ${t_pending}，重启后生效）"
+        else
+          echo "补丁：已生效 · ${t_applied:-已安装}"
+        fi
+      elif [[ "$t_updated" == "true" ]]; then
+        echo "补丁：需重新安装（Antigravity 已更新）"
+      else
+        echo "补丁：未安装"
+      fi
     fi
     echo "自动恢复：$(parse_json_field "$auto_json" 'd.installed ? "已开启 (systemd)" : "未开启"')"
-    echo "自动代理：$([[ "$(is_proxy_enabled)" == "true" ]] && echo "已开启（免 TUN，跟随系统代理）" || echo "已关闭")"
     echo ""
     echo "  1) 应用插件（请先退出 Antigravity）"
     echo "  2) 还原原生"
     echo "  3) 开启/关闭后台自动恢复 (systemd)"
-    echo "  4) 开启/关闭自动代理优化（免 TUN）"
-    echo "  5) 指定自定义安装目录"
-    echo "  6) 更新补丁"
-    echo "  7) 回滚补丁"
-    echo "  8) 检查客户端更新"
+    echo "  4) 指定自定义安装目录"
+    echo "  5) 更新补丁"
+    echo "  6) 回滚补丁"
+    echo "  7) 检查客户端更新"
     echo "  0) 退出"
     echo ""
-    read -r -p "请选择 [0-8]: " choice || break
+    read -r -p "请选择 [0-7]: " choice || break
     case "$choice" in
       1) run_helper apply "$CUSTOM_APP_PATH"; read -r -p "按回车继续..." _ ;;
       2) run_helper restore "$CUSTOM_APP_PATH"; read -r -p "按回车继续..." _ ;;
@@ -260,15 +304,10 @@ run_tui() {
         fi
         read -r -p "按回车继续..." _
         ;;
-      4)
-        toggle_proxy_enabled
-        echo "已更新自动代理设置，重启 Antigravity 后生效。"
-        read -r -p "按回车继续..." _
-        ;;
-      5) read -r -p "请输入 Antigravity 安装目录: " CUSTOM_APP_PATH ;;
-      6) change_payload tui patch-update ;;
-      7) change_payload tui patch-rollback ;;
-      8) check_update tui ;;
+      4) read -r -p "请输入 Antigravity 安装目录: " CUSTOM_APP_PATH ;;
+      5) change_payload tui patch-update ;;
+      6) change_payload tui patch-rollback ;;
+      7) check_update tui ;;
       0) break ;;
     esac
   done
@@ -280,6 +319,9 @@ fi
 
 manager_version="$(parse_json_field "$(run_helper version)" 'd.version')"
 manager_version="${manager_version:-（版本未知）}"
+if [[ -f "$ROOT_DIR/resources/debug-build" ]]; then
+  manager_version="${manager_version} debug"
+fi
 
 if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
   run_gui_zenity

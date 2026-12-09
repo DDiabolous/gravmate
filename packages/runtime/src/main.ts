@@ -206,7 +206,7 @@ function bootstrap(): void {
     }
     mounted = true;
     appearanceManager.start();
-    engine.start(document.body);
+    engine.start(document.documentElement ?? document.body);
     settingsLanguage.start();
     settingsAppearance.start();
     geminiPet.start();

@@ -276,11 +276,11 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     // 3. Settings Card
     private let autoSwitch = NSSwitch()
-    private let proxySwitch = NSSwitch()
     private let loginSwitch = NSSwitch()
 
     // 4. Footer Bar (Client)
     private let managerVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    private let isDebugBuild = (Bundle.main.object(forInfoDictionaryKey: "GravMateDebugBuild") as? Bool) == true
     private let clientStatusLabel = NSTextField(labelWithString: "")
     private let clientUpdateButton = NSButton(title: "检查更新", target: nil, action: nil)
 
@@ -316,13 +316,11 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         configureWindow()
         menu.autoenablesItems = false
         menu.delegate = self
+        statusItem.menu = menu
         if let button = statusItem.button {
             button.image = makeStatusIcon()
             button.setAccessibilityLabel("GravMate")
-            button.toolTip = "GravMate（左键打开面板，右键打开菜单）"
-            button.target = self
-            button.action = #selector(handleStatusItemClick(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.toolTip = "GravMate"
         }
 
         workspace.notificationCenter.addObserver(self, selector: #selector(workspaceChanged),
@@ -635,7 +633,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             manageRow.heightAnchor.constraint(equalToConstant: 42),
             manageLabel.leadingAnchor.constraint(equalTo: manageRow.leadingAnchor, constant: 14),
             manageLabel.centerYAnchor.constraint(equalTo: manageRow.centerYAnchor),
-            manageLogLabel.leadingAnchor.constraint(equalTo: manageLabel.trailingAnchor, constant: 6),
+            manageLogLabel.leadingAnchor.constraint(equalTo: manageLabel.trailingAnchor, constant: 8),
             manageLogLabel.centerYAnchor.constraint(equalTo: manageRow.centerYAnchor),
             manageLogLabel.trailingAnchor.constraint(lessThanOrEqualTo: manageButtons.leadingAnchor, constant: -8),
             manageButtons.trailingAnchor.constraint(equalTo: manageRow.trailingAnchor, constant: -14),
@@ -668,12 +666,6 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             toggle: autoSwitch,
             action: #selector(toggleAuto)
         )
-        let rowProxy = makeSettingRow(
-            title: "自动代理优化（免 TUN）",
-            toolTip: "自动继承系统代理设置，无需开启 TUN 模式（修改后重启 Antigravity 生效）",
-            toggle: proxySwitch,
-            action: #selector(toggleProxy)
-        )
         let rowLogin = makeSettingRow(
             title: "登录时启动",
             toolTip: "登录 macOS 时自动启动 GravMate",
@@ -681,9 +673,8 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             action: #selector(toggleLogin)
         )
         let sep1 = makeHairline()
-        let sep2 = makeHairline()
 
-        let settingsStack = NSStackView(views: [rowAuto, sep1, rowProxy, sep2, rowLogin])
+        let settingsStack = NSStackView(views: [rowAuto, sep1, rowLogin])
         settingsStack.orientation = .vertical
         settingsStack.alignment = .leading
         settingsStack.spacing = 0
@@ -695,16 +686,16 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             settingsStack.leadingAnchor.constraint(equalTo: settingsCard.leadingAnchor),
             settingsStack.trailingAnchor.constraint(equalTo: settingsCard.trailingAnchor),
             rowAuto.widthAnchor.constraint(equalTo: settingsStack.widthAnchor),
-            rowProxy.widthAnchor.constraint(equalTo: settingsStack.widthAnchor),
             rowLogin.widthAnchor.constraint(equalTo: settingsStack.widthAnchor),
             sep1.leadingAnchor.constraint(equalTo: settingsStack.leadingAnchor, constant: 14),
             sep1.trailingAnchor.constraint(equalTo: settingsStack.trailingAnchor, constant: -14),
-            sep2.leadingAnchor.constraint(equalTo: settingsStack.leadingAnchor, constant: 14),
-            sep2.trailingAnchor.constraint(equalTo: settingsStack.trailingAnchor, constant: -14),
         ])
 
         // 4. Footer Bar: Client version + client update status + Check updates
-        let versionLabel = NSTextField(labelWithString: managerVersion.map { "GravMate \($0)" } ?? "GravMate")
+        let versionText = managerVersion.map {
+            isDebugBuild ? "GravMate \($0) debug" : "GravMate \($0)"
+        } ?? (isDebugBuild ? "GravMate debug" : "GravMate")
+        let versionLabel = NSTextField(labelWithString: versionText)
         versionLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -804,23 +795,8 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         button.action = action
     }
 
-    @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
-        let event = NSApp.currentEvent
-        let isRightClick = event?.type == .rightMouseUp
-            || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
-        if isRightClick {
-            updateControls()
-            statusItem.menu = menu
-            sender.performClick(nil)
-        } else if window?.isVisible == true && NSApp.isActive {
-            hideWindow()
-        } else {
-            showWindow()
-        }
-    }
-
-    func menuDidClose(_ menu: NSMenu) {
-        statusItem.menu = nil
+    func menuWillOpen(_ menu: NSMenu) {
+        updateControls()
     }
 
     @objc private func showWindow() {
@@ -938,7 +914,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
                     heroSubtitle.toolTip = diffFull
                     primaryAction = .restartToApply
                     showCta = true
-                    ctaTitle = "重启 Antigravity 以生效"
+                    ctaTitle = "重启 Antigravity"
                 } else {
                     setHeroIndicator(symbol: "checkmark.circle.fill", color: .systemGreen, spinning: false)
                     summary.stringValue = "补丁已生效"
@@ -1010,7 +986,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         manageRow.isHidden = !showManageRow
 
         if let note = patchNote, showManageRow {
-            manageLogLabel.stringValue = note.tone == .error ? "· 操作失败" : "· \(note.text)"
+            manageLogLabel.stringValue = note.tone == .error ? "操作失败" : note.text
             manageLogLabel.textColor = toneColor(note.tone)
             manageLogLabel.toolTip = note.text
             manageLogLabel.isHidden = false
@@ -1026,7 +1002,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let canUninstall = status?.isPatched == true && status?.hasBackup == true && !locked && !payloadBusy
 
         patchUpdateButton.isHidden = !hasLoader
-        patchUpdateButton.title = checkingPatchUpdate ? "检查中…" : "更新"
+        patchUpdateButton.title = "更新"
         patchUpdateButton.isEnabled = canCheckPatch
 
         rollbackButton.isHidden = !hasRollback
@@ -1044,15 +1020,13 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             clientUpdateButton.bezelColor = nil
             clientUpdateButton.isEnabled = true
         } else {
-            clientUpdateButton.title = checkingClientUpdate ? "检查中…" : "检查更新"
+            clientUpdateButton.title = "检查更新"
             clientUpdateButton.bezelColor = nil
             clientUpdateButton.isEnabled = !checkingClientUpdate
         }
 
         autoSwitch.isEnabled = !locked
         autoSwitch.state = autoRestore ? .on : .off
-        proxySwitch.isEnabled = !locked
-        proxySwitch.state = readProxyEnabled() ? .on : .off
         let loginStatus = loginService.status
         loginSwitch.state = loginStatus == .enabled ? .on : .off
         loginSwitch.toolTip = loginStatus == .requiresApproval ? "等待在系统设置中批准" : nil
@@ -1060,21 +1034,16 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         statusPill.update(running: running, visible: hasApp)
         resizeWindowToFit()
 
-        // Minimal flat right-click menu (common actions and toggles only, no submenus or status/update clutter)
+        // Minimal flat menu (common actions and toggles only, no submenus or status/update clutter)
         menu.removeAllItems()
-        addMenuItem("打开 GravMate", action: #selector(showWindow))
+        addMenuItem("打开主界面", action: #selector(showWindow))
         menu.addItem(.separator())
-        if primaryAction == .restartToApply {
-            addMenuItem("重启 Antigravity 以生效", action: #selector(restart), enabled: hasApp && !locked)
-        } else {
-            if needInstall {
-                addMenuItem(ctaTitle, action: #selector(runPatchRowAction), enabled: hasApp && !locked && !payloadBusy)
-            }
-            addMenuItem(restartMenuTitle, action: #selector(restart), enabled: hasApp && !locked)
+        if needInstall {
+            addMenuItem(ctaTitle, action: #selector(runPatchRowAction), enabled: hasApp && !locked && !payloadBusy)
         }
+        addMenuItem(restartMenuTitle, action: #selector(restart), enabled: hasApp && !locked)
         menu.addItem(.separator())
         addMenuItem("自动恢复补丁", action: #selector(toggleAuto), enabled: !locked, state: autoSwitch.state)
-        addMenuItem("自动代理优化（免 TUN）", action: #selector(toggleProxy), enabled: !locked, state: proxySwitch.state)
         addMenuItem("登录时启动", action: #selector(toggleLogin), state: loginStatus == .enabled ? .on : loginStatus == .requiresApproval ? .mixed : .off)
         menu.addItem(.separator())
         addMenuItem("退出 GravMate", action: #selector(quit), enabled: !locked)
@@ -1295,44 +1264,6 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
     }
 
-    private func proxyConfigURL() -> URL {
-        let haHome = ProcessInfo.processInfo.environment["GRAVMATE_HOME_DIR"] ?? NSHomeDirectory() + "/.gravmate"
-        return URL(fileURLWithPath: haHome, isDirectory: true).appendingPathComponent("network-proxy.json")
-    }
-
-    private func readProxyEnabled() -> Bool {
-        let url = proxyConfigURL()
-        guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let mode = json["mode"] as? String else {
-            return true
-        }
-        return mode != "off"
-    }
-
-    private func writeProxyEnabled(_ enabled: Bool) throws {
-        let url = proxyConfigURL()
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var payload: [String: Any] = ["mode": enabled ? "system" : "off", "customUrl": ""]
-        if let data = try? Data(contentsOf: url),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let customUrl = existing["customUrl"] as? String {
-            payload["customUrl"] = customUrl
-        }
-        let encoded = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
-        try encoded.write(to: url, options: .atomic)
-    }
-
-    @objc private func toggleProxy() {
-        let next = !readProxyEnabled()
-        do {
-            try writeProxyEnabled(next)
-        } catch {
-            desktopLog.error("Could not save proxy settings: \(error.localizedDescription, privacy: .private)")
-        }
-        updateControls()
-    }
-
     @objc private func toggleAuto() {
         autoRestore.toggle()
         autoAttempted = false
@@ -1551,7 +1482,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
                 if isUpdate {
                     if update.updated == true || update.requiresRestart == true {
                         self.setPatchNote(nil) // Hero displays "current -> new" and restart CTA
-                    } else if update.reason == "up-to-date" {
+                    } else if update.reason == "up-to-date" || update.reason == "older-than-seen" {
                         self.setPatchNote(("已是最新", .info), autoClearAfter: 6)
                     } else {
                         self.setPatchNote((update.message, .error), autoClearAfter: 10)

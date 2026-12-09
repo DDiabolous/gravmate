@@ -9,7 +9,7 @@ import {
 } from '../../cli/src/autostart.ts';
 import { locateAntigravityApp } from '../../cli/src/locator.ts';
 import { applyPatch, getStatus, restorePatch } from '../../cli/src/patcher.ts';
-import { restartAntigravityOnWindows } from '../../cli/src/windows-restart.ts';
+import { restartAntigravityOnWindows, stopAntigravityOnWindows } from '../../cli/src/windows-restart.ts';
 import { formatPayloadResult, runPayloadOperation } from '../../cli/src/payload-commands.ts';
 import { checkForDesktopUpdate } from './updates.ts';
 
@@ -80,18 +80,29 @@ async function main() {
         // Reapply using the cached payload or signed baseline while offline.
       }
     }
+    const stoppedOnWin = process.platform === 'win32' && stopAntigravityOnWindows(target.appPath).stopped;
     await applyPatch({
       appPath: target.appPath,
       runtimeSourcePath: path.join(__dirname, 'baseline', 'runtime.js'),
       locale: manifest?.locale || 'zh-CN',
       patchVersion: desktopPackage.version,
     });
+    if (stoppedOnWin) {
+      try {
+        restartAntigravityOnWindows(target.appPath);
+      } catch {
+        // Patch succeeded; user can reopen Antigravity manually if auto-relaunch fails.
+      }
+    }
   }
 
   if (operation === 'restore') {
     const current = getStatus({ appPath: target.appPath });
     if (!current.isPatched || !current.hasBackup) {
       throw new Error('当前版本没有可还原的补丁，已保留现有 app.asar。');
+    }
+    if (process.platform === 'win32') {
+      stopAntigravityOnWindows(target.appPath);
     }
     restorePatch({ appPath: target.appPath });
   }

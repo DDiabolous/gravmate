@@ -897,5 +897,11 @@
     "pattern": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\. Your weekly limit will fully refresh in (\\d+) minutes?\\.$",
     "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 分钟后完全恢复。",
     "description": "Weekly limit hit notice in 5-hour row (minutes)"
+  },
+  {
+    "pattern": "^Forked from\\s+(.+)$",
+    "replace": "分支自 $1",
+    "allowCjk": true,
+    "description": "Forked conversation source label"
   }
 ]

@@ -283,5 +283,6 @@
   "Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.": "发送消息时自动置顶会话。可按需取消置顶，保持「已置顶」列表精简聚焦。",
   "Are you sure you want to delete the": "确定要删除",
   "This will permanently delete": "这将永久删除其中的",
-  "within it.": "。"
+  "within it.": "。",
+  "Project deleted": "项目已删除"
 }

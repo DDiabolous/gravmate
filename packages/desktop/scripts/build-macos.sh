@@ -47,6 +47,9 @@ contents="$bundle_path/Contents"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources/Licenses" "$output_dir"
 cp packages/desktop/Info.plist "$contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$contents/Info.plist"
+if [[ "${GRAVMATE_DEBUG_BUILD:-0}" = "1" ]]; then
+  /usr/libexec/PlistBuddy -c "Add :GravMateDebugBuild bool true" "$contents/Info.plist"
+fi
 plutil -lint "$contents/Info.plist"
 
 desktop=packages/desktop
@@ -120,7 +123,11 @@ codesign --force --sign - "$bundle_path"
 codesign --verify --deep --strict "$bundle_path"
 
 ln -s /Applications "$staging/image/Applications"
-dmg="GravMate-${version}-macOS-${target_arch}.dmg"
+debug_suffix=""
+if [[ "${GRAVMATE_DEBUG_BUILD:-0}" = "1" ]]; then
+  debug_suffix="-debug"
+fi
+dmg="GravMate-${version}-macOS-${target_arch}${debug_suffix}.dmg"
 hdiutil create -volname "GravMate" -srcfolder "$staging/image" -format ULMO "$staging/$dmg"
 hdiutil verify "$staging/$dmg"
 mv -f "$staging/$dmg" "$output_dir/$dmg"

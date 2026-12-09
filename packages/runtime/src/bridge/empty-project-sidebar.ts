@@ -64,6 +64,7 @@ interface ProjectEntry {
 }
 
 interface Summary {
+  annotations?: { archived?: boolean };
   trajectoryMetadata?: { projectId?: string };
 }
 
@@ -161,6 +162,7 @@ export function installEmptyProjectSidebar(
         previousSummaries = summaries;
         projectsWithConversations = new Set(
           [...Object.values(summaries.summaries ?? {}), ...Object.values(summaries.externalSummaries ?? {})]
+            .filter(summary => !summary?.annotations?.archived)
             .map(summary => summary?.trajectoryMetadata?.projectId),
         );
       }

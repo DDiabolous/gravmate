@@ -1,4 +1,8 @@
 const SKIP_TAG_NAMES = new Set([
+  'HEAD',
+  'TITLE',
+  'META',
+  'LINK',
   'SCRIPT',
   'STYLE',
   'NOSCRIPT',
@@ -18,11 +22,24 @@ const SKIP_SELECTOR = [
   'pre',
   '[contenteditable="true"]',
   '[data-ha-ignore="true"]',
-  '[data-markdown-root]',
   '[data-testid="user-message-content"]',
   '.monaco-editor',
   '.cm-editor',
   '.xterm',
+].join(',');
+
+// Antigravity renders toast titles/descriptions inside `[data-markdown-root]`
+// while keeping action buttons (e.g. "Undo") outside it. Allow translating exact
+// UI strings when `[data-markdown-root]` is nested inside a toast container.
+const TOAST_CONTAINER_SELECTOR = [
+  '[role="status"]',
+  '[role="alert"]',
+  '[data-sonner-toast]',
+  '[data-toast-root]',
+  '[data-toast-title]',
+  '[data-toast-description]',
+  '[data-base-ui-toast]',
+  '[data-testid*="toast"]',
 ].join(',');
 
 const URL_OR_PATH_RE = /^(https?:\/\/|file:\/\/|\/[\w.-]+\/|~\/|\.{1,2}\/|[a-zA-Z]:\\)/;
@@ -53,6 +70,8 @@ export function shouldSkipElement(el: Element | null): boolean {
   if (!el) return true;
   if (SKIP_TAG_NAMES.has(el.tagName)) return true;
   if (el.closest(SKIP_SELECTOR)) return true;
+  const mdRoot = el.closest('[data-markdown-root]');
+  if (mdRoot && !mdRoot.closest(TOAST_CONTAINER_SELECTOR)) return true;
   return false;
 }
 
