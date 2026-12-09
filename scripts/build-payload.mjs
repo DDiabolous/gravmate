@@ -40,6 +40,7 @@ import { DESKTOP_SHELL_DATA } from '../packages/cli/src/desktop-shell-data.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const BOOTSTRAP_API_RANGE = '>=1 <2'; // keep in sync with the Loader's BOOTSTRAP_API_VERSION
+const MIN_CLIENT_VERSION = '1.1.2'; // minimum client/loader version compatible with bootstrapApi v1
 const LOCALES_DIST = path.join(ROOT, 'locales-dist');
 
 function arg(name) {
@@ -180,7 +181,7 @@ async function main() {
     generatedAt: now.toISOString(),
     requires: {
       bootstrapApi: BOOTSTRAP_API_RANGE,
-      client: `>=${process.env.PAYLOAD_MIN_CLIENT || rootPkg.version}`,
+      client: `>=${process.env.PAYLOAD_MIN_CLIENT || MIN_CLIENT_VERSION}`,
     },
     clientBuiltFrom: rootPkg.version,
     ...(process.env.PAYLOAD_ANTIGRAVITY_MIN

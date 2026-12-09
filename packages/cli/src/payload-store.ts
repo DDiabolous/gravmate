@@ -207,6 +207,7 @@ export function installBaseline(runtimeSourcePath?: string): InstallBaselineResu
       throw error;
     }
     if (hadBaseline) fs.rmSync(previous, { recursive: true, force: true });
+    pruneStaleCloudStateForBaseline(check.manifest.seq);
     return {
       baselineDir: dest,
       payloadVersion: check.manifest.payloadVersion,
@@ -234,6 +235,29 @@ export function readPayloadState(): PayloadState | null {
   } catch {
     return null;
   }
+}
+
+function pruneStaleCloudStateForBaseline(baselineSeq: number): void {
+  if (!Number.isSafeInteger(baselineSeq) || baselineSeq <= 0) return;
+  const state = readPayloadState();
+  if (!state) return;
+  let changed = false;
+  if (state.current && state.current.seq < baselineSeq) {
+    delete state.current;
+    changed = true;
+  }
+  if (state.previous && state.previous.seq < baselineSeq) {
+    delete state.previous;
+    changed = true;
+  }
+  if (!changed) return;
+  state.knownSeq = Math.max(state.knownSeq ?? 0, baselineSeq);
+  state.boot = null;
+  const statePath = getPayloadStatePath();
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  const tmp = `${statePath}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n');
+  fs.renameSync(tmp, statePath);
 }
 
 export interface PayloadSummary {

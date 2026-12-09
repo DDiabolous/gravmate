@@ -1074,7 +1074,11 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             return seen.insert(normalized).inserted
         }
         let haHome = ProcessInfo.processInfo.environment["GRAVMATE_HOME_DIR"] ?? NSHomeDirectory() + "/.gravmate"
-        let files = possiblePaths.map { $0 + "/Contents/Resources/app.asar" } + [haHome + "/manifest.json"]
+        let files = possiblePaths.map { $0 + "/Contents/Resources/app.asar" } + [
+            haHome + "/manifest.json",
+            haHome + "/payload/running.json",
+            haHome + "/payload/state.json",
+        ]
         return files.map { path in
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return "" }
             return [.systemFileNumber, .size, .modificationDate].map { String(describing: attributes[$0]) }

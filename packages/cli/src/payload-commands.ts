@@ -50,6 +50,7 @@ export async function runPayloadOperation(operation: PayloadOperation, appPath?:
     clearTimeout,
   };
   runInNewContext(buildMainProcessPayloadLoaderSnippet({
+    clientVersion: installed?.patchVersion,
     antigravityVersion: target.version,
     standalone: true,
     externalMain: installed?.externalMain,
@@ -70,6 +71,7 @@ export function formatPayloadResult(result: PatchResult): string {
     case 'no-rollback': return '没有可回滚的补丁版本。';
     case 'busy': return '正在处理另一项补丁操作，请稍后重试。';
     case 'disabled': return '补丁更新已关闭。';
+    case 'client-too-old': return '当前已安装的补丁加载器版本较旧，请先重新安装补丁。';
     case 'fetch-failed': return '无法下载补丁，请检查网络后重试。';
     default: return `补丁操作失败（${result.reason ?? 'unknown'}）。`;
   }

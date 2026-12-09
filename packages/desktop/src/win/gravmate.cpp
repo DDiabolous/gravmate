@@ -1613,9 +1613,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       if (wParam == TIMER_POLL_RUNNING) {
         if (g.appDetected && !IsLocked()) {
           bool running = IsAntigravityRunning();
+          bool hasPendingRestart = g.isPatched && g.hasLoader &&
+              !g.pendingPayloadVersion.empty() && g.pendingPayloadVersion != g.appliedPatchVersion;
           if (running != g.appRunning) {
             g.appRunning = running;
             UpdateControls();
+            DispatchAction(ActionKind::RefreshStatus);
+          } else if (hasPendingRestart && running) {
+            DispatchAction(ActionKind::RefreshStatus);
           }
         }
         return 0;

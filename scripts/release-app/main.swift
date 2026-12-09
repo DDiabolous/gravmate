@@ -107,7 +107,8 @@ enum DevStep: CaseIterable {
 enum ReleaseStep {
     case checks
     case clientBuild
-    case git
+    case gitPush
+    case gitTag
     case github
     case clientTriggerPayload
     case payloadBuild
@@ -118,7 +119,8 @@ enum ReleaseStep {
         switch self {
         case .checks: return "类型检查与单元测试"
         case .clientBuild: return "构建词典、CLI 与全平台正式包"
-        case .git: return "Git 提交、打标签并推送远程"
+        case .gitPush: return "Git 提交并推送当前分支"
+        case .gitTag: return "打 v* 标签并推送（触发 npm 发布）"
         case .github: return "创建/更新 GitHub Release 并上传安装包"
         case .clientTriggerPayload: return "触发云端补丁签名发布"
         case .payloadBuild: return "构建词典与本地补丁校验"
@@ -131,7 +133,8 @@ enum ReleaseStep {
         switch self {
         case .checks: return "单独运行类型检查与单元测试 (typecheck + test)"
         case .clientBuild: return "单独构建词典包、CLI 与 macOS / Windows / Linux 正式安装包"
-        case .git: return "单独执行 Git 提交、打 v* 标签并推送远程"
+        case .gitPush: return "单独执行 Git 提交并推送到当前远程分支（不打标签，不触发 npm 发布）"
+        case .gitTag: return "单独创建并推送 v* 标签到远程（推送后自动触发 GitHub Actions 发布 npm）"
         case .github: return "单独创建/更新 GitHub Release 并上传安装包"
         case .clientTriggerPayload: return "单独触发 publish-payload.yml 发布云端补丁"
         case .payloadBuild: return "单独构建词典包并在本地试构建校验补丁产物"
@@ -142,15 +145,15 @@ enum ReleaseStep {
 
     var needsConfirm: Bool {
         switch self {
-        case .git, .github, .clientTriggerPayload, .payloadGitPush, .payloadPublish: return true
+        case .gitPush, .gitTag, .github, .clientTriggerPayload, .payloadGitPush, .payloadPublish: return true
         case .checks, .clientBuild, .payloadBuild: return false
         }
     }
 
     var needsValidVersion: Bool {
         switch self {
-        case .git, .github: return true
-        case .checks, .clientBuild, .clientTriggerPayload, .payloadBuild, .payloadGitPush, .payloadPublish: return false
+        case .gitTag, .github: return true
+        case .checks, .clientBuild, .gitPush, .clientTriggerPayload, .payloadBuild, .payloadGitPush, .payloadPublish: return false
         }
     }
 }
@@ -253,7 +256,8 @@ final class ReleaseViewModel: ObservableObject {
     @Published var customVersion: String = ""
     @Published var doChecks = true
     @Published var doClientBuild = true
-    @Published var doGit = true
+    @Published var doGitPush = true
+    @Published var doGitTag = true
     @Published var commitMessage = ""
     @Published var commitMessageEdited = false
     @Published var doGithub = false
@@ -613,7 +617,8 @@ final class ReleaseViewModel: ObservableObject {
             var steps: [ReleaseStep] = []
             if doChecks { steps.append(.checks) }
             if doClientBuild { steps.append(.clientBuild) }
-            if doGit { steps.append(.git) }
+            if doGitPush { steps.append(.gitPush) }
+            if doGitTag { steps.append(.gitTag) }
             if doGithub { steps.append(.github) }
             if doClientTriggerPayload && env.ghAvailable { steps.append(.clientTriggerPayload) }
             runPipeline(
@@ -725,8 +730,7 @@ final class ReleaseViewModel: ObservableObject {
                 if !check(await runStreaming(label: "构建 macOS (arm64/x64)、Windows 与 Linux 正式安装包", script: "GRAVMATE_RELEASE_BUILD=1 npm run build:desktop:all", dryRun: isDry)) { return }
             }
 
-            if stepSet.contains(.git) {
-                let tagName = "v\(version)"
+            if stepSet.contains(.gitPush) {
                 let commitMsgRel = ".tmp/commit-msg-v\(version).txt"
                 if !check(await runStreaming(label: "暂存变更", script: "git add -A", dryRun: isDry)) { return }
                 let commitScript = """
@@ -740,16 +744,19 @@ final class ReleaseViewModel: ObservableObject {
                 else
                   echo '工作区无新变更，跳过 commit'
                 fi
+                git push origin \(shellQuote(branch))
                 """
-                if !check(await runStreaming(label: "提交代码", script: commitScript, dryRun: isDry)) { return }
+                if !check(await runStreaming(label: "提交代码并推送分支 (\(branch))", script: commitScript, dryRun: isDry)) { return }
+            }
+
+            if stepSet.contains(.gitTag) {
+                let tagName = "v\(version)"
                 let tagPushScript = """
                 if git rev-parse -q --verify refs/tags/\(shellQuote(tagName)) >/dev/null; then
                   git tag -f \(shellQuote(tagName))
-                  git push origin \(shellQuote(branch))
                   git push origin \(shellQuote(tagName)) --force
                 else
                   git tag \(shellQuote(tagName))
-                  git push origin \(shellQuote(branch))
                   git push origin \(shellQuote(tagName))
                 fi
                 """
@@ -877,8 +884,10 @@ struct ReleaseContentView: View {
     private var confirmSummary: String {
         if let step = vm.pendingSingleStep {
             var lines: [String] = []
-            if step == .git || step == .github {
+            if step == .gitTag || step == .github {
                 lines.append("• 目标版本：v\(vm.targetVersion)（不修改版本号）")
+            } else if step == .gitPush {
+                lines.append("• 目标分支：\(vm.env.branch)（仅提交推送分支，不打标签）")
             } else if step == .payloadPublish {
                 let target = vm.payloadVersionMode == .auto
                     ? "GitHub Actions 自动生成上海时间版本"
@@ -901,7 +910,8 @@ struct ReleaseContentView: View {
             }
             if vm.doChecks { items.append("• 类型检查 + 单元测试") }
             if vm.doClientBuild { items.append("• 构建词典、CLI 与全平台正式安装包") }
-            if vm.doGit { items.append("• Git 提交并推送标签 v\(vm.targetVersion)（推送后自动触发 GitHub Actions 发布 npm）") }
+            if vm.doGitPush { items.append("• Git 提交并推送分支 \(vm.env.branch)") }
+            if vm.doGitTag { items.append("• 打标签 v\(vm.targetVersion) 并推送远程（自动触发 GitHub Actions 发布 npm）") }
             if vm.doGithub { items.append("• 创建/更新 GitHub Release v\(vm.targetVersion)") }
             if vm.doClientTriggerPayload && vm.env.ghAvailable { items.append("• 同时触发 publish-payload.yml 发布云端补丁") }
         case .payload:
@@ -1000,7 +1010,7 @@ struct ReleaseContentView: View {
                 .resizable()
                 .frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text("GravMate 发布助手")
+                Text("GravMate 开发助手")
                     .font(.headline)
                 Text(vm.repoPath)
                     .font(.caption)
@@ -1277,8 +1287,8 @@ struct ReleaseContentView: View {
 
                 Divider()
 
-                stepRow("Git 提交、打 v* 标签并推送远程", isOn: $vm.doGit, step: .git)
-                if vm.doGit {
+                stepRow("Git 提交并推送当前分支", isOn: $vm.doGitPush, step: .gitPush)
+                if vm.doGitPush {
                     TextField("Commit 信息", text: Binding(
                         get: { vm.commitMessage },
                         set: {
@@ -1290,6 +1300,7 @@ struct ReleaseContentView: View {
                     .font(.caption.monospaced())
                     .padding(.leading, 20)
                 }
+                stepRow("打 v* 标签并推送（触发 npm 发布）", isOn: $vm.doGitTag, step: .gitTag)
 
                 stepRow("创建/更新 GitHub Release 并上传安装包", isOn: $vm.doGithub, step: .github, toggleDisabled: !vm.env.ghAvailable)
                 stepRow("同时触发云端补丁发布 (publish-payload.yml)", isOn: $vm.doClientTriggerPayload, step: .clientTriggerPayload, toggleDisabled: !vm.env.ghAvailable)
@@ -1389,7 +1400,7 @@ struct GravMateReleaseApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("GravMate 发布助手") {
+        WindowGroup("GravMate 开发助手") {
             ReleaseContentView()
         }
         .defaultSize(width: 960, height: 660)
