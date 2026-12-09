@@ -222,6 +222,7 @@
   "Copy Project Name": "プロジェクト名をコピー",
   "Reveal in Finder": "Finder で表示",
   "Reveal in File Explorer": "ファイル エクスプローラーで表示",
+  "Show in File Explorer": "ファイル エクスプローラーで表示",
   "Delete Project": "プロジェクトを削除",
   "See less": "さらに表示を減らす",
   "SSH Host...": "SSH ホスト...",

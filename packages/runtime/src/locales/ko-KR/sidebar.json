@@ -222,6 +222,7 @@
   "Copy Project Name": "프로젝트 이름 복사",
   "Reveal in Finder": "Finder에서 표시",
   "Reveal in File Explorer": "파일 탐색기에서 표시",
+  "Show in File Explorer": "파일 탐색기에서 표시",
   "Delete Project": "프로젝트 삭제",
   "See less": "간략히 보기",
   "SSH Host...": "SSH 호스트...",

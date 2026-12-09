@@ -121,7 +121,7 @@ struct LayoutMetrics {
   int settingsHeight = kRowHeight;
 
   int footerDividerY = 196;
-  int totalHeight = 242;
+  int totalHeight = 0;
 };
 
 struct AppState {
@@ -664,7 +664,10 @@ void LayoutControls() {
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
   }
 
-  InvalidateRect(g.hwnd, nullptr, FALSE);
+  if (g.hwnd) {
+    RedrawWindow(g.hwnd, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+  }
 }
 
 void UpdateControls() {
@@ -796,12 +799,6 @@ void UpdateControls() {
   EnableMenuItem(GetSystemMenu(g.hwnd, FALSE), SC_EXIT_GRAVMATE, MF_BYCOMMAND | (locked ? MF_GRAYED : MF_ENABLED));
 
   LayoutControls();
-  InvalidateRect(g.lblStatus, nullptr, TRUE);
-  InvalidateRect(g.lblSubtitle, nullptr, TRUE);
-  InvalidateRect(g.lblRunningPill, nullptr, TRUE);
-  InvalidateRect(g.lblPatchLog, nullptr, TRUE);
-  InvalidateRect(g.lblClientStatus, nullptr, TRUE);
-  InvalidateRect(g.chkAuto, nullptr, FALSE);
 }
 
 void DispatchAction(ActionKind kind) {
@@ -1938,7 +1935,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
   if (screenDc) ReleaseDC(nullptr, screenDc);
 
   DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-  RECT wr{0, 0, MulDiv(kClientWidth, dpi, 96), MulDiv(286, dpi, 96)};
+  RECT wr{0, 0, MulDiv(kClientWidth, dpi, 96), MulDiv(242, dpi, 96)};
   AdjustWindowRectEx(&wr, style, FALSE, 0);
   int w = wr.right - wr.left;
   int h = wr.bottom - wr.top;

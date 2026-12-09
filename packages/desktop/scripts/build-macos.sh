@@ -27,7 +27,7 @@ case "$target_arch" in
 esac
 
 version="$(node -p 'require("./package.json").version')"
-output_dir="$PWD/.tmp/desktop-dist"
+output_dir="$PWD/.tmp/desktop-dist/GravMate-${version}"
 node_archive="$PWD/.tmp/${node_release}.tar.gz"
 mkdir -p "$PWD/.tmp"
 staging="$(mktemp -d "$PWD/.tmp/desktop-build.XXXXXX")"

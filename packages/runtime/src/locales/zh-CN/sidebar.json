@@ -229,6 +229,7 @@
   "Copy Project Name": "复制项目名称",
   "Reveal in Finder": "在访达中显示",
   "Reveal in File Explorer": "在文件资源管理器中显示",
+  "Show in File Explorer": "在文件资源管理器中显示",
   "Delete Project": "删除项目",
   "See less": "收起",
   "SSH Host...": "SSH 主机…",

@@ -25,7 +25,7 @@ enum ReleaseMode: String, CaseIterable, Identifiable {
 }
 
 enum PayloadVersionMode: String, CaseIterable, Identifiable {
-    case auto = "自动 (上海时间)"
+    case auto = "自动"
     case custom = "自定义 Tag"
 
     var id: String { rawValue }
@@ -339,6 +339,38 @@ final class ReleaseViewModel: ObservableObject {
         selectedDebugPlatforms.count == DebugPlatform.allCases.count
     }
 
+    var allPayloadStepsSelected: Bool {
+        let publishAvailable = !(payloadVersionMode == .auto && !env.ghAvailable)
+        return payloadDoChecks && payloadDoBuild && payloadDoGitPush && (!publishAvailable || payloadDoPublish)
+    }
+
+    func toggleAllPayloadSteps() {
+        let next = !allPayloadStepsSelected
+        payloadDoChecks = next
+        payloadDoBuild = next
+        payloadDoGitPush = next
+        if !(payloadVersionMode == .auto && !env.ghAvailable) {
+            payloadDoPublish = next
+        }
+    }
+
+    var allClientStepsSelected: Bool {
+        let ghOk = env.ghAvailable
+        return doChecks && doClientBuild && doGitPush && doGitTag && (!ghOk || (doGithub && doClientTriggerPayload))
+    }
+
+    func toggleAllClientSteps() {
+        let next = !allClientStepsSelected
+        doChecks = next
+        doClientBuild = next
+        doGitPush = next
+        doGitTag = next
+        if env.ghAvailable {
+            doGithub = next
+            doClientTriggerPayload = next
+        }
+    }
+
     var hasAnyDevSelection: Bool {
         devDoBuildCore || devDoSyncRuntime || devDoBuildPayload || devDoChecks || !selectedDebugPlatforms.isEmpty
     }
@@ -633,7 +665,7 @@ final class ReleaseViewModel: ObservableObject {
             if payloadDoBuild { steps.append(.payloadBuild) }
             if payloadDoGitPush { steps.append(.payloadGitPush) }
             if payloadDoPublish { steps.append(.payloadPublish) }
-            let labelVer = payloadVersionMode == .auto ? "自动上海时间" : "payload-v\(cleanedCustomPayloadVersion)"
+            let labelVer = payloadVersionMode == .auto ? "自动版本" : "payload-v\(cleanedCustomPayloadVersion)"
             runPipeline(
                 banner: "=== GravMate 云端补丁发布开始 (\(labelVer)) ===",
                 completionLabel: "云端补丁发布流程完成",
@@ -710,7 +742,7 @@ final class ReleaseViewModel: ObservableObject {
             if stepSet.contains(.payloadPublish) {
                 if payloadMode == .auto {
                     let wfCmd = "gh workflow run publish-payload.yml --ref \(shellQuote(branch))"
-                    if !check(await runStreaming(label: "触发 GitHub Actions 发布云端补丁 (自动上海时间)", script: wfCmd, dryRun: isDry)) { return }
+                    if !check(await runStreaming(label: "触发 GitHub Actions 发布云端补丁", script: wfCmd, dryRun: isDry)) { return }
                 } else {
                     let payloadTag = "payload-v\(payloadCustomVer)"
                     let tagScript = """
@@ -803,12 +835,13 @@ final class ReleaseViewModel: ObservableObject {
                     }
                 }
 
-                let dmgArm64 = ".tmp/desktop-dist/GravMate-\(version)-macOS-arm64.dmg"
-                let dmgX64 = ".tmp/desktop-dist/GravMate-\(version)-macOS-x64.dmg"
-                let exeX64 = ".tmp/desktop-dist/GravMate-\(version)-Windows-x64-Setup.exe"
-                let exeArm64 = ".tmp/desktop-dist/GravMate-\(version)-Windows-arm64-Setup.exe"
-                let linuxX64 = ".tmp/desktop-dist/GravMate-\(version)-Linux-x64.tar.xz"
-                let linuxArm64 = ".tmp/desktop-dist/GravMate-\(version)-Linux-arm64.tar.xz"
+                let distDir = ".tmp/desktop-dist/GravMate-\(version)"
+                let dmgArm64 = "\(distDir)/GravMate-\(version)-macOS-arm64.dmg"
+                let dmgX64 = "\(distDir)/GravMate-\(version)-macOS-x64.dmg"
+                let exeX64 = "\(distDir)/GravMate-\(version)-Windows-x64-Setup.exe"
+                let exeArm64 = "\(distDir)/GravMate-\(version)-Windows-arm64-Setup.exe"
+                let linuxX64 = "\(distDir)/GravMate-\(version)-Linux-x64.tar.xz"
+                let linuxArm64 = "\(distDir)/GravMate-\(version)-Linux-arm64.tar.xz"
                 let ghScript = """
                 ASSETS=()
                 [ -f \(shellQuote(dmgArm64)) ] && ASSETS+=(\(shellQuote(dmgArm64)))
@@ -890,7 +923,7 @@ struct ReleaseContentView: View {
                 lines.append("• 目标分支：\(vm.env.branch)（仅提交推送分支，不打标签）")
             } else if step == .payloadPublish {
                 let target = vm.payloadVersionMode == .auto
-                    ? "GitHub Actions 自动生成上海时间版本"
+                    ? "GitHub Actions 自动生成版本"
                     : "标签 payload-v\(vm.cleanedCustomPayloadVersion)"
                 lines.append("• 云端补丁：\(target)")
             }
@@ -916,7 +949,7 @@ struct ReleaseContentView: View {
             if vm.doClientTriggerPayload && vm.env.ghAvailable { items.append("• 同时触发 publish-payload.yml 发布云端补丁") }
         case .payload:
             let modeDesc = vm.payloadVersionMode == .auto
-                ? "自动上海时间 (workflow_dispatch)"
+                ? "自动生成 (workflow_dispatch)"
                 : "自定义标签 payload-v\(vm.cleanedCustomPayloadVersion)"
             items.append("• 补丁版本：\(modeDesc)")
             if vm.payloadDoChecks { items.append("• 类型检查 + 单元测试") }
@@ -1170,7 +1203,7 @@ struct ReleaseContentView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if vm.payloadVersionMode == .auto {
-                        Text(vm.env.ghAvailable ? "CI 自动生成 YYYY.MM.DD.HHMM (上海时间)" : "需安装 gh CLI 触发 workflow")
+                        Text(vm.env.ghAvailable ? "CI 自动生成 YYYY.MM.DD.HHMM" : "需安装 gh CLI 触发 workflow")
                             .font(.caption.monospaced())
                             .foregroundStyle(vm.env.ghAvailable ? Color.blue : Color.orange)
                     } else if vm.isPayloadVersionValid {
@@ -1190,7 +1223,7 @@ struct ReleaseContentView: View {
     }
 
     private var payloadStepsCard: some View {
-        GroupBox("2. 云端补丁发布步骤") {
+        GroupBox {
             VStack(alignment: .leading, spacing: 9) {
                 stepRow("类型检查与单元测试 (typecheck + test)", isOn: $vm.payloadDoChecks, step: .checks)
                 stepRow("构建词典与本地补丁校验 (build:locales + payload)", isOn: $vm.payloadDoBuild, step: .payloadBuild)
@@ -1217,6 +1250,17 @@ struct ReleaseContentView: View {
             .toggleStyle(.checkbox)
             .disabled(vm.phase == .running)
             .padding(.vertical, 4)
+        } label: {
+            HStack {
+                Text("2. 云端补丁发布步骤")
+                Spacer()
+                Button(vm.allPayloadStepsSelected ? "取消全选" : "全选") {
+                    vm.toggleAllPayloadSteps()
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                .disabled(vm.phase == .running)
+            }
         }
     }
 
@@ -1280,7 +1324,7 @@ struct ReleaseContentView: View {
     }
 
     private var stepsCard: some View {
-        GroupBox("2. 客户端发布步骤") {
+        GroupBox {
             VStack(alignment: .leading, spacing: 9) {
                 stepRow("类型检查与单元测试 (typecheck + test)", isOn: $vm.doChecks, step: .checks)
                 stepRow("构建词典、CLI 与全平台正式安装包", isOn: $vm.doClientBuild, step: .clientBuild)
@@ -1308,6 +1352,17 @@ struct ReleaseContentView: View {
             .toggleStyle(.checkbox)
             .disabled(vm.phase == .running)
             .padding(.vertical, 4)
+        } label: {
+            HStack {
+                Text("2. 客户端发布步骤")
+                Spacer()
+                Button(vm.allClientStepsSelected ? "取消全选" : "全选") {
+                    vm.toggleAllClientSteps()
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                .disabled(vm.phase == .running)
+            }
         }
     }
 

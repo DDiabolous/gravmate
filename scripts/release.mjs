@@ -216,12 +216,13 @@ async function main() {
       ? await askYesNo(rl, `创建/更新 GitHub Release (v${targetVersion}) 并上传安装包?`, false)
       : false;
 
-    const dmgArm64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-macOS-arm64.dmg`);
-    const dmgX64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-macOS-x64.dmg`);
-    const exeX64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Windows-x64-Setup.exe`);
-    const exeArm64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Windows-arm64-Setup.exe`);
-    const linuxX64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Linux-x64.tar.xz`);
-    const linuxArm64Path = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}-Linux-arm64.tar.xz`);
+    const distVersionDir = path.join(ROOT, '.tmp/desktop-dist', `GravMate-${targetVersion}`);
+    const dmgArm64Path = path.join(distVersionDir, `GravMate-${targetVersion}-macOS-arm64.dmg`);
+    const dmgX64Path = path.join(distVersionDir, `GravMate-${targetVersion}-macOS-x64.dmg`);
+    const exeX64Path = path.join(distVersionDir, `GravMate-${targetVersion}-Windows-x64-Setup.exe`);
+    const exeArm64Path = path.join(distVersionDir, `GravMate-${targetVersion}-Windows-arm64-Setup.exe`);
+    const linuxX64Path = path.join(distVersionDir, `GravMate-${targetVersion}-Linux-x64.tar.xz`);
+    const linuxArm64Path = path.join(distVersionDir, `GravMate-${targetVersion}-Linux-arm64.tar.xz`);
 
     let customNotesPath = '';
     let releaseNotesPath = '';

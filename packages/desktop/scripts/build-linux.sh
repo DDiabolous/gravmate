@@ -5,7 +5,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 
 version="$(node -p 'require("./package.json").version')"
 arch="${1:-x64}"
-output_dir="$PWD/.tmp/desktop-dist"
+output_dir="$PWD/.tmp/desktop-dist/GravMate-${version}"
 case "$arch" in
   x64)
     node_release="node-v24.22.0-linux-x64"

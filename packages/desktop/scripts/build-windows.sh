@@ -10,7 +10,7 @@ if ! command -v makensis >/dev/null 2>&1; then
 fi
 
 version="$(node -p 'require("./package.json").version')"
-output_dir="$PWD/.tmp/desktop-dist"
+output_dir="$PWD/.tmp/desktop-dist/GravMate-${version}"
 mkdir -p "$PWD/.tmp" "$output_dir"
 
 case "$arch" in
