@@ -80,6 +80,7 @@ function startLoader(opts: { home: string; publicKeys: string[]; net: Map<string
   const handle = new Map<string, (...a: unknown[]) => unknown>();
   const sent: Array<{ channel: string; payload: unknown }> = [];
   const requested: string[] = [];
+  let startupCheck: (() => void) | undefined;
   const fakeElectron = {
     ipcMain: {
       on: (c: string, fn: (...a: unknown[]) => void) => on.set(c, fn),
@@ -98,7 +99,10 @@ function startLoader(opts: { home: string; publicKeys: string[]; net: Map<string
     Buffer,
     URL,
     AbortController,
-    setTimeout: () => ({ unref() {} }),
+    setTimeout: (fn: () => void, ms: number) => {
+      if (ms === 20_000) startupCheck ??= fn;
+      return { unref() {} };
+    },
     clearTimeout: () => {},
     setInterval: () => ({ unref() {} }),
     fetch: async (url: string) => {
@@ -128,6 +132,7 @@ function startLoader(opts: { home: string; publicKeys: string[]; net: Map<string
     ready: () => on.get('gravmate:payload-ready')!({}),
     check: async () =>
       JSON.parse(JSON.stringify(await handle.get('gravmate:payload-check')!())) as { updated: boolean; reason?: string },
+    startAutomaticCheck: () => startupCheck!(),
     status: () =>
       JSON.parse(JSON.stringify(handle.get('gravmate:payload-status')!())) as {
         running: { version: string; source: string } | null;
@@ -243,7 +248,7 @@ test('updater rejects forged signatures, tampered files, rollbacks and kill swit
 
     // rollback (seq below baseline) is not an update
     publish(net, buildPayload(key.privateKeyPem, 'old', 50, '/*old*/'), 'payload-vold');
-    assert.equal((await loader.check()).reason, 'up-to-date');
+    assert.equal((await loader.check()).reason, 'older-than-seen');
 
     // kill switch
     publish(net, buildPayload(key.privateKeyPem, 'kill', 400, '/*kill*/', { killSwitch: { disabled: true } }), 'payload-vkill');
@@ -340,6 +345,15 @@ test('atomic update and manual rollback switch runtime and native menu together'
     assert.equal(fallback.runtime(), '/*baseline*/');
     assert.equal(JSON.stringify(fallback.payloadJson('locales/menu-labels.json')),
       base.files['locales/menu-labels.json']!.toString());
+    fallback.startAutomaticCheck();
+    // A manual check while the background check is in flight can re-enable this exact release.
+    assert.equal((await fallback.check()).updated, true);
+    assert.equal(fallback.runtime(), '/*baseline*/');
+    assert.equal(fallback.status().pendingRestart, true);
+    assert.deepEqual(fallback.requested, [
+      `${ROOT}/payload-latest/latest.json`,
+      `${ROOT}/payload-latest/latest.json`,
+    ]);
     assert.deepEqual(await fallback.check(), { updated: false, reason: 'up-to-date' });
     fallback.restore();
   } finally {

@@ -330,5 +330,8 @@
   "Edited file": "파일 편집됨",
   "Edited files": "여러 파일 편집됨",
   "Ran command": "명령 실행됨",
-  "Ran commands": "여러 명령 실행됨"
+  "Ran commands": "여러 명령 실행됨",
+  "Export Artifact": "아티팩트 내보내기",
+  "Export as PDF": "PDF로 내보내기",
+  "Fork in New Git Worktree": "새 Git Worktree에서 포크"
 }

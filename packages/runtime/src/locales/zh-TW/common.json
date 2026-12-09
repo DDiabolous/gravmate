@@ -278,5 +278,8 @@
   "Idle": "閒置",
   "Loading plugin...": "正在載入外掛…",
   "Loading plugin…": "正在載入外掛…",
-  "Overview": "概覽"
+  "Overview": "概覽",
+  "Verification required": "需要驗證",
+  "Please verify your account to continue using Antigravity.": "請先驗證你的帳號以繼續使用 Antigravity。",
+  "Complete verification": "完成驗證"
 }

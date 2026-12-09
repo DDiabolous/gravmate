@@ -9,8 +9,25 @@ struct EnvSnapshot {
     var branch: String = "—"
     var dirtyCount: Int = 0
     var latestTag: String = ""
+    var latestPayloadTag: String = ""
     var ghAvailable: Bool = false
+    var hasSigningKey: Bool = false
+    var signingKeySource: String = "未检测到私钥"
     var repoValid: Bool = false
+}
+
+enum ReleaseMode: String, CaseIterable, Identifiable {
+    case client = "发布客户端"
+    case payload = "发布云端补丁"
+
+    var id: String { rawValue }
+}
+
+enum PayloadVersionMode: String, CaseIterable, Identifiable {
+    case auto = "自动 (UTC 时间戳)"
+    case custom = "自定义 Tag"
+
+    var id: String { rawValue }
 }
 
 enum VersionBumpMode: String, CaseIterable, Identifiable {
@@ -37,40 +54,49 @@ enum ReleaseStep {
     case sync
     case git
     case github
+    case payloadLocalBuild
+    case payloadGitPush
+    case payloadPublish
 
     var title: String {
         switch self {
         case .checks: return "类型检查与单元测试"
-        case .locales: return "更新远程词典包 (locales-dist)"
+        case .locales: return "构建词典包 (locales-dist)"
         case .build: return "构建 CLI 与全平台安装包"
-        case .sync: return "同步本地运行时"
+        case .sync: return "同步本地运行时 (仅开发)"
         case .git: return "Git 提交、打标签并推送远程"
         case .github: return "创建/更新 GitHub Release 并上传安装包"
+        case .payloadLocalBuild: return "本地试构建并校验补丁包"
+        case .payloadGitPush: return "提交并推送当前分支变更"
+        case .payloadPublish: return "触发云端补丁签名发布"
         }
     }
 
     var helpText: String {
         switch self {
         case .checks: return "单独运行类型检查与单元测试 (typecheck + test)"
-        case .locales: return "单独更新远程词典包 (npm run build:locales)"
+        case .locales: return "单独构建词典包 (npm run build:locales)"
         case .build: return "单独构建 CLI 与 macOS / Windows / Linux 安装包"
-        case .sync: return "单独同步本地运行时 (npm run sync)"
+        case .sync: return "单独同步本地运行时 (npm run sync，仅开发调试用)"
         case .git: return "单独执行 Git 提交、打标签并推送远程"
         case .github: return "单独创建/更新 GitHub Release 并上传安装包"
+        case .payloadLocalBuild: return "单独在本地试构建补丁包以验证产物完整性"
+        case .payloadGitPush: return "单独提交工作区变更并推送到当前远程分支"
+        case .payloadPublish: return "单独触发 GitHub Actions 发布云端补丁"
         }
     }
 
     var needsConfirm: Bool {
         switch self {
-        case .git, .github: return true
-        case .checks, .locales, .build, .sync: return false
+        case .git, .github, .payloadGitPush, .payloadPublish: return true
+        case .checks, .locales, .build, .sync, .payloadLocalBuild: return false
         }
     }
 
     var needsValidVersion: Bool {
         switch self {
         case .git, .github: return true
-        case .checks, .locales, .build, .sync: return false
+        case .checks, .locales, .build, .sync, .payloadLocalBuild, .payloadGitPush, .payloadPublish: return false
         }
     }
 }
@@ -127,6 +153,30 @@ private func parseSemver(_ v: String) -> (Int, Int, Int)? {
     return (a, b, c)
 }
 
+private func isValidPayloadVersion(_ v: String) -> Bool {
+    let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.range(of: "^[0-9]+(\\.[0-9]+)+(-[A-Za-z0-9]+)?$", options: .regularExpression) != nil
+}
+
+private func detectSigningKey(cwd: String) -> (Bool, String) {
+    let env = ProcessInfo.processInfo.environment
+    if let inline = env["PAYLOAD_SIGNING_KEY"], !inline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return (true, "环境变量 PAYLOAD_SIGNING_KEY")
+    }
+    if let file = env["PAYLOAD_SIGNING_KEY_FILE"], FileManager.default.fileExists(atPath: file) {
+        return (true, file)
+    }
+    let repoKey = cwd + "/.payload-keys/primary.private.pem"
+    if FileManager.default.fileExists(atPath: repoKey) {
+        return (true, ".payload-keys/primary.private.pem")
+    }
+    let homeKey = NSHomeDirectory() + "/.gravmate/signing-keys/primary.pem"
+    if FileManager.default.fileExists(atPath: homeKey) {
+        return (true, "~/.gravmate/signing-keys/primary.pem")
+    }
+    return (false, "未找到私钥（正式构建客户端需配置）")
+}
+
 // MARK: - ViewModel
 
 @MainActor
@@ -135,17 +185,29 @@ final class ReleaseViewModel: ObservableObject {
     @Published var env = EnvSnapshot()
     @Published var isRefreshingEnv = false
 
+    @Published var releaseMode: ReleaseMode = .client
     @Published var bumpMode: VersionBumpMode = .patch
     @Published var customVersion: String = ""
 
     @Published var doChecks = true
     @Published var doBuildLocales = true
     @Published var doBuildDesktop = true
-    @Published var doSync = true
+    @Published var doSync = false
     @Published var doGit = true
     @Published var commitMessage = ""
     @Published var commitMessageEdited = false
     @Published var doGithub = false
+
+    // Cloud payload publish options
+    @Published var payloadVersionMode: PayloadVersionMode = .auto
+    @Published var customPayloadVersion = ""
+    @Published var payloadDoChecks = true
+    @Published var payloadDoLocales = true
+    @Published var payloadDoLocalBuild = true
+    @Published var payloadDoGitPush = true
+    @Published var payloadCommitMessage = "chore: publish payload"
+    @Published var payloadDoPublish = true
+
     @Published var dryRun = false
 
     @Published var phase: RunPhase = .idle
@@ -195,8 +257,32 @@ final class ReleaseViewModel: ObservableObject {
         return trimmed.isEmpty ? "chore: release v\(targetVersion)" : trimmed
     }
 
+    var cleanedCustomPayloadVersion: String {
+        customPayloadVersion
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "^payload-v", with: "", options: .regularExpression)
+    }
+
+    var isPayloadVersionValid: Bool {
+        payloadVersionMode == .auto || isValidPayloadVersion(cleanedCustomPayloadVersion)
+    }
+
+    var effectivePayloadCommitMessage: String {
+        let trimmed = payloadCommitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "chore: publish payload" : trimmed
+    }
+
     var canStartRelease: Bool {
-        phase != .running && env.repoValid && isTargetVersionValid
+        guard phase != .running, env.repoValid else { return false }
+        switch releaseMode {
+        case .client:
+            return isTargetVersionValid
+        case .payload:
+            if payloadDoPublish && payloadVersionMode == .auto && !env.ghAvailable {
+                return false
+            }
+            return isPayloadVersionValid
+        }
     }
 
     func chooseRepoFolder() {
@@ -233,10 +319,15 @@ final class ReleaseViewModel: ObservableObject {
                 if sCode == 0 && !status.isEmpty {
                     snap.dirtyCount = status.split(separator: "\n").count
                 }
-                let (tCode, tag) = runCapture(script: "git describe --tags --abbrev=0", cwd: cwd)
+                let (tCode, tag) = runCapture(script: "git describe --tags --abbrev=0 --match 'v*'", cwd: cwd)
                 if tCode == 0 { snap.latestTag = tag }
+                let (ptCode, pTag) = runCapture(script: "git describe --tags --abbrev=0 --match 'payload-v*'", cwd: cwd)
+                if ptCode == 0 { snap.latestPayloadTag = pTag }
                 let (gCode, _) = runCapture(script: "command -v gh", cwd: cwd)
                 snap.ghAvailable = (gCode == 0)
+                let (hasKey, keySource) = detectSigningKey(cwd: cwd)
+                snap.hasSigningKey = hasKey
+                snap.signingKeySource = keySource
             }
             let finalSnap = snap
             await MainActor.run {
@@ -337,6 +428,10 @@ final class ReleaseViewModel: ObservableObject {
     func canRunSingleStep(_ step: ReleaseStep) -> Bool {
         guard phase != .running, env.repoValid else { return false }
         if step == .github && !env.ghAvailable { return false }
+        if step == .payloadPublish {
+            if payloadVersionMode == .auto && !env.ghAvailable { return false }
+            if payloadVersionMode == .custom && !isPayloadVersionValid { return false }
+        }
         if step.needsValidVersion && !isTargetVersionValid { return false }
         return true
     }
@@ -365,19 +460,36 @@ final class ReleaseViewModel: ObservableObject {
     func executeRelease() {
         guard canStartRelease else { return }
         pendingSingleStep = nil
-        var steps: [ReleaseStep] = []
-        if doChecks { steps.append(.checks) }
-        if doBuildLocales { steps.append(.locales) }
-        if doBuildDesktop { steps.append(.build) }
-        if doSync { steps.append(.sync) }
-        if doGit { steps.append(.git) }
-        if doGithub { steps.append(.github) }
-        runPipeline(
-            banner: "=== GravMate 发布任务开始: v\(targetVersion) ===",
-            completionLabel: "全部完成 (v\(targetVersion))",
-            willBump: targetVersion != env.version,
-            steps: steps
-        )
+        switch releaseMode {
+        case .client:
+            var steps: [ReleaseStep] = []
+            if doChecks { steps.append(.checks) }
+            if doBuildLocales { steps.append(.locales) }
+            if doBuildDesktop { steps.append(.build) }
+            if doSync { steps.append(.sync) }
+            if doGit { steps.append(.git) }
+            if doGithub { steps.append(.github) }
+            runPipeline(
+                banner: "=== GravMate 客户端发布开始: v\(targetVersion) ===",
+                completionLabel: "客户端发布完成 (v\(targetVersion))",
+                willBump: targetVersion != env.version,
+                steps: steps
+            )
+        case .payload:
+            var steps: [ReleaseStep] = []
+            if payloadDoChecks { steps.append(.checks) }
+            if payloadDoLocales { steps.append(.locales) }
+            if payloadDoLocalBuild { steps.append(.payloadLocalBuild) }
+            if payloadDoGitPush { steps.append(.payloadGitPush) }
+            if payloadDoPublish { steps.append(.payloadPublish) }
+            let labelVer = payloadVersionMode == .auto ? "自动时间戳" : "payload-v\(cleanedCustomPayloadVersion)"
+            runPipeline(
+                banner: "=== GravMate 云端补丁发布开始 (\(labelVer)) ===",
+                completionLabel: "云端补丁发布流程完成",
+                willBump: false,
+                steps: steps
+            )
+        }
     }
 
     private func runPipeline(banner: String, completionLabel: String, willBump: Bool, steps: [ReleaseStep]) {
@@ -388,6 +500,10 @@ final class ReleaseViewModel: ObservableObject {
         let version = targetVersion
         let stepSet = Set(steps)
         let msg = effectiveCommitMessage
+        let payloadMsg = effectivePayloadCommitMessage
+        let payloadMode = payloadVersionMode
+        let payloadCustomVer = cleanedCustomPayloadVersion
+        let hasSigningKey = env.hasSigningKey
         let isDry = dryRun
         let branch = env.branch
         let prevTag = env.latestTag
@@ -422,7 +538,44 @@ final class ReleaseViewModel: ObservableObject {
             }
 
             if stepSet.contains(.locales) {
-                if !check(await runStreaming(label: "更新远程词典包 (locales-dist)", script: "npm run build:locales", dryRun: isDry)) { return }
+                if !check(await runStreaming(label: "构建词典包 (locales-dist)", script: "npm run build:locales", dryRun: isDry)) { return }
+            }
+
+            if stepSet.contains(.payloadLocalBuild) {
+                let signFlag = hasSigningKey ? " --require-signature" : ""
+                let cmd = "node scripts/build-payload.mjs --out .tmp/payload-check\(signFlag)"
+                if !check(await runStreaming(label: "本地试构建并校验补丁包", script: cmd, dryRun: isDry)) { return }
+            }
+
+            if stepSet.contains(.payloadGitPush) {
+                let pushScript = """
+                git add -A
+                if ! git diff --cached --quiet; then
+                  git commit -m \(shellQuote(payloadMsg))
+                else
+                  echo '工作区无新变更，跳过 commit'
+                fi
+                git push origin \(shellQuote(branch))
+                """
+                if !check(await runStreaming(label: "提交并推送当前分支 (\(branch))", script: pushScript, dryRun: isDry)) { return }
+            }
+
+            if stepSet.contains(.payloadPublish) {
+                if payloadMode == .auto {
+                    let wfCmd = "gh workflow run publish-payload.yml --ref \(shellQuote(branch))"
+                    if !check(await runStreaming(label: "触发 GitHub Actions 发布云端补丁 (自动 UTC 版本)", script: wfCmd, dryRun: isDry)) { return }
+                } else {
+                    let payloadTag = "payload-v\(payloadCustomVer)"
+                    let tagScript = """
+                    if git rev-parse -q --verify refs/tags/\(shellQuote(payloadTag)) >/dev/null; then
+                      echo "错误: 标签 \(payloadTag) 已存在，请更换新的补丁版本号。" >&2
+                      exit 1
+                    fi
+                    git tag \(shellQuote(payloadTag))
+                    git push origin \(shellQuote(payloadTag))
+                    """
+                    if !check(await runStreaming(label: "推送补丁标签触发签名发布 (\(payloadTag))", script: tagScript, dryRun: isDry)) { return }
+                }
             }
 
             if stepSet.contains(.build) {
@@ -580,22 +733,44 @@ struct ReleaseContentView: View {
 
     private var confirmSummary: String {
         if let step = vm.pendingSingleStep {
-            var lines: [String] = ["• 目标版本：v\(vm.targetVersion)（不修改版本号）", "• 执行步骤：\(step.title)"]
+            var lines: [String] = []
+            if step == .git || step == .github {
+                lines.append("• 目标版本：v\(vm.targetVersion)（不修改版本号）")
+            } else if step == .payloadPublish {
+                let target = vm.payloadVersionMode == .auto
+                    ? "GitHub Actions 自动生成 UTC 版本"
+                    : "标签 payload-v\(vm.cleanedCustomPayloadVersion)"
+                lines.append("• 云端补丁：\(target)")
+            }
+            lines.append("• 执行步骤：\(step.title)")
             if vm.dryRun { lines.append("\n（当前为演练模式，不会实际修改或发布）") }
             return lines.joined(separator: "\n")
         }
         var items: [String] = []
-        if vm.targetVersion != vm.env.version {
-            items.append("• 升级版本：v\(vm.env.version) → v\(vm.targetVersion)")
-        } else {
-            items.append("• 版本保持：v\(vm.targetVersion)")
+        switch vm.releaseMode {
+        case .client:
+            if vm.targetVersion != vm.env.version {
+                items.append("• 升级版本：v\(vm.env.version) → v\(vm.targetVersion)")
+            } else {
+                items.append("• 版本保持：v\(vm.targetVersion)")
+            }
+            if vm.doChecks { items.append("• 类型检查 + 单元测试") }
+            if vm.doBuildLocales { items.append("• 构建词典包 (locales-dist)") }
+            if vm.doBuildDesktop { items.append("• 构建 CLI + macOS (arm64/x64) / Windows / Linux 安装包") }
+            if vm.doSync { items.append("• 同步本地运行时 (仅开发)") }
+            if vm.doGit { items.append("• Git 提交并推送标签 v\(vm.targetVersion)（推送后自动触发 GitHub Actions 发布 npm）") }
+            if vm.doGithub { items.append("• 创建/更新 GitHub Release v\(vm.targetVersion)") }
+        case .payload:
+            let modeDesc = vm.payloadVersionMode == .auto
+                ? "自动 UTC 时间戳 (workflow_dispatch)"
+                : "自定义标签 payload-v\(vm.cleanedCustomPayloadVersion)"
+            items.append("• 补丁版本：\(modeDesc)")
+            if vm.payloadDoChecks { items.append("• 类型检查 + 单元测试") }
+            if vm.payloadDoLocales { items.append("• 构建词典包 (locales-dist)") }
+            if vm.payloadDoLocalBuild { items.append("• 本地试构建补丁包校验") }
+            if vm.payloadDoGitPush { items.append("• 提交并推送分支 \(vm.env.branch)") }
+            if vm.payloadDoPublish { items.append("• 触发 publish-payload.yml 自动签名并更新 payload-latest") }
         }
-        if vm.doChecks { items.append("• 类型检查 + 单元测试") }
-        if vm.doBuildLocales { items.append("• 更新远程词典包 (locales-dist)") }
-        if vm.doBuildDesktop { items.append("• 构建 CLI + macOS (arm64/x64) / Windows / Linux 安装包") }
-        if vm.doSync { items.append("• 同步本地运行时") }
-        if vm.doGit { items.append("• Git 提交并推送标签 v\(vm.targetVersion)（推送后自动触发 GitHub Actions 发布 npm）") }
-        if vm.doGithub { items.append("• 创建/更新 GitHub Release v\(vm.targetVersion)") }
         if vm.dryRun { items.append("\n（当前为演练模式，不会实际修改或发布）") }
         return items.joined(separator: "\n")
     }
@@ -606,8 +781,22 @@ struct ReleaseContentView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     headerSection
                     statusCard
-                    versionCard
-                    stepsCard
+                    Picker("", selection: $vm.releaseMode) {
+                        ForEach(ReleaseMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(vm.phase == .running)
+
+                    if vm.releaseMode == .client {
+                        versionCard
+                        stepsCard
+                    } else {
+                        payloadVersionCard
+                        payloadStepsCard
+                    }
                 }
                 .padding(16)
             }
@@ -634,7 +823,10 @@ struct ReleaseContentView: View {
                         vm.pendingSingleStep = nil
                         vm.showConfirmAlert = true
                     } label: {
-                        Label(vm.dryRun ? "演练发布" : "开始发布", systemImage: vm.dryRun ? "play.circle" : "paperplane.fill")
+                        let actionText = vm.releaseMode == .client
+                            ? (vm.dryRun ? "演练发布" : "开始发布")
+                            : (vm.dryRun ? "演练发布补丁" : "发布云端补丁")
+                        Label(actionText, systemImage: vm.dryRun ? "play.circle" : (vm.releaseMode == .client ? "paperplane.fill" : "icloud.and.arrow.up.fill"))
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -685,13 +877,17 @@ struct ReleaseContentView: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 7) {
                 statusRow("当前版本", value: vm.env.repoValid ? "v\(vm.env.version)" : "未找到 GravMate 仓库", ok: vm.env.repoValid)
+                if !vm.env.latestPayloadTag.isEmpty {
+                    statusRow("最新补丁", value: vm.env.latestPayloadTag, ok: true)
+                }
                 statusRow(
                     "Git 分支",
                     value: vm.env.dirtyCount > 0 ? "\(vm.env.branch)（\(vm.env.dirtyCount) 处未提交）" : "\(vm.env.branch)（干净）",
                     ok: vm.env.repoValid
                 )
+                statusRow("签名密钥", value: vm.env.signingKeySource, ok: vm.env.hasSigningKey)
                 statusRow("GitHub CLI", value: vm.env.ghAvailable ? "gh 可用" : "未安装 gh", ok: vm.env.ghAvailable)
-                statusRow("npm 发布", value: "GitHub Actions (OIDC) 自动触发", ok: true)
+                statusRow("自动发布", value: "npm (v*) · 云端补丁 (publish-payload.yml)", ok: true)
             }
             .padding(.vertical, 2)
         }
@@ -767,13 +963,88 @@ struct ReleaseContentView: View {
         }
     }
 
+    private var payloadVersionCard: some View {
+        GroupBox("1. 补丁版本") {
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("", selection: $vm.payloadVersionMode) {
+                    ForEach(PayloadVersionMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(vm.phase == .running)
+
+                if vm.payloadVersionMode == .custom {
+                    TextField("输入补丁版本（如 2026.12.09.1）", text: $vm.customPayloadVersion)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.body.monospaced())
+                        .disabled(vm.phase == .running)
+                }
+
+                HStack {
+                    Text("发布方式：")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if vm.payloadVersionMode == .auto {
+                        Text(vm.env.ghAvailable ? "CI 自动生成 YYYY.MM.DD.HHMM" : "需安装 gh CLI 触发 workflow")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(vm.env.ghAvailable ? Color.blue : Color.orange)
+                    } else if vm.isPayloadVersionValid {
+                        Text("推送标签 payload-v\(vm.cleanedCustomPayloadVersion)")
+                            .font(.caption.bold().monospaced())
+                            .foregroundStyle(.blue)
+                    } else {
+                        Text("请输入合法版本号（如 2026.12.09.1）")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                    Spacer()
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var payloadStepsCard: some View {
+        GroupBox("2. 云端补丁发布步骤") {
+            VStack(alignment: .leading, spacing: 9) {
+                stepRow("类型检查与单元测试 (typecheck + test)", isOn: $vm.payloadDoChecks, step: .checks)
+                stepRow("构建词典包 (build:locales)", isOn: $vm.payloadDoLocales, step: .locales)
+                stepRow("本地试构建补丁校验 (build:payload)", isOn: $vm.payloadDoLocalBuild, step: .payloadLocalBuild)
+
+                Divider()
+
+                stepRow("提交并推送当前分支变更", isOn: $vm.payloadDoGitPush, step: .payloadGitPush)
+                if vm.payloadDoGitPush {
+                    TextField("Commit 信息", text: $vm.payloadCommitMessage)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption.monospaced())
+                        .padding(.leading, 20)
+                }
+
+                stepRow(
+                    vm.payloadVersionMode == .auto
+                        ? "触发 GitHub Actions 签名发布 (publish-payload.yml)"
+                        : "推送 payload-v* 标签触发云端签名发布",
+                    isOn: $vm.payloadDoPublish,
+                    step: .payloadPublish,
+                    toggleDisabled: vm.payloadVersionMode == .auto && !vm.env.ghAvailable
+                )
+            }
+            .toggleStyle(.checkbox)
+            .disabled(vm.phase == .running)
+            .padding(.vertical, 4)
+        }
+    }
+
     private var stepsCard: some View {
         GroupBox("2. 发布步骤") {
             VStack(alignment: .leading, spacing: 9) {
                 stepRow("类型检查与单元测试 (typecheck + test)", isOn: $vm.doChecks, step: .checks)
-                stepRow("更新远程词典包 (build:locales)", isOn: $vm.doBuildLocales, step: .locales)
+                stepRow("构建词典包 (build:locales)", isOn: $vm.doBuildLocales, step: .locales)
                 stepRow("构建 CLI 与 macOS / Windows / Linux 安装包", isOn: $vm.doBuildDesktop, step: .build)
-                stepRow("同步本地运行时 (npm run sync)", isOn: $vm.doSync, step: .sync)
+                stepRow("同步本地运行时 (npm run sync, 仅开发)", isOn: $vm.doSync, step: .sync)
 
                 Divider()
 

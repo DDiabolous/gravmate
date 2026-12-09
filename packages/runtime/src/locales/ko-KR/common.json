@@ -277,5 +277,8 @@
   "Idle": "대기 중",
   "Loading plugin...": "플러그인 로드 중…",
   "Loading plugin…": "플러그인 로드 중…",
-  "Overview": "개요"
+  "Overview": "개요",
+  "Verification required": "인증 필요",
+  "Please verify your account to continue using Antigravity.": "Antigravity를 계속 사용하려면 계정을 인증하세요.",
+  "Complete verification": "인증 완료하기"
 }

@@ -330,5 +330,8 @@
   "Edited file": "ファイルを編集",
   "Edited files": "複数のファイルを編集",
   "Ran command": "コマンドを実行",
-  "Ran commands": "複数のコマンドを実行"
+  "Ran commands": "複数のコマンドを実行",
+  "Export Artifact": "アーティファクトをエクスポート",
+  "Export as PDF": "PDF としてエクスポート",
+  "Fork in New Git Worktree": "新しい Git Worktree でフォーク"
 }

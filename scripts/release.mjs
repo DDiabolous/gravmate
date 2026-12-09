@@ -137,7 +137,7 @@ async function main() {
   const branch = capture('git', ['rev-parse', '--abbrev-ref', 'HEAD']) || 'unknown';
   const statusShort = capture('git', ['status', '--short']) || '';
   const dirtyCount = statusShort ? statusShort.split('\n').filter(Boolean).length : 0;
-  const prevTag = capture('git', ['describe', '--tags', '--abbrev=0']);
+  const prevTag = capture('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*']);
   const ghAvailable = Boolean(capture('gh', ['--version']));
 
   console.log(`\n${C.bold}${C.cyan}=== GravMate 交互式发版向导 ===${C.reset}${dryRun ? ` ${C.yellow}[DRY-RUN]${C.reset}` : ''}`);

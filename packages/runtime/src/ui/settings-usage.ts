@@ -683,14 +683,28 @@ export class SettingsUsageInjector {
             !el.closest('[hidden], [aria-hidden="true"], [data-ha-ignore]') &&
             el.checkVisibility({ visibilityProperty: true }),
           );
-          const nativeContent = nativeQuota?.parentElement;
-          if (nativeQuota && nativeContent && isSettingsColumn(nativeContent)) {
-            return {
-              container: nativeContent,
-              refreshScope: container,
-              headerChild: nativeContent === container ? headerChild : null,
-              quotaChildren: new Set([nativeQuota]),
-            };
+          if (nativeQuota) {
+            // Antigravity 2.39+ wraps [data-testid="models-quota-section"] in a single-child
+            // `<div class="w-full">` wrapper inside the content column. Walk up past any
+            // single-child wrappers so Usage Stats & Model Quota pin to the top of the column.
+            let quotaChild: HTMLElement = nativeQuota;
+            while (quotaChild.parentElement && quotaChild.parentElement !== container) {
+              const parent = quotaChild.parentElement;
+              const nativeChildCount = Array.from(parent.children).filter(
+                (child) => child instanceof HTMLElement && child.id !== SECTION_ID,
+              ).length;
+              if (nativeChildCount > 1 && isSettingsColumn(parent)) break;
+              quotaChild = parent;
+            }
+            const nativeContent = quotaChild.parentElement;
+            if (nativeContent && isSettingsColumn(nativeContent)) {
+              return {
+                container: nativeContent,
+                refreshScope: container,
+                headerChild: nativeContent === container ? headerChild : null,
+                quotaChildren: new Set([quotaChild]),
+              };
+            }
           }
 
           const findQuotaChildren = (column: HTMLElement, excluded: HTMLElement | null): Set<HTMLElement> => {

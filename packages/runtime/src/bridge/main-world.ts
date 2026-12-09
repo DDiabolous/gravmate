@@ -142,7 +142,7 @@ export function groupClientModelsIntoFamilies(
 
 const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
 (() => {
-  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 8) {
+  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 9) {
     return true;
   }
 
@@ -182,16 +182,31 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
 
   function getContextObjects() {
     const src = getPageSource();
-    if (!src) return { store: null, service: null, router: null, cascadeCtx: null };
+    if (!src) {
+      return { store: null, service: null, quotaService: null, quotaServiceMode: '', router: null, cascadeCtx: null };
+    }
     const list = getProviders(src);
-    let store = null, service = null, router = null, cascadeCtx = null;
+    let store = null, service = null, quotaService = null, quotaServiceMode = '', router = null, cascadeCtx = null;
     for (const val of list) {
       if (!val || typeof val !== 'object') continue;
       if (!store && val.store && typeof val.store.getState === 'function') {
         store = val.store;
       }
-      if (!service && (typeof val.retrieveUserQuotaSummary === 'function' || typeof val.forkConversation === 'function')) {
-        service = val;
+      const cloudCode = val.core && typeof val.core === 'object' ? val.core.cloudCodeService : null;
+      if (!quotaService && cloudCode && typeof cloudCode.retrieveUserQuotaSummary === 'function') {
+        quotaService = cloudCode;
+        quotaServiceMode = 'cloudCode';
+      } else if (!quotaService && typeof val.retrieveUserQuotaSummary === 'function') {
+        quotaService = val;
+        quotaServiceMode = 'legacy';
+      }
+      if (
+        !service &&
+        ((cloudCode && typeof cloudCode.retrieveUserQuotaSummary === 'function') ||
+          typeof val.retrieveUserQuotaSummary === 'function' ||
+          typeof val.forkConversation === 'function')
+      ) {
+        service = cloudCode || val;
       }
       if (!router && typeof val.navigate === 'function' && typeof val.buildRouteTree === 'function') {
         router = val;
@@ -200,7 +215,7 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
         cascadeCtx = val.cascadeContext;
       }
     }
-    return { store, service, router, cascadeCtx };
+    return { store, service, quotaService, quotaServiceMode, router, cascadeCtx };
   }
 
   function toResetMs(ts) {
@@ -240,7 +255,10 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
         const pctLeft = Math.max(0, Math.min(100, Math.round(rawFrac * 100)));
         const rawReset = toResetMs(b.resetTime != null ? b.resetTime : b.resetTimeMs);
         const resetAtMs = pctLeft >= 100 && b.description === '' ? null : rawReset;
-        const isWeekly = b.window === 'weekly' || /weekly/i.test(String(b.bucketId || ''));
+        const isWeekly =
+          b.window === 'weekly' ||
+          /weekly/i.test(String(b.bucketId || '')) ||
+          /weekly/i.test(String(b.displayName || ''));
         if (isWeekly) {
           weekly = { pctLeft, resetAtMs };
         } else {
@@ -254,7 +272,25 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     return out;
   }
 
-  async function refreshQuota(service, force, email) {
+  function readQuotaFromRedux(store) {
+    try {
+      const queries =
+        store && typeof store.getState === 'function'
+          ? store.getState()?.modelQuotaApi?.queries
+          : null;
+      if (!queries || typeof queries !== 'object') return [];
+      for (const entry of Object.values(queries)) {
+        const groups = entry && entry.data && Array.isArray(entry.data.groups) ? entry.data.groups : null;
+        if (groups && groups.length > 0) {
+          const parsed = normalizeQuotaGroups(groups);
+          if (parsed.length > 0) return parsed;
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  async function refreshQuota(quotaService, quotaServiceMode, force, email, store) {
     if (quotaOwner !== email) {
       quotaOwner = email;
       cachedGroups = [];
@@ -262,7 +298,14 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       quotaInflight = null;
       quotaGeneration++;
     }
-    if (!service || typeof service.retrieveUserQuotaSummary !== 'function') {
+    if (!quotaService || typeof quotaService.retrieveUserQuotaSummary !== 'function') {
+      if (cachedGroups.length === 0) {
+        const fromStore = readQuotaFromRedux(store);
+        if (fromStore.length > 0) {
+          cachedGroups = fromStore;
+          lastQuotaAt = Date.now();
+        }
+      }
       return cachedGroups;
     }
     const now = Date.now();
@@ -272,7 +315,11 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     if (quotaInflight && !force) return quotaInflight;
     const generation = ++quotaGeneration;
     quotaInflight = Promise.resolve()
-      .then(() => service.retrieveUserQuotaSummary(force ? { forceRefresh: true } : {}))
+      .then(() =>
+        quotaServiceMode === 'cloudCode'
+          ? quotaService.retrieveUserQuotaSummary(Boolean(force))
+          : quotaService.retrieveUserQuotaSummary(force ? { forceRefresh: true } : {}),
+      )
       .then((reply) => {
         const raw = reply && reply.response ? reply.response.groups : (reply && reply.groups ? reply.groups : []);
         const parsed = normalizeQuotaGroups(raw);
@@ -280,10 +327,26 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
         if (parsed.length > 0) {
           cachedGroups = parsed;
           lastQuotaAt = Date.now();
+        } else if (cachedGroups.length === 0) {
+          const fromStore = readQuotaFromRedux(store);
+          if (fromStore.length > 0) {
+            cachedGroups = fromStore;
+            lastQuotaAt = Date.now();
+          }
         }
         return cachedGroups;
       })
-      .catch(() => generation === quotaGeneration ? cachedGroups : [])
+      .catch(() => {
+        if (generation !== quotaGeneration) return [];
+        if (cachedGroups.length === 0) {
+          const fromStore = readQuotaFromRedux(store);
+          if (fromStore.length > 0) {
+            cachedGroups = fromStore;
+            lastQuotaAt = Date.now();
+          }
+        }
+        return cachedGroups;
+      })
       .finally(() => {
         if (generation === quotaGeneration) quotaInflight = null;
       });
@@ -291,8 +354,8 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   }
 
   async function getSnapshot(forceQuota, includeQuota) {
-    const { store, service, cascadeCtx } = getContextObjects();
-    if (!store && !service) {
+    const { store, service, quotaService, quotaServiceMode, cascadeCtx } = getContextObjects();
+    if (!store && !service && !quotaService) {
       return { ready: false, user: null, quotaGroups: cachedGroups, selectedModelLabel: '', selectedModelId: '', rawModels: [] };
     }
 
@@ -323,10 +386,13 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     const selectedModelLabel = String((sel && sel.label) || '');
     const selectedModelId = String((sel && sel.modelId) || '');
 
-    const quotaGroups = includeQuota && user && user.email ? await refreshQuota(service, Boolean(forceQuota), user.email.toLowerCase()) : [];
+    const quotaGroups =
+      includeQuota && user && user.email
+        ? await refreshQuota(quotaService, quotaServiceMode, Boolean(forceQuota), user.email.toLowerCase(), store)
+        : [];
     return {
       ready: true,
-      serviceReady: Boolean(service),
+      serviceReady: Boolean(quotaService || service),
       user,
       quotaGroups,
       selectedModelLabel,
@@ -434,7 +500,7 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   }
 
   window.__haMainWorldBridge = {
-    version: 8,
+    version: 9,
     getSnapshot,
     selectModelById,
     invalidateQuotaCache,

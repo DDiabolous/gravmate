@@ -49,7 +49,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             export PAYLOAD_VERSION="${GITHUB_REF_NAME#payload-v}"
           else
-            export PAYLOAD_VERSION="$(date -u +%Y.%m.%d.%H%M%S)"
+            export PAYLOAD_VERSION="$(date -u +%Y.%m.%d.%H%M)"
           fi
           [[ "$PAYLOAD_VERSION" =~ ^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9]+)?$ ]]
           node scripts/build-payload.mjs --out .tmp/payload --require-signature

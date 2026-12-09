@@ -278,5 +278,8 @@
   "Idle": "空闲",
   "Loading plugin...": "正在加载插件…",
   "Loading plugin…": "正在加载插件…",
-  "Overview": "概览"
+  "Overview": "概览",
+  "Verification required": "需要验证",
+  "Please verify your account to continue using Antigravity.": "请先验证你的账号以继续使用 Antigravity。",
+  "Complete verification": "完成验证"
 }

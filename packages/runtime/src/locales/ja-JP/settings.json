@@ -573,5 +573,9 @@
   "All terminal commands require review. The agent can read or write to any file in the machine.": "すべてのターミナル コマンドでレビューが必要です。エージェントはマシン上の任意のファイルを読み書きできます。",
   "Turbo mode": "ターボモード",
   "Disables all safety barriers for maximal iteration velocity.": "すべての安全制限を無効にして最大の反復速度を実現します。",
-  "Manually customize individual settings.": "個々の設定を手動でカスタマイズします。"
+  "Manually customize individual settings.": "個々の設定を手動でカスタマイズします。",
+  "Search Settings": "設定を検索",
+  "Device name": "デバイス名",
+  "Scan the code to open this device in Remote Control, or": "コードをスキャンしてリモートコントロールでこのデバイスを開くか、",
+  "Scan the code to open this device in Remote Control, or copy link.": "コードをスキャンしてリモートコントロールでこのデバイスを開くか、リンクをコピーしてください。"
 }

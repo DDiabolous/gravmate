@@ -338,5 +338,8 @@
   "Edited file": "已编辑文件",
   "Edited files": "已编辑多个文件",
   "Ran command": "已运行命令",
-  "Ran commands": "已运行多条命令"
+  "Ran commands": "已运行多条命令",
+  "Export Artifact": "导出产物",
+  "Export as PDF": "导出为 PDF",
+  "Fork in New Git Worktree": "在新建 Git Worktree 中创建分支会话"
 }

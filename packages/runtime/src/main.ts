@@ -16,7 +16,6 @@ import { ComposerContextIndicator } from './ui/composer-context.ts';
 import { GeminiPetCompanion } from './ui/gemini-pet.ts';
 import { HeaderAppearanceButton } from './ui/header-appearance-btn.ts';
 import { ModelSelectorEnhancer } from './ui/model-selector.ts';
-import { PayloadUpdateNotice } from './ui/payload-update-notice.ts';
 import { SettingsAccountsInjector } from './ui/settings-accounts.ts';
 import { SettingsAppearanceInjector } from './ui/settings-appearance.ts';
 import { SettingsLanguageInjector } from './ui/settings-language.ts';
@@ -180,7 +179,6 @@ function bootstrap(): void {
     sidebarFooter.syncConfig(config);
     headerAppearanceBtn.syncConfig(config);
     modelSelector.syncConfig(config);
-    payloadUpdateNotice.syncConfig(config);
   };
 
   const appearanceManager = new AppearanceManager();
@@ -198,7 +196,6 @@ function bootstrap(): void {
   const sidebarFooter = new SidebarFooterInjector(config);
   const headerAppearanceBtn = new HeaderAppearanceButton(config);
   const modelSelector = new ModelSelectorEnhancer(config);
-  const payloadUpdateNotice = new PayloadUpdateNotice(config);
 
   let mounted = false;
   const mountAll = () => {
@@ -219,7 +216,6 @@ function bootstrap(): void {
     sidebarFooter.start();
     headerAppearanceBtn.start();
     modelSelector.start();
-    payloadUpdateNotice.start();
     const ready = globalWindow.__GRAVMATE_PAYLOAD_READY__;
     if (typeof ready === 'function') ready();
     void resumeAccountSwitchOverlay();

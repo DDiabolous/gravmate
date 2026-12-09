@@ -573,5 +573,9 @@
   "All terminal commands require review. The agent can read or write to any file in the machine.": "所有終端命令均需審核。智能體可以讀寫本機上的任意檔案。",
   "Turbo mode": "極速模式",
   "Disables all safety barriers for maximal iteration velocity.": "停用所有安全限制以獲得最快的迭代速度。",
-  "Manually customize individual settings.": "手動自訂各項設定。"
+  "Manually customize individual settings.": "手動自訂各項設定。",
+  "Search Settings": "搜尋設定",
+  "Device name": "裝置名稱",
+  "Scan the code to open this device in Remote Control, or": "掃碼在遠端控制中開啟此裝置，或",
+  "Scan the code to open this device in Remote Control, or copy link.": "掃碼在遠端控制中開啟此裝置，或複製連結。"
 }

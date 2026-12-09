@@ -447,13 +447,6 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
       }
       return fetchFromRoots(asset, entry.size, FILE_TIMEOUT_MS, entry.sha256);
     }
-    function baselineSeq() {
-      const m = readJson(pathMod.join(baselineDir(), 'manifest.json'));
-      return m && Number.isSafeInteger(m.seq) ? m.seq : 0;
-    }
-    function knownSeq() {
-      return Math.max(state.knownSeq || 0, baselineSeq(), (state.current && state.current.seq) || 0);
-    }
     function findReusable(rel, entry) {
       const dirs = [];
       if (state.current && VERSION_RE.test(state.current.version)) dirs.push(pathMod.join(versionsDir(), state.current.version));
@@ -522,10 +515,12 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
     }
 
     let inFlight = null;
-    function checkForUpdate() {
+    function checkForUpdate(manual = false) {
       if (process.env.GRAVMATE_DISABLE_PAYLOAD_UPDATE === '1') return Promise.resolve({ updated: false, reason: 'disabled' });
       if (!CFG.publicKeys.length) return Promise.resolve({ updated: false, reason: 'no-trusted-keys' });
-      if (inFlight) return inFlight;
+      if (inFlight) return manual
+        ? inFlight.then((result) => result.reason === 'already-seen' ? checkForUpdate(true) : result)
+        : inFlight;
       inFlight = withUpdateLock(async () => {
         try {
           state = readJson(statePath()) || state;
@@ -545,12 +540,23 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
           const manifest = res.manifest;
           if (typeof pointer.manifest === 'string' && tag !== 'payload-v' + manifest.payloadVersion) return fail('invalid-pointer');
 
-          if (manifest.seq <= knownSeq()) {
+          const baseline = readJson(pathMod.join(baselineDir(), 'manifest.json'));
+          const desired = state.useBaseline ? null : state.current;
+          const selectedVersion = desired?.version ?? baseline?.payloadVersion;
+          const selectedSeq = desired?.seq ?? baseline?.seq ?? 0;
+          const highestSeq = Math.max(state.knownSeq || 0, baseline?.seq || 0, state.current?.seq || 0);
+          if (manifest.seq < (state.minSeq || 0)) return fail('below-min-seq');
+          if (manifest.seq < highestSeq) return fail('older-than-seen');
+          if (isBad(manifest.payloadVersion)) return fail('failed-to-start');
+          const sameRelease = manifest.seq === selectedSeq && manifest.payloadVersion === selectedVersion;
+          const alreadySeen = manifest.seq === highestSeq;
+          if (sameRelease || (alreadySeen && !manual)) {
             state.lastCheck = new Date().toISOString();
             state.lastError = undefined;
             saveState();
-            return { updated: false, reason: 'up-to-date' };
+            return { updated: false, reason: sameRelease ? 'up-to-date' : 'already-seen' };
           }
+          if (alreadySeen && manifest.killSwitch?.disabled) return fail('kill-switch');
           const minSeq = manifest.killSwitch?.minSeq;
           if (Number.isSafeInteger(minSeq) && minSeq > (state.minSeq || 0)) state.minSeq = minSeq;
           if (manifest.killSwitch?.disabled) {
@@ -568,33 +574,35 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
           const incompatible = compatReason(manifest);
           if (incompatible) return fail(incompatible);
 
-          const stagingDir = pathMod.join(versionsDir(), '.staging-' + process.pid + '-' + Date.now());
-          fsMod.mkdirSync(stagingDir, { recursive: true });
-          try {
-            for (const rel of Object.keys(manifest.files)) {
-              const entry = manifest.files[rel];
-              let data = findReusable(rel, entry);
-              if (!data && entry.optionalAsset === true) continue;
-              if (!data) data = await fetchAsset(tag, rel, entry);
-              if (!data || data.length !== entry.size) throw new Error('download-failed:' + rel);
-              writeAtomic(pathMod.join(stagingDir, ...rel.split('/')), data);
+          const target = pathMod.join(versionsDir(), manifest.payloadVersion);
+          if (fsMod.existsSync(target)) {
+            const existing = loadDir(target);
+            if (!existing || existing.manifest.seq !== manifest.seq ||
+                !fsMod.readFileSync(pathMod.join(target, 'manifest.json')).equals(manifestBytes)) {
+              return fail('version-already-exists');
             }
-            writeAtomic(pathMod.join(stagingDir, 'manifest.json'), manifestBytes);
-            writeAtomic(pathMod.join(stagingDir, 'manifest.json.sig'), sigText);
-            if (!loadDir(stagingDir)) throw new Error('verify-failed');
-
-            const target = pathMod.join(versionsDir(), manifest.payloadVersion);
-            if (fsMod.existsSync(target)) {
-              const existing = loadDir(target);
-              if (!existing || existing.manifest.seq !== manifest.seq ||
-                  !fsMod.readFileSync(pathMod.join(target, 'manifest.json')).equals(manifestBytes)) {
-                throw new Error('version-already-exists');
+          } else {
+            // A manual update can re-enable the same signed release after rollback.
+            if (alreadySeen) return fail('release-recorded');
+            const stagingDir = pathMod.join(versionsDir(), '.staging-' + process.pid + '-' + Date.now());
+            fsMod.mkdirSync(stagingDir, { recursive: true });
+            try {
+              for (const rel of Object.keys(manifest.files)) {
+                const entry = manifest.files[rel];
+                let data = findReusable(rel, entry);
+                if (!data && entry.optionalAsset === true) continue;
+                if (!data) data = await fetchAsset(tag, rel, entry);
+                if (!data || data.length !== entry.size) throw new Error('download-failed:' + rel);
+                writeAtomic(pathMod.join(stagingDir, ...rel.split('/')), data);
               }
+              writeAtomic(pathMod.join(stagingDir, 'manifest.json'), manifestBytes);
+              writeAtomic(pathMod.join(stagingDir, 'manifest.json.sig'), sigText);
+              if (!loadDir(stagingDir)) throw new Error('verify-failed');
+              fsMod.renameSync(stagingDir, target);
+            } catch (err) {
               fsMod.rmSync(stagingDir, { recursive: true, force: true });
-            } else fsMod.renameSync(stagingDir, target);
-          } catch (err) {
-            fsMod.rmSync(stagingDir, { recursive: true, force: true });
-            return fail(String(err && err.message || err).slice(0, 120));
+              return fail(String(err && err.message || err).slice(0, 120));
+            }
           }
 
           state = readJson(statePath()) || state;
@@ -663,12 +671,12 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
     }
 
     if (CFG.standalone) {
-      globalThis.__GRAVMATE_PAYLOAD_SERVICE__ = { update: checkForUpdate, status: statusSnapshot, rollback };
+      globalThis.__GRAVMATE_PAYLOAD_SERVICE__ = { update: () => checkForUpdate(true), status: statusSnapshot, rollback };
       return;
     }
 
     electronMod.ipcMain.handle('${PAYLOAD_STATUS_CHANNEL}', (event) => trustedSender(event) ? statusSnapshot() : null);
-    electronMod.ipcMain.handle('${PAYLOAD_CHECK_CHANNEL}', (event) => trustedSender(event) ? checkForUpdate() : { updated: false });
+    electronMod.ipcMain.handle('${PAYLOAD_CHECK_CHANNEL}', (event) => trustedSender(event) ? checkForUpdate(true) : { updated: false });
     electronMod.ipcMain.handle('${PAYLOAD_ROLLBACK_CHANNEL}', (event) => trustedSender(event) ? rollback() : { updated: false });
     electronMod.ipcMain.handle('${PAYLOAD_RESTART_CHANNEL}', (event) => {
       if (!trustedSender(event)) return false;

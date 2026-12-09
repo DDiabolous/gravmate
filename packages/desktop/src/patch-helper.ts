@@ -106,17 +106,23 @@ async function main() {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  const permissionDenied = /\b(?:EPERM|EACCES|EBUSY)\b/i.test(message);
+  const permissionDenied = /\b(?:EPERM|EACCES)\b/i.test(message);
+  const fileBusy = /\b(?:EBUSY|ETXTBSY)\b/i.test(message) || message.includes('文件正在被 Antigravity 占用');
   let friendly = message;
-  if (permissionDenied) {
-    if (process.platform === 'darwin') {
-      friendly = `macOS 拒绝写入。请把管理器移到「应用程序」，再到「系统设置 → 隐私与安全性 → App 管理」允许它更新其他应用。\n\n${message.replace(/请先退出.*$/, '')}`;
-    } else if (process.platform === 'win32') {
+  if (process.platform === 'darwin') {
+    if (permissionDenied && message.startsWith('无权写入 ')) {
+      const action = process.argv[2] === 'restore' ? '卸载' : '安装';
+      friendly = `补丁${action}失败。请在「系统设置 → 隐私与安全 → App 管理」允许 GravMate 后重试。`;
+    } else if (fileBusy) {
+      friendly = 'Antigravity 安装文件仍被占用。请完全退出 Antigravity 后重试。';
+    }
+  } else if (permissionDenied || fileBusy) {
+    if (process.platform === 'win32') {
       friendly = `Windows 拒绝写入或文件被占用。请先完全退出 Antigravity，然后右键「以管理员身份运行」本程序。\n\n${message}`;
     } else {
       friendly = `无权写入 Antigravity 安装目录。请先退出 Antigravity，并使用具备写入权限的用户（或 sudo）重新执行。\n\n${message}`;
     }
   }
-  console.log(JSON.stringify({ error: friendly }));
+  console.log(JSON.stringify({ error: friendly, detail: friendly !== message ? message : undefined }));
   process.exitCode = 1;
 });

@@ -30,11 +30,12 @@ private enum PrimaryAction {
 }
 
 private enum FeedbackTone {
-    case info, success, warning, error
+    case info, warning, error
 }
 
 private struct PatchError: Decodable, LocalizedError {
     let error: String
+    let detail: String?
     var errorDescription: String? { error }
 }
 
@@ -99,9 +100,9 @@ private final class PatchHelper {
                 if let failure = try? decoder.decode(PatchError.self, from: data) {
                     throw failure
                 }
-                throw PatchError(error: String(decoding: data, as: UTF8.self).isEmpty
-                    ? "补丁进程已退出（\(process.terminationStatus)）。"
-                    : String(decoding: data, as: UTF8.self))
+                let details = String(decoding: data, as: UTF8.self)
+                throw PatchError(error: "补丁进程已退出（\(process.terminationStatus)）。",
+                    detail: details.isEmpty ? nil : details)
             }
             DispatchQueue.main.async { completion(result) }
         }
@@ -233,48 +234,6 @@ private final class StatusPillView: NSView {
 }
 
 @MainActor
-private final class PatchVersionPill: NSView {
-    private let label = NSTextField(labelWithString: "")
-
-    override var wantsUpdateLayer: Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.cornerRadius = 9
-        isHidden = true
-
-        label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        label.textColor = .labelColor
-        label.lineBreakMode = .byTruncatingTail
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 18),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func update(_ text: String?) {
-        label.stringValue = text ?? ""
-        toolTip = text
-        isHidden = text == nil
-    }
-
-    override func updateLayer() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-        }
-    }
-}
-
-@MainActor
 private final class PanelWindow: NSWindow {
     override func cancelOperation(_ sender: Any?) {
         orderOut(nil)
@@ -282,8 +241,9 @@ private final class PanelWindow: NSWindow {
 }
 
 @MainActor
-private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private static let windowWidth: CGFloat = 380
+private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+    private static let windowWidth: CGFloat = 360
+    private static let releasesFallbackURL = URL(string: "https://github.com/DDiabolous/gravmate/releases")!
 
     private let helper = PatchHelper()
     private let workspace = NSWorkspace.shared
@@ -292,17 +252,25 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
 
-    // 1. Hero Status Card (read-only status)
+    // 1. Hero Status Card (icon + patch status/version + SF Symbol / spinner + embedded CTA)
+    private let heroCard = CardView()
     private let summary = NSTextField(labelWithString: "正在检测安装…")
-    private let subtitle = NSTextField(labelWithString: "Antigravity")
-    private let statusPill = StatusPillView()
+    private let heroSubtitle = NSTextField(wrappingLabelWithString: "正在查找 Antigravity.app")
+    private let heroStatusIcon = NSImageView()
+    private let heroSpinner = NSProgressIndicator()
+    private let ctaSeparator = HairlineView()
+    private let ctaContainer = NSView()
+    private let ctaButton = NSButton(title: "安装补丁", target: nil, action: nil)
 
-    // 2. Patch Operations Card
-    private let primaryButton = NSButton(title: "安装补丁", target: nil, action: nil)
-    private let secondaryButton = NSButton(title: "打开 Antigravity", target: nil, action: nil)
+    // 2. Operations Card (Antigravity row + Patch management row with inline log)
+    private let appVersionLabel = NSTextField(labelWithString: "")
+    private let statusPill = StatusPillView()
+    private let appActionButton = NSButton(title: "打开", target: nil, action: nil)
     private let manageSeparator = HairlineView()
     private let manageRow = NSView()
-    private let manageLabel = NSTextField(labelWithString: "版本管理")
+    private let manageLabel = NSTextField(labelWithString: "补丁管理")
+    private let manageLogLabel = NSTextField(labelWithString: "")
+    private let patchUpdateButton = NSButton(title: "更新", target: nil, action: nil)
     private let rollbackButton = NSButton(title: "回滚", target: nil, action: nil)
     private let uninstallButton = NSButton(title: "卸载", target: nil, action: nil)
 
@@ -317,15 +285,27 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let clientUpdateButton = NSButton(title: "检查更新", target: nil, action: nil)
 
     private var primaryAction: PrimaryAction = .install
-    private var checkingUpdate = false
+    private var patchNote: (text: String, tone: FeedbackTone)?
+    private var patchNoteClearWork: DispatchWorkItem?
+    private var availableClientUpdate: DesktopUpdate?
+    private var clientUpdateCheckFailed = false
+    private var clientStatusClearWork: DispatchWorkItem?
+    private var operationIssue: (text: String, tone: FeedbackTone)?
+    private var checkingPatchUpdate = false
+    private var rollingBackPayload = false
+    private var checkingClientUpdate = false
+    private var payloadBusy: Bool { checkingPatchUpdate || rollingBackPayload }
     private var window: NSWindow?
     private var status: PatchStatus?
     private var busy = false
     private var restarting = false
+    private var waitingForExit = false
+    private var restartSessionId: UInt64 = 0
     private var pending: PatchOperation?
     private var timer: Timer?
     private var fingerprint: String?
     private var autoAttempted = false
+    private var appUpdatedDetectedLive = false
     private let targetOverride = ProcessInfo.processInfo.environment["GRAVMATE_DESKTOP_APP_PATH"]
     private var autoRestore: Bool {
         get { defaults.bool(forKey: "autoRestorePatch") }
@@ -335,10 +315,15 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureWindow()
         menu.autoenablesItems = false
-        statusItem.button?.image = makeStatusIcon()
-        statusItem.button?.setAccessibilityLabel("GravMate")
-        statusItem.button?.toolTip = "GravMate"
-        statusItem.menu = menu
+        menu.delegate = self
+        if let button = statusItem.button {
+            button.image = makeStatusIcon()
+            button.setAccessibilityLabel("GravMate")
+            button.toolTip = "GravMate（左键打开面板，右键打开菜单）"
+            button.target = self
+            button.action = #selector(handleStatusItemClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
 
         workspace.notificationCenter.addObserver(self, selector: #selector(workspaceChanged),
             name: NSWorkspace.didLaunchApplicationNotification, object: nil)
@@ -364,17 +349,43 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        busy || restarting || pending != nil ? .terminateCancel : .terminateNow
+        busy || (restarting && !waitingForExit) ? .terminateCancel : .terminateNow
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender.orderOut(nil)
+        hideWindow()
         return false
     }
 
     func applicationDidResignActive(_ notification: Notification) {
         guard NSApp.modalWindow == nil, window?.attachedSheet == nil, !busy, !restarting else { return }
+        hideWindow()
+    }
+
+    private func hideWindow() {
         window?.orderOut(nil)
+        clearTransientStatuses()
+    }
+
+    private func clearTransientStatuses() {
+        var changed = false
+        if !payloadBusy, patchNote != nil {
+            patchNoteClearWork?.cancel()
+            patchNoteClearWork = nil
+            patchNote = nil
+            changed = true
+        }
+        if !checkingClientUpdate, availableClientUpdate == nil,
+           (clientUpdateCheckFailed || !clientStatusLabel.isHidden) {
+            clientStatusClearWork?.cancel()
+            clientStatusClearWork = nil
+            clientUpdateCheckFailed = false
+            setClientStatus("", tone: .info)
+            changed = true
+        }
+        if changed {
+            updateControls()
+        }
     }
 
     private func makeStatusIcon() -> NSImage {
@@ -390,16 +401,19 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return image
     }
 
-    private func makeSettingRow(title: String, toggle: NSSwitch, action: Selector) -> NSView {
+    private func makeSettingRow(title: String, toolTip: String? = nil, toggle: NSSwitch, action: Selector) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
+        row.toolTip = toolTip
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 13)
         label.textColor = .labelColor
+        label.toolTip = toolTip
         label.translatesAutoresizingMaskIntoConstraints = false
         toggle.controlSize = .mini
         toggle.target = self
         toggle.action = action
+        toggle.toolTip = toolTip
         toggle.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(label)
         row.addSubview(toggle)
@@ -428,12 +442,14 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.backgroundColor = .windowBackgroundColor
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        window.standardWindowButton(.zoomButton)?.isHidden = true
         window.center()
 
-        // 1. Hero Status Card: pure status display (icon, status, Antigravity + patch version, live pill)
-        let heroCard = CardView()
+        // 1. Hero Status Card: icon + patch status/version + SF Symbol/spinner + embedded CTA
         let icon = PanelIconView()
         icon.updateIcon()
+        icon.translatesAutoresizingMaskIntoConstraints = false
         icon.widthAnchor.constraint(equalToConstant: 40).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 40).isActive = true
 
@@ -441,74 +457,162 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         summary.lineBreakMode = .byTruncatingTail
         summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        statusPill.setContentHuggingPriority(.required, for: .horizontal)
-        statusPill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        heroSubtitle.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        heroSubtitle.textColor = .secondaryLabelColor
+        heroSubtitle.maximumNumberOfLines = 3
+        heroSubtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let titleSpacer = NSView()
-        titleSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let titleRow = NSStackView(views: [summary, titleSpacer, statusPill])
-        titleRow.orientation = .horizontal
-        titleRow.alignment = .centerY
-        titleRow.spacing = 6
+        let heroTextStack = NSStackView(views: [summary, heroSubtitle])
+        heroTextStack.orientation = .vertical
+        heroTextStack.alignment = .leading
+        heroTextStack.spacing = 2
+        heroTextStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        heroTextStack.translatesAutoresizingMaskIntoConstraints = false
+        heroSubtitle.widthAnchor.constraint(equalTo: heroTextStack.widthAnchor).isActive = true
 
-        subtitle.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
-        subtitle.textColor = .secondaryLabelColor
-        subtitle.lineBreakMode = .byTruncatingTail
-        subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        heroStatusIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 20, weight: .medium)
+        heroStatusIcon.setContentHuggingPriority(.required, for: .horizontal)
+        heroStatusIcon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        heroStatusIcon.translatesAutoresizingMaskIntoConstraints = false
+        heroStatusIcon.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        heroStatusIcon.heightAnchor.constraint(equalToConstant: 22).isActive = true
 
-        let labels = NSStackView(views: [titleRow, subtitle])
-        labels.orientation = .vertical
-        labels.alignment = .leading
-        labels.spacing = 4
-        labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        heroSpinner.style = .spinning
+        heroSpinner.controlSize = .small
+        heroSpinner.isDisplayedWhenStopped = false
+        heroSpinner.translatesAutoresizingMaskIntoConstraints = false
 
-        let headerRow = NSStackView(views: [icon, labels])
-        headerRow.orientation = .horizontal
-        headerRow.spacing = 10
-        headerRow.alignment = .centerY
-        headerRow.translatesAutoresizingMaskIntoConstraints = false
+        let heroRightBadge = NSView()
+        heroRightBadge.translatesAutoresizingMaskIntoConstraints = false
+        heroRightBadge.addSubview(heroStatusIcon)
+        heroRightBadge.addSubview(heroSpinner)
+        NSLayoutConstraint.activate([
+            heroRightBadge.widthAnchor.constraint(equalToConstant: 22),
+            heroRightBadge.heightAnchor.constraint(equalToConstant: 22),
+            heroStatusIcon.centerXAnchor.constraint(equalTo: heroRightBadge.centerXAnchor),
+            heroStatusIcon.centerYAnchor.constraint(equalTo: heroRightBadge.centerYAnchor),
+            heroSpinner.centerXAnchor.constraint(equalTo: heroRightBadge.centerXAnchor),
+            heroSpinner.centerYAnchor.constraint(equalTo: heroRightBadge.centerYAnchor),
+        ])
 
-        heroCard.addSubview(headerRow)
+        let heroHeaderContainer = NSView()
+        heroHeaderContainer.translatesAutoresizingMaskIntoConstraints = false
+        heroHeaderContainer.addSubview(icon)
+        heroHeaderContainer.addSubview(heroTextStack)
+        heroHeaderContainer.addSubview(heroRightBadge)
+        let compactHeaderHeight = heroHeaderContainer.heightAnchor.constraint(equalToConstant: 66)
+        compactHeaderHeight.priority = .defaultLow
+        NSLayoutConstraint.activate([
+            compactHeaderHeight,
+            heroHeaderContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: 66),
+            icon.leadingAnchor.constraint(equalTo: heroHeaderContainer.leadingAnchor, constant: 14),
+            icon.centerYAnchor.constraint(equalTo: heroHeaderContainer.centerYAnchor),
+            heroRightBadge.trailingAnchor.constraint(equalTo: heroHeaderContainer.trailingAnchor, constant: -14),
+            heroRightBadge.centerYAnchor.constraint(equalTo: heroHeaderContainer.centerYAnchor),
+            heroTextStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 11),
+            heroTextStack.trailingAnchor.constraint(equalTo: heroRightBadge.leadingAnchor, constant: -11),
+            heroTextStack.centerYAnchor.constraint(equalTo: heroHeaderContainer.centerYAnchor),
+            heroTextStack.topAnchor.constraint(greaterThanOrEqualTo: heroHeaderContainer.topAnchor, constant: 13),
+            heroTextStack.bottomAnchor.constraint(lessThanOrEqualTo: heroHeaderContainer.bottomAnchor, constant: -13),
+        ])
+
+        configure(ctaButton, action: #selector(runPrimaryAction))
+        ctaButton.bezelColor = .controlAccentColor
+        ctaButton.controlSize = .large
+        ctaButton.translatesAutoresizingMaskIntoConstraints = false
+        ctaContainer.translatesAutoresizingMaskIntoConstraints = false
+        ctaContainer.addSubview(ctaButton)
+        NSLayoutConstraint.activate([
+            ctaButton.topAnchor.constraint(equalTo: ctaContainer.topAnchor, constant: 10),
+            ctaButton.bottomAnchor.constraint(equalTo: ctaContainer.bottomAnchor, constant: -11),
+            ctaButton.leadingAnchor.constraint(equalTo: ctaContainer.leadingAnchor, constant: 14),
+            ctaButton.trailingAnchor.constraint(equalTo: ctaContainer.trailingAnchor, constant: -14),
+        ])
+        ctaContainer.isHidden = true
+        ctaSeparator.isHidden = true
+
+        let heroStack = NSStackView(views: [heroHeaderContainer, ctaSeparator, ctaContainer])
+        heroStack.orientation = .vertical
+        heroStack.alignment = .leading
+        heroStack.spacing = 0
+        heroStack.translatesAutoresizingMaskIntoConstraints = false
+        heroCard.addSubview(heroStack)
         heroCard.setContentHuggingPriority(.required, for: .vertical)
         NSLayoutConstraint.activate([
-            headerRow.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 13),
-            headerRow.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: -13),
-            headerRow.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 14),
-            headerRow.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -14),
-            titleRow.widthAnchor.constraint(equalTo: labels.widthAnchor),
-            subtitle.widthAnchor.constraint(equalTo: labels.widthAnchor),
+            heroStack.topAnchor.constraint(equalTo: heroCard.topAnchor),
+            heroStack.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor),
+            heroStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor),
+            heroStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor),
+            heroHeaderContainer.widthAnchor.constraint(equalTo: heroStack.widthAnchor),
+            ctaSeparator.leadingAnchor.constraint(equalTo: heroStack.leadingAnchor, constant: 14),
+            ctaSeparator.trailingAnchor.constraint(equalTo: heroStack.trailingAnchor, constant: -14),
+            ctaContainer.widthAnchor.constraint(equalTo: heroStack.widthAnchor),
         ])
 
-        // 2. Patch Operations Card: primary/secondary buttons, rollback/uninstall, and feedback banner
+        // 2. Operations Card: Antigravity row + Patch management row (with inline log)
         let patchCard = CardView()
-        configure(primaryButton, action: #selector(runPrimaryAction))
-        primaryButton.bezelColor = .controlAccentColor
-        primaryButton.controlSize = .large
-        configure(secondaryButton, action: #selector(runSecondaryAction))
-        secondaryButton.controlSize = .large
 
-        let buttonsRow = NSStackView(views: [primaryButton, secondaryButton])
-        buttonsRow.orientation = .horizontal
-        buttonsRow.distribution = .fillEqually
-        buttonsRow.spacing = 8
-        buttonsRow.translatesAutoresizingMaskIntoConstraints = false
+        // Row 1: Antigravity (version + running status pill + Restart/Open/Cancel button)
+        let appTitle = NSTextField(labelWithString: "Antigravity")
+        appTitle.font = .systemFont(ofSize: 13)
+        appTitle.textColor = .labelColor
+        appTitle.setContentHuggingPriority(.required, for: .horizontal)
+        appTitle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        appTitle.translatesAutoresizingMaskIntoConstraints = false
 
-        let buttonsContainer = NSView()
-        buttonsContainer.translatesAutoresizingMaskIntoConstraints = false
-        buttonsContainer.addSubview(buttonsRow)
+        appVersionLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        appVersionLabel.textColor = .secondaryLabelColor
+        appVersionLabel.lineBreakMode = .byTruncatingTail
+        appVersionLabel.setContentHuggingPriority(.required, for: .horizontal)
+        appVersionLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        appVersionLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        statusPill.setContentHuggingPriority(.required, for: .horizontal)
+        statusPill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        statusPill.translatesAutoresizingMaskIntoConstraints = false
+
+        configure(appActionButton, action: #selector(handleAppRowAction))
+        appActionButton.controlSize = .small
+        appActionButton.setContentHuggingPriority(.required, for: .horizontal)
+        appActionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        appActionButton.translatesAutoresizingMaskIntoConstraints = false
+
+        let appRow = NSView()
+        appRow.translatesAutoresizingMaskIntoConstraints = false
+        appRow.addSubview(appTitle)
+        appRow.addSubview(appVersionLabel)
+        appRow.addSubview(statusPill)
+        appRow.addSubview(appActionButton)
         NSLayoutConstraint.activate([
-            buttonsRow.topAnchor.constraint(equalTo: buttonsContainer.topAnchor, constant: 12),
-            buttonsRow.bottomAnchor.constraint(equalTo: buttonsContainer.bottomAnchor, constant: -12),
-            buttonsRow.leadingAnchor.constraint(equalTo: buttonsContainer.leadingAnchor, constant: 14),
-            buttonsRow.trailingAnchor.constraint(equalTo: buttonsContainer.trailingAnchor, constant: -14),
+            appRow.heightAnchor.constraint(equalToConstant: 42),
+            appTitle.leadingAnchor.constraint(equalTo: appRow.leadingAnchor, constant: 14),
+            appTitle.centerYAnchor.constraint(equalTo: appRow.centerYAnchor),
+            appVersionLabel.leadingAnchor.constraint(equalTo: appTitle.trailingAnchor, constant: 8),
+            appVersionLabel.centerYAnchor.constraint(equalTo: appRow.centerYAnchor),
+            statusPill.leadingAnchor.constraint(equalTo: appVersionLabel.trailingAnchor, constant: 8),
+            statusPill.centerYAnchor.constraint(equalTo: appRow.centerYAnchor),
+            statusPill.trailingAnchor.constraint(lessThanOrEqualTo: appActionButton.leadingAnchor, constant: -8),
+            appActionButton.trailingAnchor.constraint(equalTo: appRow.trailingAnchor, constant: -14),
+            appActionButton.centerYAnchor.constraint(equalTo: appRow.centerYAnchor),
         ])
 
-        manageLabel.font = .systemFont(ofSize: 12)
-        manageLabel.textColor = .secondaryLabelColor
-        manageLabel.lineBreakMode = .byTruncatingTail
-        manageLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // Row 2: Patch management (inline check log + Update / optional Rollback / Uninstall)
+        manageLabel.font = .systemFont(ofSize: 13)
+        manageLabel.textColor = .labelColor
+        manageLabel.setContentHuggingPriority(.required, for: .horizontal)
+        manageLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         manageLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        manageLogLabel.font = .systemFont(ofSize: 11.5)
+        manageLogLabel.textColor = .secondaryLabelColor
+        manageLogLabel.lineBreakMode = .byTruncatingTail
+        manageLogLabel.isHidden = true
+        manageLogLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        manageLogLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        configure(patchUpdateButton, action: #selector(checkPatchUpdate))
+        patchUpdateButton.controlSize = .small
+        patchUpdateButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         configure(rollbackButton, action: #selector(rollbackPayload))
         rollbackButton.controlSize = .small
         rollbackButton.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -516,7 +620,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         uninstallButton.controlSize = .small
         uninstallButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let manageButtons = NSStackView(views: [rollbackButton, uninstallButton])
+        let manageButtons = NSStackView(views: [patchUpdateButton, rollbackButton, uninstallButton])
         manageButtons.orientation = .horizontal
         manageButtons.spacing = 6
         manageButtons.setContentHuggingPriority(.required, for: .horizontal)
@@ -525,17 +629,20 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         manageRow.translatesAutoresizingMaskIntoConstraints = false
         manageRow.addSubview(manageLabel)
+        manageRow.addSubview(manageLogLabel)
         manageRow.addSubview(manageButtons)
         NSLayoutConstraint.activate([
-            manageRow.heightAnchor.constraint(equalToConstant: 40),
+            manageRow.heightAnchor.constraint(equalToConstant: 42),
             manageLabel.leadingAnchor.constraint(equalTo: manageRow.leadingAnchor, constant: 14),
             manageLabel.centerYAnchor.constraint(equalTo: manageRow.centerYAnchor),
-            manageLabel.trailingAnchor.constraint(lessThanOrEqualTo: manageButtons.leadingAnchor, constant: -8),
+            manageLogLabel.leadingAnchor.constraint(equalTo: manageLabel.trailingAnchor, constant: 6),
+            manageLogLabel.centerYAnchor.constraint(equalTo: manageRow.centerYAnchor),
+            manageLogLabel.trailingAnchor.constraint(lessThanOrEqualTo: manageButtons.leadingAnchor, constant: -8),
             manageButtons.trailingAnchor.constraint(equalTo: manageRow.trailingAnchor, constant: -14),
             manageButtons.centerYAnchor.constraint(equalTo: manageRow.centerYAnchor),
         ])
 
-        let patchStack = NSStackView(views: [buttonsContainer, manageSeparator, manageRow])
+        let patchStack = NSStackView(views: [appRow, manageSeparator, manageRow])
         patchStack.orientation = .vertical
         patchStack.alignment = .leading
         patchStack.spacing = 0
@@ -547,7 +654,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
             patchStack.bottomAnchor.constraint(equalTo: patchCard.bottomAnchor),
             patchStack.leadingAnchor.constraint(equalTo: patchCard.leadingAnchor),
             patchStack.trailingAnchor.constraint(equalTo: patchCard.trailingAnchor),
-            buttonsContainer.widthAnchor.constraint(equalTo: patchStack.widthAnchor),
+            appRow.widthAnchor.constraint(equalTo: patchStack.widthAnchor),
             manageSeparator.leadingAnchor.constraint(equalTo: patchStack.leadingAnchor, constant: 14),
             manageSeparator.trailingAnchor.constraint(equalTo: patchStack.trailingAnchor, constant: -14),
             manageRow.widthAnchor.constraint(equalTo: patchStack.widthAnchor),
@@ -555,9 +662,24 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // 3. Grouped Settings Card with NSSwitch toggles
         let settingsCard = CardView()
-        let rowAuto = makeSettingRow(title: "自动恢复补丁", toggle: autoSwitch, action: #selector(toggleAuto))
-        let rowProxy = makeSettingRow(title: "自动代理优化（免 TUN）", toggle: proxySwitch, action: #selector(toggleProxy))
-        let rowLogin = makeSettingRow(title: "登录时启动", toggle: loginSwitch, action: #selector(toggleLogin))
+        let rowAuto = makeSettingRow(
+            title: "自动恢复补丁",
+            toolTip: "检测到 Antigravity 更新后自动重新应用补丁",
+            toggle: autoSwitch,
+            action: #selector(toggleAuto)
+        )
+        let rowProxy = makeSettingRow(
+            title: "自动代理优化（免 TUN）",
+            toolTip: "自动继承系统代理设置，无需开启 TUN 模式（修改后重启 Antigravity 生效）",
+            toggle: proxySwitch,
+            action: #selector(toggleProxy)
+        )
+        let rowLogin = makeSettingRow(
+            title: "登录时启动",
+            toolTip: "登录 macOS 时自动启动 GravMate",
+            toggle: loginSwitch,
+            action: #selector(toggleLogin)
+        )
         let sep1 = makeHairline()
         let sep2 = makeHairline()
 
@@ -601,7 +723,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         clientLabels.setContentHuggingPriority(.defaultLow, for: .horizontal)
         clientLabels.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        configure(clientUpdateButton, action: #selector(checkForUpdates))
+        configure(clientUpdateButton, action: #selector(handleClientUpdateButton))
         clientUpdateButton.controlSize = .small
         clientUpdateButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         clientUpdateButton.translatesAutoresizingMaskIntoConstraints = false
@@ -628,7 +750,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
             settingsCard.setContentHuggingPriority(.required, for: .vertical)
             footerBar.setContentHuggingPriority(.required, for: .vertical)
             NSLayoutConstraint.activate([
-                content.topAnchor.constraint(equalTo: view.topAnchor, constant: 34),
+                content.topAnchor.constraint(equalTo: view.topAnchor, constant: 32),
                 content.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
                 content.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
                 heroCard.widthAnchor.constraint(equalTo: content.widthAnchor),
@@ -682,6 +804,25 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button.action = action
     }
 
+    @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseUp
+            || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
+        if isRightClick {
+            updateControls()
+            statusItem.menu = menu
+            sender.performClick(nil)
+        } else if window?.isVisible == true && NSApp.isActive {
+            hideWindow()
+        } else {
+            showWindow()
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        statusItem.menu = nil
+    }
+
     @objc private func showWindow() {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
@@ -702,6 +843,49 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
     }
 
+    private func toneColor(_ tone: FeedbackTone) -> NSColor {
+        switch tone {
+        case .info: return .secondaryLabelColor
+        case .warning: return .systemOrange
+        case .error: return .systemRed
+        }
+    }
+
+    private func formatShortVersion(_ raw: String) -> String {
+        let parts = raw.split(separator: ".")
+        if parts.count == 4, parts[0].count == 4, parts[0].allSatisfy(\.isNumber) {
+            return parts.dropFirst().joined(separator: ".")
+        }
+        return raw
+    }
+
+    private func styleDestructiveButton(_ button: NSButton, title: String, enabled: Bool) {
+        let color: NSColor = enabled ? .systemRed : .tertiaryLabelColor
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: button.controlSize))
+        button.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [.foregroundColor: color, .font: font]
+        )
+    }
+
+    private func setHeroIndicator(symbol: String?, color: NSColor, spinning: Bool) {
+        if spinning {
+            heroStatusIcon.isHidden = true
+            heroSpinner.isHidden = false
+            heroSpinner.startAnimation(nil)
+        } else {
+            heroSpinner.stopAnimation(nil)
+            heroSpinner.isHidden = true
+            if let symbol {
+                heroStatusIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+                heroStatusIcon.contentTintColor = color
+                heroStatusIcon.isHidden = false
+            } else {
+                heroStatusIcon.isHidden = true
+            }
+        }
+    }
+
     private func updateControls() {
         let locked = busy || restarting
         let running = status.map { !runningApplications(at: $0.appPath).isEmpty } ?? false
@@ -709,91 +893,161 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let applied = status?.appliedPatchVersion
         let pendingVer = status?.pendingPayloadVersion
         let hasPendingRestart = status?.isPatched == true && hasLoader && pendingVer != nil && pendingVer != applied
+        let hasApp = status != nil
 
         summary.textColor = .labelColor
-        subtitle.textColor = .secondaryLabelColor
-        var menuStatusLine = "补丁：检测中…"
+        heroSubtitle.textColor = .secondaryLabelColor
+        heroSubtitle.toolTip = nil
+        var showCta = false
+        var ctaTitle = "安装补丁"
 
         if let status {
-            let appText = status.version == "unknown" ? "Antigravity" : "Antigravity \(status.version)"
+            appVersionLabel.stringValue = status.version == "unknown" ? "" : status.version
             if restarting {
+                setHeroIndicator(symbol: nil, color: .secondaryLabelColor, spinning: true)
                 switch pending {
-                case .apply: summary.stringValue = "正在安装补丁…"
-                case .restore: summary.stringValue = "正在卸载补丁…"
-                default: summary.stringValue = "正在重启 Antigravity…"
+                case .apply:
+                    summary.stringValue = "正在安装补丁…"
+                    heroSubtitle.stringValue = waitingForExit ? "等待 Antigravity 退出…" : "正在写入补丁并恢复 Antigravity"
+                case .restore:
+                    summary.stringValue = "正在卸载补丁…"
+                    heroSubtitle.stringValue = waitingForExit ? "等待 Antigravity 退出…" : "正在还原 Antigravity 原始文件"
+                default:
+                    summary.stringValue = "正在重启 Antigravity…"
+                    heroSubtitle.stringValue = waitingForExit ? "等待 Antigravity 退出…" : "正在重新启动 Antigravity"
                 }
-                subtitle.stringValue = appText
             } else if status.isPatched {
                 if !hasLoader {
+                    setHeroIndicator(symbol: "exclamationmark.triangle.fill", color: .systemOrange, spinning: false)
                     summary.stringValue = "需重新安装补丁"
                     summary.textColor = .systemOrange
+                    heroSubtitle.stringValue = applied.map(formatShortVersion) ?? "需升级补丁加载器"
+                    heroSubtitle.textColor = .systemOrange
+                    heroSubtitle.toolTip = applied
                     primaryAction = .install
-                    subtitle.stringValue = applied.map { "\(appText) · 旧版 \($0)" } ?? "\(appText) · 旧版"
-                    menuStatusLine = "补丁：旧版，需重新安装"
+                    showCta = true
+                    ctaTitle = "重新安装补丁"
                 } else if hasPendingRestart, let nextVer = pendingVer {
+                    setHeroIndicator(symbol: "arrow.triangle.2.circlepath.circle.fill", color: .systemOrange, spinning: false)
                     summary.stringValue = "新补丁待生效"
                     summary.textColor = .systemOrange
+                    let diffShort = applied.map { "\(formatShortVersion($0)) → \(formatShortVersion(nextVer))" } ?? formatShortVersion(nextVer)
+                    let diffFull = applied.map { "\($0) → \(nextVer)" } ?? nextVer
+                    heroSubtitle.stringValue = diffShort
+                    heroSubtitle.textColor = .systemOrange
+                    heroSubtitle.toolTip = diffFull
                     primaryAction = .restartToApply
-                    let verText = applied.map { "\($0) → \(nextVer)" } ?? nextVer
-                    subtitle.stringValue = "\(appText) · 补丁 \(verText)"
-                    menuStatusLine = "补丁：待重启 (\(nextVer))"
+                    showCta = true
+                    ctaTitle = "重启 Antigravity 以生效"
                 } else {
+                    setHeroIndicator(symbol: "checkmark.circle.fill", color: .systemGreen, spinning: false)
                     summary.stringValue = "补丁已生效"
                     primaryAction = .updatePatch
-                    let verText = applied ?? status.bundledPatchVersion ?? "已安装"
-                    subtitle.stringValue = "\(appText) · 补丁 \(verText)"
-                    menuStatusLine = "补丁：已生效 (\(verText))"
+                    let rawVer = applied ?? status.bundledPatchVersion
+                    heroSubtitle.stringValue = rawVer.map(formatShortVersion) ?? "—"
+                    heroSubtitle.toolTip = rawVer
                 }
             } else {
-                summary.stringValue = status.appUpdatedSincePatch ? "需重新安装补丁" : "未安装补丁"
-                if status.appUpdatedSincePatch { summary.textColor = .systemOrange }
+                if status.appUpdatedSincePatch {
+                    setHeroIndicator(symbol: "exclamationmark.triangle.fill", color: .systemOrange, spinning: false)
+                    summary.stringValue = "需重新安装补丁"
+                    summary.textColor = .systemOrange
+                    heroSubtitle.stringValue = autoRestore && running
+                        ? "Antigravity 已更新（退出后自动恢复）"
+                        : "Antigravity 已更新"
+                } else {
+                    setHeroIndicator(symbol: "minus.circle.fill", color: .tertiaryLabelColor, spinning: false)
+                    summary.stringValue = "未安装补丁"
+                    heroSubtitle.stringValue = "为 Antigravity 安装补丁"
+                }
                 primaryAction = .install
-                subtitle.stringValue = appText
-                menuStatusLine = status.appUpdatedSincePatch ? "补丁：需重新安装" : "补丁：未安装"
+                showCta = true
+                ctaTitle = status.appUpdatedSincePatch ? "重新安装补丁" : "安装补丁"
             }
-            subtitle.toolTip = subtitle.stringValue
         } else {
-            summary.stringValue = busy ? "正在检测安装…" : "未检测到 Antigravity"
-            subtitle.stringValue = "Antigravity"
+            if busy {
+                setHeroIndicator(symbol: nil, color: .secondaryLabelColor, spinning: true)
+                summary.stringValue = "正在检测安装…"
+                heroSubtitle.stringValue = "正在查找 Antigravity.app"
+                appVersionLabel.stringValue = ""
+            } else {
+                setHeroIndicator(symbol: "questionmark.circle.fill", color: .tertiaryLabelColor, spinning: false)
+                summary.stringValue = "未检测到 Antigravity"
+                heroSubtitle.stringValue = "请将 Antigravity 安装到「应用程序」"
+                appVersionLabel.stringValue = "未安装"
+            }
             primaryAction = .install
-            menuStatusLine = busy ? "补丁：检测中…" : "未检测到 Antigravity"
         }
 
-        let hasApp = status != nil
-        let restartTitle = restarting ? "正在重启…" : running ? "重启 Antigravity" : "打开 Antigravity"
-        let primaryTitle: String
-        let primaryEnabled: Bool
-        let secondaryTitle: String
-        let secondaryEnabled: Bool
-
-        switch primaryAction {
-        case .install:
-            primaryTitle = "安装补丁"
-            primaryEnabled = hasApp && !locked && !checkingUpdate
-            secondaryTitle = restartTitle
-            secondaryEnabled = hasApp && !locked
-        case .updatePatch:
-            primaryTitle = checkingUpdate ? "正在更新…" : "更新补丁"
-            primaryEnabled = hasApp && !locked && !checkingUpdate
-            secondaryTitle = restartTitle
-            secondaryEnabled = hasApp && !locked
-        case .restartToApply:
-            primaryTitle = restartTitle
-            primaryEnabled = hasApp && !locked
-            secondaryTitle = checkingUpdate ? "正在更新…" : "更新补丁"
-            secondaryEnabled = hasApp && !locked && !checkingUpdate
+        if !locked, let issue = operationIssue {
+            heroSubtitle.stringValue = issue.text
+            heroSubtitle.textColor = toneColor(issue.tone)
+            heroSubtitle.toolTip = issue.text
+            setHeroIndicator(symbol: "exclamationmark.triangle.fill", color: .systemOrange, spinning: false)
         }
 
-        primaryButton.title = primaryTitle
-        primaryButton.isEnabled = primaryEnabled
-        secondaryButton.title = secondaryTitle
-        secondaryButton.isEnabled = secondaryEnabled
+        // Embedded CTA inside Hero card (shown when user action is needed)
+        ctaContainer.isHidden = !showCta
+        ctaSeparator.isHidden = !showCta
+        ctaButton.title = ctaTitle
+        ctaButton.isEnabled = hasApp && !locked && (primaryAction == .restartToApply || !payloadBusy)
 
-        let canRollback = status?.canRollback == true && !locked && !checkingUpdate
-        let canUninstall = status?.isPatched == true && status?.hasBackup == true && !locked && !checkingUpdate
+        let needInstall = primaryAction == .install
+
+        // Row 1: Antigravity action button (switches to enabled "取消" while waiting for Antigravity to exit)
+        if waitingForExit {
+            appActionButton.title = "取消"
+            appActionButton.isEnabled = true
+        } else {
+            appActionButton.title = restarting ? "重启中…" : (running ? "重启" : "打开")
+            appActionButton.isEnabled = hasApp && !locked
+        }
+        let restartMenuTitle = restarting ? "正在重启…" : (running ? "重启 Antigravity" : "打开 Antigravity")
+
+        // Row 2: Patch management (only shown when patched)
+        let showManageRow = status?.isPatched == true
+        manageSeparator.isHidden = !showManageRow
+        manageRow.isHidden = !showManageRow
+
+        if let note = patchNote, showManageRow {
+            manageLogLabel.stringValue = note.tone == .error ? "· 操作失败" : "· \(note.text)"
+            manageLogLabel.textColor = toneColor(note.tone)
+            manageLogLabel.toolTip = note.text
+            manageLogLabel.isHidden = false
+        } else {
+            manageLogLabel.stringValue = ""
+            manageLogLabel.toolTip = nil
+            manageLogLabel.isHidden = true
+        }
+
+        let canCheckPatch = status?.isPatched == true && hasLoader && !locked && !payloadBusy
+        let hasRollback = status?.isPatched == true && hasLoader && status?.canRollback == true
+        let canRollback = hasRollback && !locked && !payloadBusy
+        let canUninstall = status?.isPatched == true && status?.hasBackup == true && !locked && !payloadBusy
+
+        patchUpdateButton.isHidden = !hasLoader
+        patchUpdateButton.title = checkingPatchUpdate ? "检查中…" : "更新"
+        patchUpdateButton.isEnabled = canCheckPatch
+
+        rollbackButton.isHidden = !hasRollback
         rollbackButton.isEnabled = canRollback
+
         uninstallButton.isEnabled = canUninstall
-        clientUpdateButton.isEnabled = !checkingUpdate
+        styleDestructiveButton(uninstallButton, title: "卸载", enabled: canUninstall)
+
+        if availableClientUpdate != nil {
+            clientUpdateButton.title = "前往下载"
+            clientUpdateButton.bezelColor = .controlAccentColor
+            clientUpdateButton.isEnabled = true
+        } else if clientUpdateCheckFailed {
+            clientUpdateButton.title = "前往发布页"
+            clientUpdateButton.bezelColor = nil
+            clientUpdateButton.isEnabled = true
+        } else {
+            clientUpdateButton.title = checkingClientUpdate ? "检查中…" : "检查更新"
+            clientUpdateButton.bezelColor = nil
+            clientUpdateButton.isEnabled = !checkingClientUpdate
+        }
 
         autoSwitch.isEnabled = !locked
         autoSwitch.state = autoRestore ? .on : .off
@@ -806,32 +1060,32 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusPill.update(running: running, visible: hasApp)
         resizeWindowToFit()
 
+        // Minimal flat right-click menu (common actions and toggles only, no submenus or status/update clutter)
         menu.removeAllItems()
-        addMenuItem("打开主面板", action: #selector(showWindow))
+        addMenuItem("打开 GravMate", action: #selector(showWindow))
         menu.addItem(.separator())
-        addMenuItem(menuStatusLine, action: #selector(showWindow), enabled: false)
-        addMenuItem(primaryTitle, action: #selector(runPrimaryAction), enabled: primaryEnabled)
-        if primaryAction != .restartToApply {
-            addMenuItem(restartTitle, action: #selector(restart), enabled: hasApp && !locked)
+        if primaryAction == .restartToApply {
+            addMenuItem("重启 Antigravity 以生效", action: #selector(restart), enabled: hasApp && !locked)
         } else {
-            addMenuItem("更新补丁", action: #selector(checkPatchUpdate), enabled: secondaryEnabled)
+            if needInstall {
+                addMenuItem(ctaTitle, action: #selector(runPatchRowAction), enabled: hasApp && !locked && !payloadBusy)
+            }
+            addMenuItem(restartMenuTitle, action: #selector(restart), enabled: hasApp && !locked)
         }
         menu.addItem(.separator())
         addMenuItem("自动恢复补丁", action: #selector(toggleAuto), enabled: !locked, state: autoSwitch.state)
         addMenuItem("自动代理优化（免 TUN）", action: #selector(toggleProxy), enabled: !locked, state: proxySwitch.state)
         addMenuItem("登录时启动", action: #selector(toggleLogin), state: loginStatus == .enabled ? .on : loginStatus == .requiresApproval ? .mixed : .off)
         menu.addItem(.separator())
-        addMenuItem("回滚补丁…", action: #selector(rollbackPayload), enabled: canRollback)
-        addMenuItem("卸载补丁…", action: #selector(uninstallPatch), enabled: canUninstall)
-        menu.addItem(.separator())
-        if let managerVersion {
-            addMenuItem("GravMate \(managerVersion)", action: #selector(showWindow), enabled: false)
-        }
-        addMenuItem("检查更新…", action: #selector(checkForUpdates), enabled: !checkingUpdate)
         addMenuItem("退出 GravMate", action: #selector(quit), enabled: !locked)
     }
 
-    private func addMenuItem(_ title: String, action: Selector, enabled: Bool = true, state: NSControl.StateValue = .off) {
+    private func addMenuItem(
+        _ title: String,
+        action: Selector,
+        enabled: Bool = true,
+        state: NSControl.StateValue = .off
+    ) {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
         item.isEnabled = enabled
@@ -840,12 +1094,16 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func fileFingerprint() -> String {
+        var seen = Set<String>()
         let possiblePaths = [
             targetOverride,
             status?.appPath,
             "/Applications/Antigravity.app",
             NSHomeDirectory() + "/Applications/Antigravity.app",
-        ].compactMap { $0 }
+        ].compactMap { $0 }.filter { path in
+            let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+            return seen.insert(normalized).inserted
+        }
         let haHome = ProcessInfo.processInfo.environment["GRAVMATE_HOME_DIR"] ?? NSHomeDirectory() + "/.gravmate"
         let files = possiblePaths.map { $0 + "/Contents/Resources/app.asar" } + [haHome + "/manifest.json"]
         return files.map { path in
@@ -862,8 +1120,16 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let changed = fingerprint != nil
             perform(.status, for: targetOverride) { [weak self] success in
                 guard let self else { return }
-                self.fingerprint = success || self.pending == nil ? current : nil
-                if changed { self.autoAttempted = false }
+                self.fingerprint = success || self.pending == nil ? self.fileFingerprint() : nil
+                if changed {
+                    self.autoAttempted = false
+                    if self.status?.appUpdatedSincePatch == true {
+                        self.appUpdatedDetectedLive = true
+                    }
+                }
+                if self.status?.appUpdatedSincePatch != true {
+                    self.appUpdatedDetectedLive = false
+                }
                 if success { self.performDeferredWork() }
             }
         } else {
@@ -871,20 +1137,34 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func matchesTrackedApp(_ app: NSRunningApplication) -> Bool {
+        if let target = status?.appPath,
+           let bundleURL = app.bundleURL,
+           bundleURL.resolvingSymlinksInPath().standardizedFileURL.path
+            == URL(fileURLWithPath: target).resolvingSymlinksInPath().standardizedFileURL.path {
+            return true
+        }
+        // Squirrel/ShipIt can move the old bundle before didTerminate fires.
+        return app.bundleIdentifier == "com.google.antigravity"
+    }
+
     @objc private func workspaceChanged(_ notification: Notification) {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              let target = status?.appPath,
-              app.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path
-                == URL(fileURLWithPath: target).resolvingSymlinksInPath().standardizedFileURL.path else { return }
+              matchesTrackedApp(app) else { return }
         updateControls()
-        // Leave a short window for an upstream update to finish replacing the bundle.
         if notification.name == NSWorkspace.didTerminateApplicationNotification {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.tick() }
+            // Leave short windows for Squirrel/ShipIt to finish swapping the app bundle.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.tick() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in self?.tick() }
+        } else if notification.name == NSWorkspace.didLaunchApplicationNotification {
+            // ShipIt immediately relaunches the updated Antigravity right after swapping app.asar.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.tick() }
         }
     }
 
     private func perform(_ operation: PatchOperation, for target: String?, completion: ((Bool) -> Void)? = nil) {
         busy = true
+        if operation != .status { operationIssue = nil }
         updateControls()
         helper.run(operation, target: target) { [weak self] result in
             guard let self else { return }
@@ -902,9 +1182,10 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.status = nil
                 } else {
                     self.fingerprint = nil
-                    self.setFeedback(error.localizedDescription, tone: .error)
+                    self.operationIssue = (error.localizedDescription, .error)
                 }
-                desktopLog.error("Patch operation \(operation.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .private)")
+                let details = (error as? PatchError)?.detail ?? error.localizedDescription
+                desktopLog.error("Patch operation \(operation.rawValue, privacy: .public) failed: \(details, privacy: .private)")
                 self.updateControls()
                 completion?(false)
             }
@@ -912,8 +1193,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func performDeferredWork(reopen targetToOpen: String? = nil) {
-        guard let status,
-              let operation = pending ?? (autoRestore && status.appUpdatedSincePatch && !autoAttempted ? .apply : nil) else {
+        guard let status else {
             if let targetToOpen {
                 openTarget(targetToOpen)
             } else {
@@ -922,21 +1202,40 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return
         }
-        guard runningApplications(at: status.appPath).isEmpty else {
+        let isAutoApply = pending == nil && autoRestore && status.appUpdatedSincePatch && !autoAttempted
+        guard let operation = pending ?? (isAutoApply ? .apply : nil) else {
+            if let targetToOpen {
+                openTarget(targetToOpen)
+            } else {
+                restarting = false
+                updateControls()
+            }
+            return
+        }
+        let runningApps = runningApplications(at: status.appPath)
+        if !runningApps.isEmpty {
+            // When Squirrel/ShipIt finishes an in-app update, it immediately relaunches the
+            // unpatched Antigravity. If we saw the update happen live or the app just launched,
+            // restart it automatically to restore the patch instead of stalling forever.
+            let recentlyLaunched = runningApps.allSatisfy { app in
+                guard let launchDate = app.launchDate else { return false }
+                return Date().timeIntervalSince(launchDate) < 90
+            }
+            if isAutoApply && targetToOpen == nil && (appUpdatedDetectedLive || recentlyLaunched) {
+                autoAttempted = true
+                appUpdatedDetectedLive = false
+                pending = .apply
+                terminateAndRun(target: status.appPath, reopen: true, resetAutoAttempted: false)
+                return
+            }
             if let targetToOpen { openTarget(targetToOpen) }
             return
         }
         autoAttempted = true
+        appUpdatedDetectedLive = false
         pending = nil
-        perform(operation, for: status.appPath) { [weak self] success in
+        perform(operation, for: status.appPath) { [weak self] _ in
             guard let self else { return }
-            if success {
-                switch operation {
-                case .apply: self.setFeedback("补丁已安装就绪。", tone: .success)
-                case .restore: self.setFeedback("已卸载补丁并还原 Antigravity 原始文件。", tone: .info)
-                case .status: break
-                }
-            }
             if let targetToOpen {
                 self.openTarget(targetToOpen)
             } else {
@@ -954,16 +1253,17 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    @objc private func runSecondaryAction() {
-        if primaryAction == .restartToApply {
-            checkPatchUpdate()
+    @objc private func runPatchRowAction() {
+        if primaryAction == .install {
+            installOrUpgradePatch()
         } else {
-            restart()
+            checkPatchUpdate()
         }
     }
 
     private func installOrUpgradePatch() {
-        guard let status, !busy, !restarting, !checkingUpdate else { return }
+        guard let status, !busy, !restarting, !payloadBusy else { return }
+        operationIssue = nil
         if runningApplications(at: status.appPath).isEmpty {
             pending = .apply
             performDeferredWork()
@@ -974,7 +1274,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func uninstallPatch() {
-        guard let status, status.isPatched, status.hasBackup, !busy, !restarting, !checkingUpdate else { return }
+        guard let status, status.isPatched, status.hasBackup, !busy, !restarting, !payloadBusy else { return }
         let running = !runningApplications(at: status.appPath).isEmpty
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
@@ -985,6 +1285,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: running ? "退出并卸载" : "卸载")
         guard alert.runModal() == .alertSecondButtonReturn else { return }
+        operationIssue = nil
         autoRestore = false
         pending = .restore
         if running {
@@ -1057,35 +1358,66 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    @objc private func handleAppRowAction() {
+        if waitingForExit {
+            cancelWaitingForExit()
+        } else {
+            restart()
+        }
+    }
+
+    @objc private func cancelWaitingForExit() {
+        guard waitingForExit else { return }
+        restartSessionId &+= 1
+        waitingForExit = false
+        restarting = false
+        pending = nil
+        updateControls()
+    }
+
     @objc private func restart() {
         guard let status, !busy, !restarting else { return }
+        operationIssue = nil
         terminateAndRun(target: status.appPath, reopen: true)
     }
 
-    private func terminateAndRun(target: String, reopen: Bool) {
+    private func terminateAndRun(target: String, reopen: Bool, resetAutoAttempted: Bool = true) {
+        restartSessionId &+= 1
+        let sessionId = restartSessionId
         restarting = true
-        autoAttempted = false
+        waitingForExit = true
+        if resetAutoAttempted { autoAttempted = false }
         updateControls()
         let apps = runningApplications(at: target)
         for app in apps where !app.terminate() && processIsRunning(app.processIdentifier) {
+            waitingForExit = false
             restarting = false
             pending = nil
-            setFeedback("无法请求 Antigravity 退出，请手动退出后重试。", tone: .error)
+            operationIssue = ("请手动退出 Antigravity 后重试。", .error)
             desktopLog.error("macOS could not request Antigravity to quit.")
             updateControls()
             return
         }
-        waitForExit(apps.map(\.processIdentifier), target: target, reopen: reopen, deadline: DispatchTime.now() + .seconds(45))
+        waitForExit(
+            apps.map(\.processIdentifier),
+            target: target,
+            reopen: reopen,
+            deadline: DispatchTime.now() + .seconds(45),
+            sessionId: sessionId
+        )
     }
 
-    private func waitForExit(_ pids: [pid_t], target: String, reopen: Bool, deadline: DispatchTime) {
+    private func waitForExit(_ pids: [pid_t], target: String, reopen: Bool, deadline: DispatchTime, sessionId: UInt64) {
+        guard sessionId == restartSessionId, waitingForExit else { return }
         if !pids.contains(where: processIsRunning) && runningApplications(at: target).isEmpty {
+            waitingForExit = false
+            updateControls()
             // Give Electron helper processes and SingletonLock a brief moment to finish tearing down.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-                guard let self else { return }
+                guard let self, sessionId == self.restartSessionId else { return }
                 let reopenTarget = reopen ? target : nil
                 self.perform(.status, for: target) { [weak self] success in
-                    guard let self else { return }
+                    guard let self, sessionId == self.restartSessionId else { return }
                     if success {
                         self.performDeferredWork(reopen: reopenTarget)
                     } else if let reopenTarget {
@@ -1097,14 +1429,15 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
         } else if DispatchTime.now() >= deadline {
+            waitingForExit = false
             restarting = false
             pending = nil
-            setFeedback("Antigravity 未能在 45 秒内退出，请手动退出后重试。", tone: .warning)
+            operationIssue = ("等待退出超时，请手动退出 Antigravity 后重试。", .warning)
             desktopLog.error("Antigravity did not exit within 45 seconds.")
             updateControls()
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.waitForExit(pids, target: target, reopen: reopen, deadline: deadline)
+                self?.waitForExit(pids, target: target, reopen: reopen, deadline: deadline, sessionId: sessionId)
             }
         }
     }
@@ -1149,29 +1482,12 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func setFeedback(_ text: String, tone: FeedbackTone = .info) {
-        if text.isEmpty {
-            manageLabel.stringValue = "版本管理"
-            manageLabel.textColor = .secondaryLabelColor
-            manageLabel.toolTip = nil
-            return
-        }
-        manageLabel.stringValue = text
-        manageLabel.toolTip = text
-        switch tone {
-        case .info: manageLabel.textColor = .secondaryLabelColor
-        case .success: manageLabel.textColor = .systemGreen
-        case .warning: manageLabel.textColor = .systemOrange
-        case .error: manageLabel.textColor = .systemRed
-        }
-    }
-
     @objc private func checkPatchUpdate() {
         changePayload("patch-update")
     }
 
     @objc private func rollbackPayload() {
-        guard status?.canRollback == true, !busy, !restarting, !checkingUpdate else { return }
+        guard status?.canRollback == true, !busy, !restarting, !payloadBusy else { return }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "回滚补丁到上一版本？"
@@ -1182,28 +1498,74 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         changePayload("patch-rollback")
     }
 
+    private func setPatchNote(_ note: (text: String, tone: FeedbackTone)?, autoClearAfter seconds: TimeInterval? = nil) {
+        patchNoteClearWork?.cancel()
+        patchNoteClearWork = nil
+        patchNote = note
+        if let seconds, note != nil {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.payloadBusy else { return }
+                self.patchNote = nil
+                self.patchNoteClearWork = nil
+                self.updateControls()
+            }
+            patchNoteClearWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        }
+    }
+
+    private func scheduleClientStatusClear(after seconds: TimeInterval) {
+        clientStatusClearWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.checkingClientUpdate, self.availableClientUpdate == nil else { return }
+            self.clientUpdateCheckFailed = false
+            self.clientStatusClearWork = nil
+            self.setClientStatus("", tone: .info)
+            self.updateControls()
+        }
+        clientStatusClearWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
     private func changePayload(_ operation: String) {
-        guard !checkingUpdate else { return }
-        checkingUpdate = true
-        setFeedback(operation == "patch-update" ? "正在检查补丁更新…" : "正在回滚补丁…", tone: .info)
+        guard !payloadBusy else { return }
+        operationIssue = nil
+        let isUpdate = operation == "patch-update"
+        if isUpdate {
+            checkingPatchUpdate = true
+            setPatchNote(("检查中…", .info))
+        } else {
+            rollingBackPayload = true
+            setPatchNote(("回滚中…", .info))
+        }
         updateControls()
         helper.changePayload(operation, target: targetOverride) { [weak self] result in
             guard let self else { return }
-            self.checkingUpdate = false
+            if isUpdate {
+                self.checkingPatchUpdate = false
+            } else {
+                self.rollingBackPayload = false
+            }
             switch result {
             case .success(let update):
-                let tone: FeedbackTone
-                if update.updated == true || update.requiresRestart == true {
-                    tone = .success
-                } else if update.reason == "up-to-date" || update.reason == "no-rollback" {
-                    tone = .info
+                if isUpdate {
+                    if update.updated == true || update.requiresRestart == true {
+                        self.setPatchNote(nil) // Hero displays "current -> new" and restart CTA
+                    } else if update.reason == "up-to-date" {
+                        self.setPatchNote(("已是最新", .info), autoClearAfter: 6)
+                    } else {
+                        self.setPatchNote((update.message, .error), autoClearAfter: 10)
+                    }
                 } else {
-                    tone = .error
+                    if update.updated == true || update.requiresRestart == true {
+                        self.setPatchNote(nil)
+                    } else {
+                        self.setPatchNote((update.message, .error), autoClearAfter: 10)
+                    }
                 }
-                self.setFeedback(update.message, tone: tone)
                 self.perform(.status, for: self.targetOverride)
             case .failure(let error):
-                self.setFeedback(error.localizedDescription, tone: .error)
+                self.setPatchNote((error.localizedDescription, .error), autoClearAfter: 10)
                 self.updateControls()
             }
         }
@@ -1214,24 +1576,46 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
         clientStatusLabel.toolTip = text.isEmpty ? nil : text
         switch tone {
         case .info: clientStatusLabel.textColor = .secondaryLabelColor
-        case .success: clientStatusLabel.textColor = .systemGreen
         case .warning: clientStatusLabel.textColor = .systemOrange
         case .error: clientStatusLabel.textColor = .systemRed
         }
         clientStatusLabel.isHidden = text.isEmpty
     }
 
+    @objc private func handleClientUpdateButton() {
+        if let update = availableClientUpdate {
+            _ = workspace.open(update.releaseUrl)
+            return
+        }
+        if clientUpdateCheckFailed {
+            _ = workspace.open(Self.releasesFallbackURL)
+            clientStatusClearWork?.cancel()
+            clientStatusClearWork = nil
+            clientUpdateCheckFailed = false
+            setClientStatus("", tone: .info)
+            updateControls()
+            return
+        }
+        checkForUpdates()
+    }
+
     @objc private func checkForUpdates() {
-        guard !checkingUpdate else { return }
-        checkingUpdate = true
+        guard !checkingClientUpdate else { return }
+        checkingClientUpdate = true
+        availableClientUpdate = nil
+        clientUpdateCheckFailed = false
+        clientStatusClearWork?.cancel()
+        clientStatusClearWork = nil
         setClientStatus("正在检查…", tone: .info)
         updateControls()
         helper.checkUpdate { [weak self] result in
             guard let self else { return }
-            self.checkingUpdate = false
+            self.checkingClientUpdate = false
             switch result {
             case .success(let update) where update.updateAvailable:
+                self.availableClientUpdate = update
                 self.setClientStatus("发现 \(update.latestVersion)", tone: .warning)
+                self.updateControls()
                 let alert = NSAlert()
                 alert.messageText = "发现 GravMate 客户端 \(update.latestVersion)"
                 alert.informativeText = "是否前往下载页面获取最新客户端？"
@@ -1240,11 +1624,15 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if alert.runModal() == .alertFirstButtonReturn {
                     _ = self.workspace.open(update.releaseUrl)
                 }
+                return
             case .success:
                 self.setClientStatus("已是最新", tone: .info)
+                self.scheduleClientStatusClear(after: 6)
             case .failure(let error):
+                self.clientUpdateCheckFailed = true
                 self.setClientStatus("检查失败", tone: .error)
                 self.clientStatusLabel.toolTip = error.localizedDescription
+                self.scheduleClientStatusClear(after: 12)
             }
             self.updateControls()
         }

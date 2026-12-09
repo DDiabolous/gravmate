@@ -64,6 +64,9 @@ export function formatPayloadResult(result: PatchResult): string {
   if (result.requiresRestart) return `补丁 ${result.version ?? ''} 已准备就绪，重启 Antigravity 后生效。`;
   switch (result.reason) {
     case 'up-to-date': return '补丁已是最新版本。';
+    case 'older-than-seen': return '云端补丁低于本机已验证的版本，已保留当前补丁。';
+    case 'release-recorded': return '本机已记录此云端版本，但缺少可验证的补丁副本。';
+    case 'failed-to-start': return '此补丁此前未能正常启动，已保留当前补丁。';
     case 'no-rollback': return '没有可回滚的补丁版本。';
     case 'busy': return '正在处理另一项补丁操作，请稍后重试。';
     case 'disabled': return '补丁更新已关闭。';

@@ -573,5 +573,9 @@
   "All terminal commands require review. The agent can read or write to any file in the machine.": "모든 터미널 명령에 검토가 필요합니다. 에이전트가 머신의 모든 파일을 읽고 쓸 수 있습니다.",
   "Turbo mode": "터보 모드",
   "Disables all safety barriers for maximal iteration velocity.": "최대 반복 속도를 위해 모든 안전 장치를 비활성화합니다.",
-  "Manually customize individual settings.": "개별 설정을 수동으로 사용자 지정합니다."
+  "Manually customize individual settings.": "개별 설정을 수동으로 사용자 지정합니다.",
+  "Search Settings": "설정 검색",
+  "Device name": "기기 이름",
+  "Scan the code to open this device in Remote Control, or": "코드를 스캔하여 원격 제어에서 이 기기를 열거나",
+  "Scan the code to open this device in Remote Control, or copy link.": "코드를 스캔하여 원격 제어에서 이 기기를 열거나 링크를 복사하세요."
 }

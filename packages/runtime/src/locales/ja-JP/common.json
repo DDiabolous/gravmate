@@ -277,5 +277,8 @@
   "Idle": "待機中",
   "Loading plugin...": "プラグインを読み込み中…",
   "Loading plugin…": "プラグインを読み込み中…",
-  "Overview": "概要"
+  "Overview": "概要",
+  "Verification required": "確認が必要です",
+  "Please verify your account to continue using Antigravity.": "Antigravity を引き続き使用するには、アカウントを確認してください。",
+  "Complete verification": "確認を完了"
 }
