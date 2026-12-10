@@ -106,15 +106,22 @@ export class SettingsLanguageInjector {
     if (!native?.trigger.isConnected) return;
     const rowBounds = native.row.getBoundingClientRect();
     const triggerBounds = native.trigger.getBoundingClientRect();
-    if (!rowBounds.height || !triggerBounds.width || !triggerBounds.height) return;
+    const rowW = native.row.offsetWidth;
+    const rowH = native.row.offsetHeight;
+    const triggerW = native.trigger.offsetWidth || triggerBounds.width;
+    const triggerH = native.trigger.offsetHeight || triggerBounds.height;
+    if (!(rowH || rowBounds.height) || !triggerW || !triggerH) return;
 
     // The native row can put its spacing on an inner wrapper rather than the outer row.
+    // Compensate for dialog entrance transform: scale(...) animations so first paint matches final 1:1 layout.
+    const scaleX = rowW > 0 && rowBounds.width > 0 ? rowBounds.width / rowW : 1;
+    const scaleY = rowH > 0 && rowBounds.height > 0 ? rowBounds.height / rowH : 1;
     const labelBounds = native.label.getBoundingClientRect();
     const borderBottom = Number.parseFloat(getComputedStyle(row).borderBottomWidth) || 0;
-    row.style.paddingLeft = `${Math.max(0, labelBounds.left - rowBounds.left)}px`;
-    row.style.paddingRight = `${Math.max(0, rowBounds.right - triggerBounds.right)}px`;
-    row.style.paddingTop = `${Math.max(0, triggerBounds.top - rowBounds.top)}px`;
-    row.style.paddingBottom = `${Math.max(0, rowBounds.bottom - triggerBounds.bottom - borderBottom)}px`;
+    row.style.paddingLeft = `${Math.max(0, Math.round((labelBounds.left - rowBounds.left) / scaleX))}px`;
+    row.style.paddingRight = `${Math.max(0, Math.round((rowBounds.right - triggerBounds.right) / scaleX))}px`;
+    row.style.paddingTop = `${Math.max(0, Math.round((triggerBounds.top - rowBounds.top) / scaleY))}px`;
+    row.style.paddingBottom = `${Math.max(0, Math.round((rowBounds.bottom - triggerBounds.bottom) / scaleY - borderBottom))}px`;
 
     const label = row.querySelector<HTMLElement>('.ha-lang-label');
     if (label) copyTypography(label, getComputedStyle(native.label));

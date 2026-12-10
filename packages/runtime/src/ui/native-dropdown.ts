@@ -236,8 +236,9 @@ export function findNativeSettingsDropdownTrigger(): HTMLElement | null {
   );
   for (const btn of buttons) {
     if (btn.closest('[data-ha-ignore="true"]')) continue;
-    const rect = btn.getBoundingClientRect();
-    if (rect.width >= 72 && rect.width <= 260 && rect.height >= 24 && rect.height <= 44) {
+    const width = btn.offsetWidth || btn.getBoundingClientRect().width;
+    const height = btn.offsetHeight || btn.getBoundingClientRect().height;
+    if (width >= 72 && width <= 260 && height >= 24 && height <= 44) {
       return btn;
     }
   }
@@ -247,13 +248,16 @@ export function findNativeSettingsDropdownTrigger(): HTMLElement | null {
 export function sampleNativeTriggerMetrics(nativeTrigger?: HTMLElement | null): CachedNativeTriggerMetrics | null {
   const ref = (nativeTrigger && nativeTrigger.isConnected ? nativeTrigger : null) ?? findNativeSettingsDropdownTrigger();
   if (!ref) return cachedTriggerMetrics;
+  // Prefer offsetWidth/offsetHeight so CSS transform: scale(...) dialog open animations never shrink sampled metrics.
   const rect = ref.getBoundingClientRect();
-  if (!rect.width || !rect.height) return cachedTriggerMetrics;
+  const width = ref.offsetWidth || Math.round(rect.width);
+  const height = ref.offsetHeight || Math.round(rect.height);
+  if (!width || !height) return cachedTriggerMetrics;
   const cs = getComputedStyle(ref);
   const textStyle = getTriggerTextStyle(ref);
   cachedTriggerMetrics = {
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
+    width: Math.round(width),
+    height: Math.round(height),
     paddingTop: cs.paddingTop,
     paddingRight: cs.paddingRight,
     paddingBottom: cs.paddingBottom,

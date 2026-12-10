@@ -65,6 +65,7 @@ constexpr int kFooterHeight = 46;
 
 enum class ActionKind {
   RefreshStatus,
+  SilentRefresh,
   Apply,
   Restart,
   Restore,
@@ -196,7 +197,9 @@ struct AppState {
 
   // Independent operation flags
   bool opBusy = false;
+  bool silentRefreshing = false;
   bool restarting = false;
+  std::wstring payloadStamp;
   bool checkingPatchUpdate = false;
   bool rollingBackPayload = false;
   bool checkingClientUpdate = false;
@@ -234,6 +237,30 @@ bool IsPayloadBusy() {
 
 bool IsLocked() {
   return g.opBusy || g.restarting;
+}
+
+std::wstring FileStamp(const std::wstring& filePath) {
+  WIN32_FILE_ATTRIBUTE_DATA data{};
+  if (!GetFileAttributesExW(filePath.c_str(), GetFileExInfoStandard, &data)) return L"";
+  return std::to_wstring(data.ftLastWriteTime.dwHighDateTime) + L":" +
+         std::to_wstring(data.ftLastWriteTime.dwLowDateTime) + L":" +
+         std::to_wstring(data.nFileSizeLow);
+}
+
+std::wstring PayloadFilesStamp() {
+  wchar_t homeBuf[MAX_PATH]{};
+  DWORD n = GetEnvironmentVariableW(L"GRAVMATE_HOME_DIR", homeBuf, MAX_PATH);
+  std::wstring home;
+  if (n > 0 && n < MAX_PATH) {
+    home.assign(homeBuf, n);
+  } else {
+    DWORD p = GetEnvironmentVariableW(L"USERPROFILE", homeBuf, MAX_PATH);
+    if (p == 0 || p >= MAX_PATH) return L"";
+    home.assign(homeBuf, p);
+    home += L"\\.gravmate";
+  }
+  return FileStamp(home + L"\\payload\\running.json") + L"|" +
+         FileStamp(home + L"\\payload\\state.json");
 }
 
 COLORREF ToneColor(Tone tone) {
@@ -802,6 +829,19 @@ void UpdateControls() {
 }
 
 void DispatchAction(ActionKind kind) {
+  if (kind == ActionKind::SilentRefresh) {
+    if (g.silentRefreshing || IsLocked()) return;
+    g.silentRefreshing = true;
+    std::wstring appPath = g.customAppPath;
+    std::thread([appPath]() {
+      auto* res = new HelperResult{};
+      res->kind = ActionKind::SilentRefresh;
+      res->statusJson = RunNodeHelper(L"status", appPath);
+      if (!PostMessageW(g.hwnd, WM_HELPER_DONE, 0, reinterpret_cast<LPARAM>(res))) delete res;
+    }).detach();
+    return;
+  }
+
   if (kind == ActionKind::CheckClientUpdate) {
     if (g.checkingClientUpdate) return;
     g.checkingClientUpdate = true;
@@ -964,6 +1004,16 @@ void ApplyHelperResult(const HelperResult& res) {
     return;
   }
 
+  if (res.kind == ActionKind::SilentRefresh) {
+    g.silentRefreshing = false;
+    g.payloadStamp = PayloadFilesStamp();
+    if (!IsLocked() && !res.statusJson.empty()) {
+      ParseStatusJson(res.statusJson);
+      UpdateControls();
+    }
+    return;
+  }
+
   if (res.kind == ActionKind::Restart) {
     g.restarting = false;
     ParseStatusJson(res.statusJson);
@@ -975,6 +1025,7 @@ void ApplyHelperResult(const HelperResult& res) {
   }
 
   g.opBusy = false;
+  g.payloadStamp = PayloadFilesStamp();
   ParseStatusJson(res.statusJson);
   if (!res.autoJson.empty()) {
     g.autostartInstalled = JsonGetBool(res.autoJson, "installed");
@@ -1610,14 +1661,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       if (wParam == TIMER_POLL_RUNNING) {
         if (g.appDetected && !IsLocked()) {
           bool running = IsAntigravityRunning();
-          bool hasPendingRestart = g.isPatched && g.hasLoader &&
-              !g.pendingPayloadVersion.empty() && g.pendingPayloadVersion != g.appliedPatchVersion;
+          std::wstring stamp = PayloadFilesStamp();
           if (running != g.appRunning) {
             g.appRunning = running;
+            g.payloadStamp = stamp;
             UpdateControls();
-            DispatchAction(ActionKind::RefreshStatus);
-          } else if (hasPendingRestart && running) {
-            DispatchAction(ActionKind::RefreshStatus);
+            DispatchAction(ActionKind::SilentRefresh);
+          } else if (stamp != g.payloadStamp) {
+            g.payloadStamp = stamp;
+            DispatchAction(ActionKind::SilentRefresh);
           }
         }
         return 0;

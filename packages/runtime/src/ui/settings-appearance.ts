@@ -352,15 +352,21 @@ export class SettingsAppearanceInjector {
     if (native) {
       const rowRect = native.row.getBoundingClientRect();
       const triggerRect = native.trigger.getBoundingClientRect();
-      if (rowRect.height && triggerRect.height) {
+      const rowW = native.row.offsetWidth;
+      const rowH = native.row.offsetHeight;
+      const triggerH = native.trigger.offsetHeight || triggerRect.height;
+      if ((rowH || rowRect.height) && triggerH) {
+        // Compensate for dialog entrance transform: scale(...) animations so first paint matches final 1:1 layout.
+        const scaleX = rowW > 0 && rowRect.width > 0 ? rowRect.width / rowW : 1;
+        const scaleY = rowH > 0 && rowRect.height > 0 ? rowRect.height / rowH : 1;
         const triggerStyle = getComputedStyle(native.trigger);
         const textStyle = getDropdownTextStyle(native.trigger);
         const divider = getComputedStyle(native.row);
         Object.assign(vars, {
-          'row-x': `${Math.max(0, native.label.getBoundingClientRect().left - rowRect.left)}px`,
-          'row-y': `${Math.max(0, triggerRect.top - rowRect.top)}px`,
+          'row-x': `${Math.max(0, Math.round((native.label.getBoundingClientRect().left - rowRect.left) / scaleX))}px`,
+          'row-y': `${Math.max(0, Math.round((triggerRect.top - rowRect.top) / scaleY))}px`,
           'row-divider': divider.borderBottomWidth === '0px' ? '' : divider.borderBottom,
-          'control-height': `${triggerRect.height}px`,
+          'control-height': `${Math.round(triggerH)}px`,
           'control-family': textStyle.fontFamily,
           'control-size': textStyle.fontSize,
           'control-weight': textStyle.fontWeight,
@@ -478,6 +484,9 @@ export class SettingsAppearanceInjector {
     }
     if (this.nativeAppearance?.card.isConnected) {
       this.syncNativeColorModeLabel(this.nativeAppearance);
+    }
+    if (section && section.isConnected) {
+      this.syncNativeStyles(section);
     }
   }
 
