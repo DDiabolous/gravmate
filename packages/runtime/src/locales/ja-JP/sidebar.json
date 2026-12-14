@@ -278,5 +278,9 @@
   "Are you sure you want to delete the": "本当に削除しますか：",
   "This will permanently delete": "これにより内部の",
   "within it.": "が完全に削除されます。",
-  "Project deleted": "プロジェクトが削除されました"
+  "Project deleted": "プロジェクトが削除されました",
+  "Recent Files": "最近のファイル",
+  "Open in Remote Control": "リモート制御で開く",
+  "Continue your work from another device with Remote Control. Scan the QR code or open the link below.": "リモート制御を使用して別のデバイスで作業を続けます。QR コードをスキャンするか、以下のリンクを開いてください。",
+  "Inspect element to comment": "要素を検証してコメントを追加"
 }

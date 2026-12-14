@@ -437,6 +437,12 @@
     "description": "Recent days filter"
   },
   {
+    "pattern": "^(\\d+)\\s+days?$",
+    "flags": "i",
+    "replace": "$1 日",
+    "description": "Days duration or filter option"
+  },
+  {
     "pattern": "^Last (\\d+) hours?$",
     "flags": "i",
     "replace": "過去 $1 時間",
@@ -483,10 +489,34 @@
     "description": "Created timestamp with localized date"
   },
   {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\s+and\\s+(\\d+)\\s+archived\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1 件のアクティブな会話と $2 件のアーカイブ済み会話。",
+    "description": "Active and archived conversation counts with trailing period"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\s+and\\s+(\\d+)\\s+archived\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 件のアクティブな会話と $2 件のアーカイブ済み会話",
+    "description": "Active and archived conversation counts"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1 件のアクティブな会話。",
+    "description": "Active conversation count with trailing period"
+  },
+  {
     "pattern": "^(\\d+)\\s+active\\s+conversations?$",
     "flags": "i",
     "replace": "$1 件のアクティブな会話",
     "description": "Active conversation count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+archived\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1 件のアーカイブ済み会話。",
+    "description": "Archived conversation count with trailing period"
   },
   {
     "pattern": "^(\\d+)\\s+archived\\s+conversations?$",
@@ -875,5 +905,17 @@
     "replace": "フォーク元: $1",
     "allowCjk": true,
     "description": "Forked conversation source label"
+  },
+  {
+    "pattern": "^\\(Recommended\\)\\s*(.+)$",
+    "replace": "（推奨）$1",
+    "allowCjk": true,
+    "description": "Recommended option prefix in question prompt"
+  },
+  {
+    "pattern": "^All changes since\\s+(.+)$",
+    "replace": "$1 以降のすべての変更",
+    "allowCjk": true,
+    "description": "Branch diff scope description"
   }
 ]

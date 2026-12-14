@@ -260,6 +260,11 @@
   "Select another model": "选择其他模型",
   "Status": "状态",
   "Submit": "提交",
+  "submit": "提交",
+  "Submit answer": "提交回答",
+  "Submit answers": "提交回答",
+  "Other (write your answer)": "其他（填写你的回答）",
+  "(Recommended)": "（推荐）",
   "View site information": "查看网站信息",
   "Breadcrumb": "面包屑导航",
   "Display Options": "显示选项",
@@ -281,5 +286,10 @@
   "Overview": "概览",
   "Verification required": "需要验证",
   "Please verify your account to continue using Antigravity.": "请先验证你的账号以继续使用 Antigravity。",
-  "Complete verification": "完成验证"
+  "Complete verification": "完成验证",
+  "Preview": "预览",
+  "Raw": "源码",
+  "Switch to RTL text direction": "切换为从右到左文本方向",
+  "Switch to LTR text direction": "切换为从左到右文本方向",
+  "Switch to default text direction": "切换为默认文本方向"
 }

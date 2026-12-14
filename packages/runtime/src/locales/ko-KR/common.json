@@ -259,6 +259,11 @@
   "Select another model": "다른 모델 선택",
   "Status": "상태",
   "Submit": "제출",
+  "submit": "제출",
+  "Submit answer": "답변 제출",
+  "Submit answers": "답변 제출",
+  "Other (write your answer)": "기타(답변 작성)",
+  "(Recommended)": "(권장)",
   "View site information": "사이트 정보 보기",
   "Breadcrumb": "이동 경로",
   "Display Options": "표시 옵션",
@@ -280,5 +285,10 @@
   "Overview": "개요",
   "Verification required": "인증 필요",
   "Please verify your account to continue using Antigravity.": "Antigravity를 계속 사용하려면 계정을 인증하세요.",
-  "Complete verification": "인증 완료하기"
+  "Complete verification": "인증 완료하기",
+  "Preview": "미리보기",
+  "Raw": "원본",
+  "Switch to RTL text direction": "오른쪽에서 왼쪽 텍스트 방향으로 전환",
+  "Switch to LTR text direction": "왼쪽에서 오른쪽 텍스트 방향으로 전환",
+  "Switch to default text direction": "기본 텍스트 방향으로 전환"
 }

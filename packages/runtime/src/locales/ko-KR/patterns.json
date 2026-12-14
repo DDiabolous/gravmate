@@ -437,6 +437,12 @@
     "description": "Recent days filter"
   },
   {
+    "pattern": "^(\\d+)\\s+days?$",
+    "flags": "i",
+    "replace": "$1일",
+    "description": "Days duration or filter option"
+  },
+  {
     "pattern": "^Last (\\d+) hours?$",
     "flags": "i",
     "replace": "최근 $1시간",
@@ -483,10 +489,34 @@
     "description": "Created timestamp with localized date"
   },
   {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\s+and\\s+(\\d+)\\s+archived\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1개 활성 대화 및 $2개 보관된 대화.",
+    "description": "Active and archived conversation counts with trailing period"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\s+and\\s+(\\d+)\\s+archived\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1개 활성 대화 및 $2개 보관된 대화",
+    "description": "Active and archived conversation counts"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1개 활성 대화.",
+    "description": "Active conversation count with trailing period"
+  },
+  {
     "pattern": "^(\\d+)\\s+active\\s+conversations?$",
     "flags": "i",
     "replace": "$1개 활성 대화",
     "description": "Active conversation count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+archived\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1개 보관된 대화.",
+    "description": "Archived conversation count with trailing period"
   },
   {
     "pattern": "^(\\d+)\\s+archived\\s+conversations?$",
@@ -875,5 +905,17 @@
     "replace": "포크 원본: $1",
     "allowCjk": true,
     "description": "Forked conversation source label"
+  },
+  {
+    "pattern": "^\\(Recommended\\)\\s*(.+)$",
+    "replace": "(권장) $1",
+    "allowCjk": true,
+    "description": "Recommended option prefix in question prompt"
+  },
+  {
+    "pattern": "^All changes since\\s+(.+)$",
+    "replace": "$1 이후 모든 변경 사항",
+    "allowCjk": true,
+    "description": "Branch diff scope description"
   }
 ]

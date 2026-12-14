@@ -1,4 +1,3 @@
-import { installEmptyProjectSidebar } from './empty-project-sidebar.ts';
 
 export type EffortLevelId = 'minimal' | 'low' | 'medium' | 'high' | 'max';
 
@@ -506,7 +505,6 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     invalidateQuotaCache,
     navigateRoute,
   };
-  (${installEmptyProjectSidebar.toString()})(getFiber, getProviders);
   return true;
 })();
 `;

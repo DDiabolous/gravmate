@@ -460,6 +460,12 @@
     "description": "Recent days filter"
   },
   {
+    "pattern": "^(\\d+)\\s+days?$",
+    "flags": "i",
+    "replace": "$1 天",
+    "description": "Days duration or filter option"
+  },
+  {
     "pattern": "^Last (\\d+) hours?$",
     "flags": "i",
     "replace": "最近 $1 小时",
@@ -506,10 +512,34 @@
     "description": "Created timestamp with localized date"
   },
   {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\s+and\\s+(\\d+)\\s+archived\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1 个活跃会话和 $2 个已归档会话。",
+    "description": "Active and archived conversation counts with trailing period"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\s+and\\s+(\\d+)\\s+archived\\s+conversations?$",
+    "flags": "i",
+    "replace": "$1 个活跃会话和 $2 个已归档会话",
+    "description": "Active and archived conversation counts"
+  },
+  {
+    "pattern": "^(\\d+)\\s+active\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1 个活跃会话。",
+    "description": "Active conversation count with trailing period"
+  },
+  {
     "pattern": "^(\\d+)\\s+active\\s+conversations?$",
     "flags": "i",
     "replace": "$1 个活跃会话",
     "description": "Active conversation count"
+  },
+  {
+    "pattern": "^(\\d+)\\s+archived\\s+conversations?\\.$",
+    "flags": "i",
+    "replace": "$1 个已归档会话。",
+    "description": "Archived conversation count with trailing period"
   },
   {
     "pattern": "^(\\d+)\\s+archived\\s+conversations?$",
@@ -903,5 +933,17 @@
     "replace": "分支自 $1",
     "allowCjk": true,
     "description": "Forked conversation source label"
+  },
+  {
+    "pattern": "^\\(Recommended\\)\\s*(.+)$",
+    "replace": "（推荐）$1",
+    "allowCjk": true,
+    "description": "Recommended option prefix in question prompt"
+  },
+  {
+    "pattern": "^All changes since\\s+(.+)$",
+    "replace": "自 $1 以来的所有更改",
+    "allowCjk": true,
+    "description": "Branch diff scope description"
   }
 ]

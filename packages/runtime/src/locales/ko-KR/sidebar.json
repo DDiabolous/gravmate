@@ -278,5 +278,9 @@
   "Are you sure you want to delete the": "정말 삭제하시겠습니까:",
   "This will permanently delete": "이 작업은 내부의",
   "within it.": "을(를) 영구적으로 삭제합니다.",
-  "Project deleted": "프로젝트가 삭제되었습니다"
+  "Project deleted": "프로젝트가 삭제되었습니다",
+  "Recent Files": "최근 파일",
+  "Open in Remote Control": "원격 제어에서 열기",
+  "Continue your work from another device with Remote Control. Scan the QR code or open the link below.": "원격 제어를 사용하여 다른 기기에서 작업을 계속하세요. QR 코드를 스캔하거나 아래 링크를 여세요.",
+  "Inspect element to comment": "요소를 검사하여 댓글 달기"
 }

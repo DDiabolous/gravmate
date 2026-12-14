@@ -285,5 +285,9 @@
   "Are you sure you want to delete the": "確定要刪除",
   "This will permanently delete": "這將永久刪除其中的",
   "within it.": "。",
-  "Project deleted": "項目已刪除"
+  "Project deleted": "項目已刪除",
+  "Recent Files": "最近檔案",
+  "Open in Remote Control": "在遠程控制中開啟",
+  "Continue your work from another device with Remote Control. Scan the QR code or open the link below.": "使用遠程控制在其他裝置上繼續你的工作。掃描二維碼或開啟下方連結。",
+  "Inspect element to comment": "檢查元素以新增評論"
 }

@@ -113,15 +113,64 @@ describe('TextMatcher (zh-CN)', () => {
     );
     assert.equal(matcher.translate('Token Usage'), 'Token 用量');
     assert.equal(matcher.translate('Swarm'), null);
-    assert.equal(matcher.translate('Unlock the power of agent swarms.'), null);
+    assert.equal(matcher.translate('Unlock the power of agent swarms.'), '解锁智能体集群的强大能力。');
+    assert.equal(
+      matcher.translate('Confirming this undo action will make the following changes:'),
+      '确认此撤销操作将进行以下更改：',
+    );
+    assert.equal(matcher.translate('Recent Files'), '最近文件');
+    assert.equal(matcher.translate('Open in Remote Control'), '在远程控制中打开');
+    assert.equal(
+      matcher.translate(
+        'Continue your work from another device with Remote Control. Scan the QR code or open the link below.',
+      ),
+      '使用远程控制在其他设备上继续你的工作。扫描二维码或打开下方链接。',
+    );
+    assert.equal(matcher.translate('Inspect element to comment'), '检查元素以添加评论');
+    assert.equal(matcher.translate('Scroll to Top'), '滚动到顶部');
+    assert.equal(matcher.translate('submit'), '提交');
+    assert.equal(matcher.translate('Other (write your answer)'), '其他（填写你的回答）');
+    assert.equal(
+      matcher.translate('(Recommended) 只改 responses_voice_client.py'),
+      '（推荐）只改 responses_voice_client.py',
+    );
+    assert.equal(matcher.translate('Preview'), '预览');
+    assert.equal(matcher.translate('Raw'), '源码');
+    assert.equal(matcher.translate('Switch to RTL text direction'), '切换为从右到左文本方向');
+    assert.equal(matcher.translate('Switch to LTR text direction'), '切换为从左到右文本方向');
+    assert.equal(matcher.translate('Switch to default text direction'), '切换为默认文本方向');
+    assert.equal(matcher.translate('Uncommitted'), '未提交');
+    assert.equal(
+      matcher.translate('Staged index changes and working tree changes'),
+      '暂存区和工作区的更改',
+    );
+    assert.equal(
+      matcher.translate('All changes since origin/master'),
+      '自 origin/master 以来的所有更改',
+    );
+    assert.equal(
+      matcher.translate('Files modified by the agent in this conversation'),
+      '智能体在此会话中修改的文件',
+    );
     assert.equal(matcher.translate('Projects (Archived)'), '项目（已归档）');
     assert.equal(matcher.translate('See all (10)'), '查看全部（10）');
     assert.equal(matcher.translate('Last 7 days'), '最近 7 天');
+    assert.equal(matcher.translate('7 days'), '7 天');
+    assert.equal(matcher.translate('14 days'), '14 天');
+    assert.equal(matcher.translate('21 days'), '21 天');
     assert.equal(matcher.translate('Turbo'), '无限制');
     assert.equal(matcher.translate('Your This Computer setting'), '你的「此电脑」设置');
     assert.equal(matcher.translate('Quote'), '引用');
     assert.equal(matcher.translate('Updated 11月21日, 15:30'), '更新于 11月21日, 15:30');
     assert.equal(matcher.translate('1 active conversation'), '1 个活跃会话');
+    assert.equal(
+      matcher.translate('2 active conversations and 21 archived conversations.'),
+      '2 个活跃会话和 21 个已归档会话。',
+    );
+    assert.equal(
+      matcher.translate('1 active conversation and 1 archived conversation'),
+      '1 个活跃会话和 1 个已归档会话',
+    );
     assert.equal(
       matcher.translate('Hey 张张张, what should we build today?'),
       '你好 张张张，今天想做点什么？',
