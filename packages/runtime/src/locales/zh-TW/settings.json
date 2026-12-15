@@ -476,6 +476,7 @@
   "Configure global allowed and denied resource permissions.": "配置全局資源訪問的允許和禁止規則。",
   "Every command requires approval.": "每條命令都需要批准。",
   "Global Permissions": "全局權限",
+  "Network Permissions": "網絡權限",
   "Modify permissions for file, terminal, and MCP tools.": "修改文件、終端命令和 MCP 工具的權限。",
   "Network access rules": "網絡訪問規則",
   "Request Review": "審核",

@@ -336,6 +336,15 @@ export function buildMainProcessLocaleHotUpdateIpcSnippet(unifiedPayload = false
       const clean = typeof locale === 'string' ? locale.trim() : '';
       if (!VALID_PREF_LOCALES.has(clean)) return { ok: false };
       const ok = writeLocalePref(clean);
+      if (ok) {
+        try {
+          if (typeof globalThis.__GRAVMATE_REFRESH_MENU__ === 'function') {
+            globalThis.__GRAVMATE_REFRESH_MENU__(clean);
+          }
+        } catch {
+          // ignore menu refresh errors
+        }
+      }
       if (ok && electronMod.BrowserWindow && typeof electronMod.BrowserWindow.getAllWindows === 'function') {
         for (const win of electronMod.BrowserWindow.getAllWindows()) {
           try {

@@ -112,6 +112,19 @@ function persistLocaleToHost(locale: string): void {
   void invoke('gravmate:set-locale-pref', locale).catch(() => {});
 }
 
+function resolveSystemLocale(): string {
+  const raw = (navigator.language || navigator.languages?.[0] || '').trim().toLowerCase().replace(/_/g, '-');
+  if (!raw) return EN_LOCALE;
+  if (raw.startsWith('zh')) {
+    return raw.includes('tw') || raw.includes('hk') || raw.includes('mo') || raw.includes('hant')
+      ? 'zh-TW'
+      : 'zh-CN';
+  }
+  if (raw.startsWith('ja')) return 'ja-JP';
+  if (raw.startsWith('ko')) return 'ko-KR';
+  return EN_LOCALE;
+}
+
 function bootstrap(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return;
@@ -127,7 +140,7 @@ function bootstrap(): void {
   const preserveLanguage = (globalThis as Record<string, unknown>).__GRAVMATE_DEFAULT_LOCALE__ === EN_LOCALE;
   const defaultLocale = preserveLanguage ||
     document.currentScript?.getAttribute('data-gravmate-default-locale') === EN_LOCALE
-    ? EN_LOCALE
+    ? resolveSystemLocale()
     : DEFAULT_LOCALE;
   const loaded = loadConfig(defaultLocale);
   let config = loaded.config;

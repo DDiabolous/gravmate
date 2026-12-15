@@ -8,6 +8,7 @@ import {
 } from './appearance-settings-dom.ts';
 import {
   BUILTIN_THEME_IDS,
+  sanitizePetUserTitle,
   type AppearanceManager,
   type AppearancePreferences,
 } from './appearance-manager.ts';
@@ -23,6 +24,10 @@ import {
 const SECTION_ID = 'ha-settings-appearance-section';
 const THEME_ROW_ID = 'ha-appearance-theme-row';
 const STYLE_ID = 'ha-settings-appearance-style';
+const SYNC_ICON_SVG =
+  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 0 1-9.39 3.89M2.5 8a5.5 5.5 0 0 1 9.39-3.89"/><path d="M11.9 2.5v2.2h-2.2M4.1 13.5v-2.2h2.2"/></svg>';
+const CHECK_ICON_SVG =
+  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.4l3 3 6-6.4"/></svg>';
 
 const SECTION_CSS = `
 #${SECTION_ID} {
@@ -71,8 +76,30 @@ const SECTION_CSS = `
   padding: var(--ha-ap-row-y, 9px) var(--ha-ap-row-x, 14px);
   border-bottom: var(--ha-ap-row-divider, 1px solid color-mix(in srgb, currentColor 8%, transparent));
   box-sizing: border-box;
+  transition: border-color 180ms ease;
 }
 #${SECTION_ID} .ha-ap-row:last-child {
+  border-bottom: 0;
+}
+#${SECTION_ID} .ha-ap-row:has(+ .ha-ap-collapse[data-open="false"]) {
+  border-bottom-color: transparent;
+}
+#${SECTION_ID} .ha-ap-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+#${SECTION_ID} .ha-ap-collapse[data-open="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+#${SECTION_ID} .ha-ap-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+#${SECTION_ID} .ha-ap-collapse-inner > .ha-ap-row:last-child {
   border-bottom: 0;
 }
 #${SECTION_ID} .ha-ap-label,
@@ -90,6 +117,78 @@ const SECTION_CSS = `
   gap: 6px;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+#${SECTION_ID} .ha-ap-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: var(--ha-ap-control-width, 120px);
+  max-width: 100%;
+  height: var(--ha-ap-control-height, 28px);
+  border-radius: 9999px;
+  background: var(--ha-ap-control-bg, var(--ha-ns-track-bg, rgba(10, 10, 12, 0.06)));
+  border: 1px solid transparent;
+  box-sizing: border-box;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+#${SECTION_ID} .ha-ap-input-wrap:hover {
+  background: color-mix(in srgb, currentColor 9.5%, transparent);
+}
+#${SECTION_ID} .ha-ap-input-wrap:focus-within {
+  border-color: color-mix(in srgb, var(--ha-accent, #6366f1) 48%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ha-accent, #6366f1) 14%, transparent);
+}
+#${SECTION_ID} .ha-ap-input {
+  width: 100%;
+  height: 100%;
+  padding: 0 24px 0 10px;
+  border: 0;
+  border-radius: 9999px;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent;
+  color: var(--ha-ap-control-color, inherit);
+  font-family: var(--ha-ap-control-family, var(--ha-ap-label-family, inherit));
+  font-size: var(--ha-ap-control-size, 14px);
+  font-weight: var(--ha-ap-control-weight, 400);
+  line-height: var(--ha-ap-control-line, 20px);
+  letter-spacing: var(--ha-ns-btn-spacing, normal);
+  box-sizing: border-box;
+}
+#${SECTION_ID} .ha-ap-input:focus,
+#${SECTION_ID} .ha-ap-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+#${SECTION_ID} .ha-ap-input::placeholder {
+  color: currentColor;
+  opacity: 0.45;
+}
+#${SECTION_ID} .ha-ap-input-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.45;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+#${SECTION_ID} .ha-ap-input-clear:hover {
+  opacity: 0.9;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+#${SECTION_ID} .ha-ap-input-clear[hidden] {
+  display: none;
 }
 /* Native-matched Segmented Control */
 #${SECTION_ID} .ha-ap-segmented {
@@ -168,8 +267,18 @@ html[data-ha-color-scheme="dark"] #${SECTION_ID} .ha-ap-seg-btn[aria-pressed="tr
   height: 14px;
   display: block;
 }
-#${SECTION_ID} :is(button, input):focus-visible,
-#${THEME_ROW_ID} :is(button, input):focus-visible {
+@keyframes ha-ap-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+#${SECTION_ID} .ha-ap-icon-btn[data-sync-state="spinning"] svg {
+  animation: ha-ap-spin 360ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+#${SECTION_ID} .ha-ap-icon-btn[data-sync-state="done"] {
+  color: var(--ha-accent, #6366f1);
+}
+#${SECTION_ID} :is(button, input:not(.ha-ap-input)):focus-visible,
+#${THEME_ROW_ID} :is(button, input:not(.ha-ap-input)):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
@@ -241,6 +350,9 @@ export class SettingsAppearanceInjector {
   private placement: ReturnType<typeof findAppearancePlacement> = null;
 
   private retryTimers: ReturnType<typeof setTimeout>[] = [];
+  private syncAnimState: 'idle' | 'spinning' | 'done' = 'idle';
+  private syncResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastSectionRenderSig = '';
 
   constructor(config: RuntimeConfig, manager: AppearanceManager) {
     this.config = { ...config };
@@ -386,6 +498,11 @@ export class SettingsAppearanceInjector {
     // Sample native segmented control, dropdown trigger & switch styles (cached per color scheme)
     nativeStyleSampler.sampleControlsIn(section.parentElement ?? document, native?.trigger);
     nativeStyleSampler.applyControlMetrics(section);
+    const triggerMetrics = nativeStyleSampler.getTriggerMetrics();
+    const controlW = native?.trigger.offsetWidth || triggerMetrics?.width;
+    if (controlW && controlW >= 72) {
+      section.style.setProperty('--ha-ap-control-width', `${Math.round(controlW)}px`);
+    }
 
     // Keep theme & pet dropdown triggers pixel-aligned with native Settings dropdowns
     const themeRow = document.getElementById(THEME_ROW_ID);
@@ -472,11 +589,68 @@ export class SettingsAppearanceInjector {
     this.syncNativeStyles(section);
   }
 
+  private getSectionRenderSig(prefs: AppearancePreferences): string {
+    const petsSig = this.manager
+      .getInstalledPets()
+      .map((p) => `${p.id}:${p.displayName}`)
+      .join(',');
+    return `${this.config.locale}|${prefs.activePetId}|${petsSig}`;
+  }
+
+  private patchSectionInPlace(section: HTMLElement, prefs: AppearancePreferences): boolean {
+    const petCard = section.querySelector<HTMLElement>('[data-ha-pet-perch="true"]');
+    if (!petCard) return false;
+
+    const petEnabledSw = petCard.querySelector<HTMLButtonElement>('[data-ha-switch="petEnabled"]');
+    if (petEnabledSw) petEnabledSw.setAttribute('aria-checked', String(prefs.petEnabled));
+
+    const petDetailsCollapse = petCard.querySelector<HTMLElement>('[data-ha-collapse="petDetails"]');
+    if (petDetailsCollapse) {
+      petDetailsCollapse.dataset.open = String(prefs.petEnabled);
+      petDetailsCollapse.inert = !prefs.petEnabled;
+    }
+
+    const bubbleSw = petCard.querySelector<HTMLButtonElement>('[data-ha-switch="petBubbleEnabled"]');
+    if (bubbleSw) bubbleSw.setAttribute('aria-checked', String(prefs.petBubbleEnabled));
+
+    const activityCollapse = petCard.querySelector<HTMLElement>('[data-ha-collapse="petActivity"]');
+    if (activityCollapse) {
+      activityCollapse.dataset.open = String(prefs.petBubbleEnabled);
+      activityCollapse.inert = !prefs.petBubbleEnabled;
+    }
+
+    const modeSeg = petCard.querySelector<HTMLElement>('[data-ha-seg="petMode"]');
+    if (modeSeg) {
+      for (const btn of modeSeg.querySelectorAll<HTMLButtonElement>('.ha-ap-seg-btn')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === prefs.petMode));
+      }
+    }
+
+    const activitySeg = petCard.querySelector<HTMLElement>('[data-ha-seg="petActivity"]');
+    if (activitySeg) {
+      for (const btn of activitySeg.querySelectorAll<HTMLButtonElement>('.ha-ap-seg-btn')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.value === prefs.petActivity));
+      }
+    }
+
+    const titleInput = petCard.querySelector<HTMLInputElement>('[data-ha-input="petUserTitle"]');
+    if (titleInput && document.activeElement !== titleInput && titleInput.value !== prefs.petUserTitle) {
+      titleInput.value = prefs.petUserTitle;
+      const clearBtn = titleInput.parentElement?.querySelector<HTMLButtonElement>('.ha-ap-input-clear');
+      if (clearBtn) clearBtn.hidden = !prefs.petUserTitle;
+    }
+
+    return true;
+  }
+
   private refreshMounted(): void {
     const prefs = this.manager.getPreferences();
     const section = document.getElementById(SECTION_ID);
     if (section && section.isConnected) {
-      this.renderSection(section, prefs);
+      const nextSig = this.getSectionRenderSig(prefs);
+      if (nextSig !== this.lastSectionRenderSig || !this.patchSectionInPlace(section, prefs)) {
+        this.renderSection(section, prefs);
+      }
     }
     const themeRow = document.getElementById(THEME_ROW_ID);
     if (themeRow && themeRow.isConnected) {
@@ -565,6 +739,7 @@ export class SettingsAppearanceInjector {
   private renderSection(root: HTMLElement, prefs: AppearancePreferences): void {
     this.closeDropdownMenu();
     root.textContent = '';
+    this.lastSectionRenderSig = this.getSectionRenderSig(prefs);
 
     // Pet Companion Group
     const petGroup = document.createElement('section');
@@ -574,6 +749,7 @@ export class SettingsAppearanceInjector {
 
     const petCard = document.createElement('div');
     petCard.className = 'ha-ap-card';
+    petCard.dataset.haPetPerch = 'true';
 
     petCard.appendChild(
       this.buildSwitchRow(
@@ -582,27 +758,50 @@ export class SettingsAppearanceInjector {
         (checked) => {
           void this.manager.updatePreferences({ petEnabled: checked });
         },
+        'petEnabled',
       ),
     );
 
-    if (prefs.petEnabled) {
-      // Pet selector row: Import icon -> Dropdown selector
-      const petRow = document.createElement('div');
-      petRow.className = 'ha-ap-row';
+    const petDetailsCollapse = document.createElement('div');
+    petDetailsCollapse.className = 'ha-ap-collapse';
+    petDetailsCollapse.dataset.haCollapse = 'petDetails';
+    petDetailsCollapse.dataset.open = String(prefs.petEnabled);
+    petDetailsCollapse.inert = !prefs.petEnabled;
 
-      const petLabel = document.createElement('div');
-      petLabel.className = 'ha-ap-label';
-      petLabel.textContent = this.t('appearance.pet.character');
+    const petDetailsInner = document.createElement('div');
+    petDetailsInner.className = 'ha-ap-collapse-inner';
 
-      const petControls = document.createElement('div');
-      petControls.className = 'ha-ap-controls';
+    // Pet selector row: Sync icon -> Import icon -> Dropdown selector
+    const petRow = document.createElement('div');
+    petRow.className = 'ha-ap-row';
 
-      const syncCodexBtn = this.buildIconButton(
-        this.t('appearance.pet.syncCodex'),
-        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 0 1-9.39 3.89M2.5 8a5.5 5.5 0 0 1 9.39-3.89"/><path d="M11.9 2.5v2.2h-2.2M4.1 13.5v-2.2h2.2"/></svg>',
-        () => {
-          void this.manager.syncCodexPets().then((res) => {
-            if (!res.ok) return;
+    const petLabel = document.createElement('div');
+    petLabel.className = 'ha-ap-label';
+    petLabel.textContent = this.t('appearance.pet.character');
+
+    const petControls = document.createElement('div');
+    petControls.className = 'ha-ap-controls';
+
+    const syncCodexBtn = this.buildIconButton(
+      this.t('appearance.pet.syncCodex'),
+      this.syncAnimState === 'done' ? CHECK_ICON_SVG : SYNC_ICON_SVG,
+      () => {
+        if (this.syncAnimState === 'spinning') return;
+        if (this.syncResetTimer) {
+          clearTimeout(this.syncResetTimer);
+          this.syncResetTimer = null;
+        }
+        this.setSyncButtonState('spinning');
+        const startedAt = performance.now();
+        void this.manager.syncCodexPets().then((res) => {
+          const elapsed = performance.now() - startedAt;
+          const waitMs = Math.max(0, 360 - elapsed);
+          this.syncResetTimer = setTimeout(() => {
+            this.syncResetTimer = null;
+            if (!res.ok) {
+              this.setSyncButtonState('idle');
+              return;
+            }
             const msg =
               res.imported.length > 0
                 ? formatPluginText(this.config, 'appearance.pet.syncCodexDone', {
@@ -612,122 +811,139 @@ export class SettingsAppearanceInjector {
                 : res.skipped.length > 0
                   ? this.t('appearance.pet.syncCodexUpToDate')
                   : this.t('appearance.pet.syncCodexEmpty');
-            this.showInlineToast(msg);
-          });
+            this.setSyncButtonState('done');
+            this.manager.announcePetNotification(msg, 3600);
+            this.syncResetTimer = setTimeout(() => {
+              this.syncResetTimer = null;
+              this.setSyncButtonState('idle');
+            }, 1500);
+          }, waitMs);
+        });
+      },
+    );
+    syncCodexBtn.dataset.haAction = 'sync-codex-pets';
+    syncCodexBtn.dataset.syncState = this.syncAnimState;
+
+    const importPetBtn = this.buildIconButton(
+      this.t('appearance.pet.importCodex'),
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5m0 0-2.8-2.8M8 10l2.8-2.8M3 11.5v1a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5v-1"/></svg>',
+      () => {
+        void this.manager.importCodexPet();
+      },
+    );
+
+    const installedPets = this.manager.getInstalledPets();
+    const petOptions: { value: string; label: string; deletable?: boolean }[] = [
+      { value: 'gemini', label: this.t('appearance.pet.builtinGemini') },
+      ...installedPets.map((pet) => ({
+        value: pet.id,
+        label: pet.displayName,
+        deletable: true,
+      })),
+    ];
+
+    const petSelect = this.buildDropdown(
+      this.t('appearance.pet.character'),
+      petOptions,
+      prefs.activePetId,
+      (nextId) => {
+        void this.manager.updatePreferences({ activePetId: nextId });
+      },
+      (delId) => {
+        void this.manager.deletePet(delId);
+      },
+    );
+
+    petControls.append(syncCodexBtn, importPetBtn, petSelect);
+    petRow.append(petLabel, petControls);
+    petDetailsInner.appendChild(petRow);
+
+    // User title input row
+    petDetailsInner.appendChild(
+      this.buildTextInputRow(
+        this.t('appearance.pet.userTitle'),
+        prefs.petUserTitle,
+        this.t('appearance.pet.userTitlePlaceholder'),
+        (nextTitle) => {
+          const clean = sanitizePetUserTitle(nextTitle);
+          if (clean !== this.manager.getPreferences().petUserTitle) {
+            void this.manager.updatePreferences({ petUserTitle: clean });
+          }
         },
-      );
+        'petUserTitle',
+      ),
+    );
 
-      const importPetBtn = this.buildIconButton(
-        this.t('appearance.pet.importCodex'),
-        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5m0 0-2.8-2.8M8 10l2.8-2.8M3 11.5v1a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5v-1"/></svg>',
-        () => {
-          void this.manager.importCodexPet();
+    // Display mode segmented control
+    petDetailsInner.appendChild(
+      this.buildSegmentedRow(
+        this.t('appearance.pet.mode'),
+        [
+          { value: 'in-app', label: this.t('appearance.pet.modeInAppShort') },
+          { value: 'desktop', label: this.t('appearance.pet.modeDesktopShort') },
+        ],
+        prefs.petMode,
+        (mode) => {
+          void this.manager.updatePreferences({ petMode: mode as 'in-app' | 'desktop' });
         },
-      );
+        'petMode',
+      ),
+    );
 
-      const installedPets = this.manager.getInstalledPets();
-      const petOptions: { value: string; label: string; deletable?: boolean }[] = [
-        { value: 'gemini', label: this.t('appearance.pet.builtinGemini') },
-        ...installedPets.map((pet) => ({
-          value: pet.id,
-          label: pet.displayName,
-          deletable: true,
-        })),
-      ];
-
-      const petSelect = this.buildDropdown(
-        this.t('appearance.pet.character'),
-        petOptions,
-        prefs.activePetId,
-        (nextId) => {
-          void this.manager.updatePreferences({ activePetId: nextId });
+    // Bubble toggle
+    petDetailsInner.appendChild(
+      this.buildSwitchRow(
+        this.t('appearance.pet.bubble'),
+        prefs.petBubbleEnabled,
+        (checked) => {
+          void this.manager.updatePreferences({ petBubbleEnabled: checked });
         },
-        (delId) => {
-          void this.manager.deletePet(delId);
+        'petBubbleEnabled',
+      ),
+    );
+
+    // Activity level segmented control (smoothly collapses when status bubble is off)
+    const activityCollapse = document.createElement('div');
+    activityCollapse.className = 'ha-ap-collapse';
+    activityCollapse.dataset.haCollapse = 'petActivity';
+    activityCollapse.dataset.open = String(prefs.petBubbleEnabled);
+    activityCollapse.inert = !prefs.petBubbleEnabled;
+
+    const activityInner = document.createElement('div');
+    activityInner.className = 'ha-ap-collapse-inner';
+    activityInner.appendChild(
+      this.buildSegmentedRow(
+        this.t('appearance.pet.activity'),
+        [
+          { value: 'quiet', label: this.t('appearance.pet.activityQuiet') },
+          { value: 'normal', label: this.t('appearance.pet.activityNormal') },
+          { value: 'lively', label: this.t('appearance.pet.activityLively') },
+        ],
+        prefs.petActivity,
+        (level) => {
+          void this.manager.updatePreferences({ petActivity: level as 'quiet' | 'normal' | 'lively' });
         },
-      );
+        'petActivity',
+      ),
+    );
+    activityCollapse.appendChild(activityInner);
+    petDetailsInner.appendChild(activityCollapse);
 
-      petControls.append(syncCodexBtn, importPetBtn, petSelect);
-      petRow.append(petLabel, petControls);
-      petCard.appendChild(petRow);
-
-      // Display mode segmented control
-      petCard.appendChild(
-        this.buildSegmentedRow(
-          this.t('appearance.pet.mode'),
-          [
-            { value: 'in-app', label: this.t('appearance.pet.modeInAppShort') },
-            { value: 'desktop', label: this.t('appearance.pet.modeDesktopShort') },
-          ],
-          prefs.petMode,
-          (mode) => {
-            void this.manager.updatePreferences({ petMode: mode as 'in-app' | 'desktop' });
-          },
-        ),
-      );
-
-      // Activity level segmented control
-      petCard.appendChild(
-        this.buildSegmentedRow(
-          this.t('appearance.pet.activity'),
-          [
-            { value: 'quiet', label: this.t('appearance.pet.activityQuiet') },
-            { value: 'normal', label: this.t('appearance.pet.activityNormal') },
-            { value: 'lively', label: this.t('appearance.pet.activityLively') },
-          ],
-          prefs.petActivity,
-          (level) => {
-            void this.manager.updatePreferences({ petActivity: level as 'quiet' | 'normal' | 'lively' });
-          },
-        ),
-      );
-
-      // Bubble toggle
-      petCard.appendChild(
-        this.buildSwitchRow(
-          this.t('appearance.pet.bubble'),
-          prefs.petBubbleEnabled,
-          (checked) => {
-            void this.manager.updatePreferences({ petBubbleEnabled: checked });
-          },
-        ),
-      );
-    }
+    petDetailsCollapse.appendChild(petDetailsInner);
+    petCard.appendChild(petDetailsCollapse);
 
     petGroup.append(petHeading, petCard);
     root.append(petGroup);
   }
 
-  private showInlineToast(message: string): void {
-    const toastId = 'ha-ap-sync-toast';
-    document.getElementById(toastId)?.remove();
-    const toast = document.createElement('div');
-    toast.id = toastId;
-    toast.setAttribute('data-ha-ignore', 'true');
-    toast.textContent = message;
-    Object.assign(toast.style, {
-      position: 'fixed',
-      bottom: '22px',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      zIndex: '2147482500',
-      padding: '7px 14px',
-      borderRadius: '9999px',
-      fontSize: '13px',
-      lineHeight: '1.35',
-      background: 'rgba(24, 24, 30, 0.92)',
-      color: '#f4f4f8',
-      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
-      border: '1px solid rgba(255, 255, 255, 0.10)',
-      pointerEvents: 'none',
-      opacity: '1',
-      transition: 'opacity 220ms ease',
-    });
-    document.body.appendChild(toast);
-    setTimeout(() => {
-      toast.style.opacity = '0';
-      setTimeout(() => toast.remove(), 240);
-    }, 2800);
+  private setSyncButtonState(state: 'idle' | 'spinning' | 'done'): void {
+    this.syncAnimState = state;
+    const btn = document.querySelector<HTMLButtonElement>(
+      `#${SECTION_ID} [data-ha-action="sync-codex-pets"]`,
+    );
+    if (!btn) return;
+    btn.dataset.syncState = state;
+    btn.innerHTML = state === 'done' ? CHECK_ICON_SVG : SYNC_ICON_SVG;
   }
 
   private buildIconButton(title: string, svgMarkup: string, onClick: () => void): HTMLButtonElement {
@@ -769,11 +985,79 @@ export class SettingsAppearanceInjector {
     return trigger;
   }
 
+  private buildTextInputRow(
+    label: string,
+    value: string,
+    placeholder: string,
+    onCommit: (next: string) => void,
+    fieldKey?: string,
+  ): HTMLDivElement {
+    const row = document.createElement('div');
+    row.className = 'ha-ap-row';
+
+    const labelEl = document.createElement('div');
+    labelEl.className = 'ha-ap-label';
+    labelEl.textContent = label;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'ha-ap-input-wrap';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'ha-ap-input';
+    if (fieldKey) input.dataset.haInput = fieldKey;
+    input.maxLength = 16;
+    input.value = value;
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', label);
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'ha-ap-input-clear';
+    clearBtn.setAttribute('aria-label', this.t('appearance.theme.clear'));
+    clearBtn.innerHTML =
+      '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg>';
+    clearBtn.hidden = !value;
+
+    const commit = () => {
+      const clean = sanitizePetUserTitle(input.value);
+      if (input.value !== clean) input.value = clean;
+      clearBtn.hidden = !clean;
+      onCommit(clean);
+    };
+
+    input.addEventListener('input', () => {
+      clearBtn.hidden = !input.value;
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        input.blur();
+      } else if (ev.key === 'Escape') {
+        input.value = value;
+        clearBtn.hidden = !value;
+        input.blur();
+      }
+    });
+    input.addEventListener('blur', commit);
+    clearBtn.addEventListener('mousedown', (ev) => ev.preventDefault());
+    clearBtn.addEventListener('click', () => {
+      input.value = '';
+      clearBtn.hidden = true;
+      onCommit('');
+    });
+
+    wrap.append(input, clearBtn);
+    row.append(labelEl, wrap);
+    return row;
+  }
+
   private buildSegmentedRow(
     label: string,
     options: readonly { value: string; label: string }[],
     activeValue: string,
     onChange: (next: string) => void,
+    fieldKey?: string,
   ): HTMLDivElement {
     const row = document.createElement('div');
     row.className = 'ha-ap-row';
@@ -784,14 +1068,16 @@ export class SettingsAppearanceInjector {
 
     const seg = document.createElement('div');
     seg.className = 'ha-ap-segmented';
+    if (fieldKey) seg.dataset.haSeg = fieldKey;
     for (const opt of options) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ha-ap-seg-btn';
+      btn.dataset.value = opt.value;
       btn.setAttribute('aria-pressed', String(opt.value === activeValue));
       btn.textContent = opt.label;
       btn.addEventListener('click', () => {
-        if (opt.value !== activeValue) onChange(opt.value);
+        if (btn.getAttribute('aria-pressed') !== 'true') onChange(opt.value);
       });
       seg.appendChild(btn);
     }
@@ -804,6 +1090,7 @@ export class SettingsAppearanceInjector {
     label: string,
     checked: boolean,
     onChange: (next: boolean) => void,
+    fieldKey?: string,
   ): HTMLDivElement {
     const row = document.createElement('div');
     row.className = 'ha-ap-row';
@@ -816,10 +1103,12 @@ export class SettingsAppearanceInjector {
     sw.type = 'button';
     sw.role = 'switch';
     sw.className = 'ha-ap-switch';
+    if (fieldKey) sw.dataset.haSwitch = fieldKey;
     sw.setAttribute('aria-checked', String(checked));
     sw.setAttribute('aria-label', label);
     sw.addEventListener('click', () => {
-      onChange(!checked);
+      const current = sw.getAttribute('aria-checked') === 'true';
+      onChange(!current);
     });
 
     row.append(labelEl, sw);

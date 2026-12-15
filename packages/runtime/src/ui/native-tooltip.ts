@@ -42,8 +42,11 @@ html[data-ha-color-scheme="dark"] #${TOOLTIP_ID} {
 `;
 
 let activeAnchor: HTMLElement | null = null;
+let feedbackAnchor: HTMLElement | null = null;
 let showTimer: ReturnType<typeof setTimeout> | null = null;
+let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
 let removalObserver: MutationObserver | null = null;
+let dismissCleanup: (() => void) | null = null;
 
 function getTooltip(): HTMLElement {
   const existing = document.getElementById(TOOLTIP_ID);
@@ -62,9 +65,58 @@ function getTooltip(): HTMLElement {
   return tip;
 }
 
-function hideTooltip(anchor: HTMLElement): void {
+function attachDismissListeners(anchor: HTMLElement): void {
+  dismissCleanup?.();
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.target instanceof Node && anchor.contains(event.target)) return;
+    hideTooltip(anchor, true);
+  };
+  const onScrollOrWheel = () => hideTooltip(anchor, true);
+  window.addEventListener('pointerdown', onPointerDown, true);
+  window.addEventListener('scroll', onScrollOrWheel, { capture: true, passive: true });
+  window.addEventListener('wheel', onScrollOrWheel, { capture: true, passive: true });
+  dismissCleanup = () => {
+    window.removeEventListener('pointerdown', onPointerDown, true);
+    window.removeEventListener('scroll', onScrollOrWheel, true);
+    window.removeEventListener('wheel', onScrollOrWheel, true);
+    dismissCleanup = null;
+  };
+}
+
+function renderTooltip(anchor: HTMLElement, text: string): void {
+  const tip = getTooltip();
+  nativeStyleSampler.applyTooltipMetrics(tip);
+  tip.textContent = text;
+
+  const rect = anchor.getBoundingClientRect();
+  const halfWidth = tip.offsetWidth / 2;
+  const left = Math.max(8 + halfWidth, Math.min(window.innerWidth - halfWidth - 8, rect.left + rect.width / 2));
+  const above = rect.top - tip.offsetHeight - 7;
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(above >= 8 ? above : rect.bottom + 7)}px`;
+  tip.setAttribute('aria-hidden', 'false');
+  tip.setAttribute('data-visible', 'true');
+
+  attachDismissListeners(anchor);
+  removalObserver?.disconnect();
+  removalObserver = new MutationObserver(() => {
+    if (!anchor.isConnected) hideTooltip(anchor, true);
+  });
+  removalObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+function hideTooltip(anchor: HTMLElement, force = false): void {
   if (activeAnchor !== anchor) return;
+  if (!force && feedbackAnchor === anchor) return;
   activeAnchor = null;
+  if (feedbackAnchor === anchor) {
+    feedbackAnchor = null;
+    if (feedbackTimer !== null) {
+      clearTimeout(feedbackTimer);
+      feedbackTimer = null;
+    }
+  }
+  dismissCleanup?.();
   removalObserver?.disconnect();
   removalObserver = null;
   if (showTimer !== null) {
@@ -77,33 +129,30 @@ function hideTooltip(anchor: HTMLElement): void {
 }
 
 function scheduleTooltip(anchor: HTMLElement, delay: number, label?: string): void {
-  if (activeAnchor) hideTooltip(activeAnchor);
+  if (feedbackAnchor === anchor) return;
+  if (activeAnchor) hideTooltip(activeAnchor, true);
   activeAnchor = anchor;
   showTimer = setTimeout(() => {
     showTimer = null;
     const text = label ?? anchor.getAttribute('aria-label');
     if (!anchor.isConnected || !text) {
-      hideTooltip(anchor);
+      hideTooltip(anchor, true);
       return;
     }
-
-    const tip = getTooltip();
-    nativeStyleSampler.applyTooltipMetrics(tip);
-    tip.textContent = text;
-
-    const rect = anchor.getBoundingClientRect();
-    const halfWidth = tip.offsetWidth / 2;
-    const left = Math.max(8 + halfWidth, Math.min(window.innerWidth - halfWidth - 8, rect.left + rect.width / 2));
-    const above = rect.top - tip.offsetHeight - 7;
-    tip.style.left = `${Math.round(left)}px`;
-    tip.style.top = `${Math.round(above >= 8 ? above : rect.bottom + 7)}px`;
-    tip.setAttribute('aria-hidden', 'false');
-    tip.setAttribute('data-visible', 'true');
-    removalObserver = new MutationObserver(() => {
-      if (!anchor.isConnected) hideTooltip(anchor);
-    });
-    removalObserver.observe(document.body, { childList: true, subtree: true });
+    renderTooltip(anchor, text);
   }, delay);
+}
+
+export function showNativeTooltipFeedback(anchor: HTMLElement, text: string, durationMs = 2200): void {
+  if (!anchor.isConnected || !text) return;
+  if (activeAnchor) hideTooltip(activeAnchor, true);
+  activeAnchor = anchor;
+  feedbackAnchor = anchor;
+  renderTooltip(anchor, text);
+  feedbackTimer = setTimeout(() => {
+    feedbackTimer = null;
+    hideTooltip(anchor, true);
+  }, durationMs);
 }
 
 function findTooltipTarget(target: EventTarget | null): Element | null {
@@ -125,6 +174,6 @@ export function bindNativeTooltip(anchor: HTMLElement, label?: string): void {
   anchor.addEventListener('blur', hide);
   anchor.addEventListener('click', hide);
   anchor.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') hide();
+    if (event.key === 'Escape') hideTooltip(anchor, true);
   });
 }

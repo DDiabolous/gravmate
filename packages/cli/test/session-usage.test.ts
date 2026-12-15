@@ -9,6 +9,7 @@ import {
   decodeGenerationMetadataBlob,
   decodePlannerStepStreamTokens,
   readConversationUsage,
+  summarizeThroughput,
 } from '../src/session-usage-ipc.ts';
 
 function encodeVarint(value: number): number[] {
@@ -171,12 +172,19 @@ describe('Local SQLite conversation usage reader & main-process IPC', () => {
       });
       assert.ok(usage.sessionCostUsd > 0);
       assert.deepEqual(usage.speed, {
+        responseTps: 86.7,
+        turnCalls: 1,
         latestTps: 130,
-        avgTps: 130,
+        avgTps: 86.7,
         latestTtftMs: 2000,
         latestStreamingMs: 4000,
         latestOutputTokens: 520,
         sampleCount: 1,
+        sessionStreamTps: 130,
+        sessionAvgTtftMs: 2000,
+        sessionOutputTokens: 520,
+        sessionStreamingMs: 4000,
+        sessionCalls: 2,
       });
       assert.equal(usage.turnSummaries.length, 2);
       assert.equal(usage.turnSummaries[0]?.inputTokens, 2_731);
@@ -299,4 +307,30 @@ describe('Local SQLite conversation usage reader & main-process IPC', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+});
+
+it('weights only the current turn including TTFT, keeps session metrics, and falls back during processing', () => {
+  const burst = { stepIndices: [1], outputTokens: 2615, ttftMs: 62918.970042, streamingMs: 1371.751542 };
+  const sample = summarizeThroughput([burst], [1])!;
+  assert.equal(sample.responseTps, 40.7);
+  assert.equal(Math.round(sample.latestTps), 1906);
+  const regular = { stepIndices: [3], outputTokens: 100, ttftMs: 500, streamingMs: 500 };
+  const invalid = [{ ...regular, ttftMs: null }, { ...regular, ttftMs: 0, streamingMs: 100 }];
+  assert.equal(summarizeThroughput(invalid, [3]), null);
+  const allGens = [burst, regular, regular, regular, regular, regular, { ...regular, streamingMs: 1500 }, ...invalid];
+  const result = summarizeThroughput(allGens, [1, 3])!;
+  assert.equal(result.responseTps, 85.7);
+  assert.equal(result.turnCalls, 8);
+  assert.equal(result.latestOutputTokens, 600);
+  assert.equal(result.latestTps, 150);
+  assert.equal(result.sampleCount, 7);
+  assert.equal(result.sessionCalls, 9);
+  assert.equal(result.sessionOutputTokens, 3215);
+  assert.ok(Math.abs(result.sessionStreamingMs! - 5371.75) < 0.1);
+  // While turn 5 is still processing (no completed generation yet), keep showing turn 1 instead of hiding
+  const processing = summarizeThroughput([burst, ...invalid], [1, 3])!;
+  assert.equal(processing.responseTps, 40.7);
+  assert.equal(processing.sessionCalls, 3);
+  const fallbackNumber = summarizeThroughput([burst], 3)!;
+  assert.equal(fallbackNumber.responseTps, 40.7);
 });

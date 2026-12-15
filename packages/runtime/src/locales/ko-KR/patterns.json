@@ -753,6 +753,22 @@
     "description": "Send message tooltip with Enter key hint"
   },
   {
+    "pattern": "^(Submit|submit)(\\s*\\([^)]*[↵↩⏎][^)]*\\)|\\s*[↵↩⏎])$",
+    "replace": "$1$2",
+    "translateCaptures": [
+      1
+    ],
+    "description": "Submit tooltip with Enter key hint"
+  },
+  {
+    "pattern": "^((?:[⌘⌥⌃⇧]+\\s*)?[↵↩⏎]|(?:Ctrl|Alt|Shift|Cmd|Meta)(?:\\+(?:Ctrl|Alt|Shift|Cmd|Meta|[A-Za-z0-9↵↩⏎]+))+)\\s+(Sends immediately|Queues after the turn|On empty prompt, sends next in queue)$",
+    "replace": "$1 $2",
+    "translateCaptures": [
+      2
+    ],
+    "description": "Pending message shortcut tooltip line"
+  },
+  {
     "pattern": "^Reading\\s+(.+)$",
     "replace": "$1 읽는 중",
     "allowCjk": true,
@@ -917,5 +933,10 @@
     "replace": "$1 이후 모든 변경 사항",
     "allowCjk": true,
     "description": "Branch diff scope description"
+  },
+  {
+    "pattern": "^\\((\\d+)\\s+edits?\\)$",
+    "replace": "($1회 편집)",
+    "description": "Edit count badge in parentheses"
   }
 ]

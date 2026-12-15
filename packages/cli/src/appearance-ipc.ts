@@ -107,6 +107,9 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
       const petActivity = VALID_PET_ACTIVITY.has(src.petActivity) ? src.petActivity : 'normal';
       const desktopPetX = Number.isFinite(Number(src.desktopPetX)) ? Math.round(Number(src.desktopPetX)) : null;
       const desktopPetY = Number.isFinite(Number(src.desktopPetY)) ? Math.round(Number(src.desktopPetY)) : null;
+      const petUserTitle = typeof src.petUserTitle === 'string'
+        ? src.petUserTitle.replace(/[\\r\\n\\t\\u0000-\\u001F\\u007F]/g, '').trim().slice(0, 16)
+        : '';
       return {
         activeThemeId,
         activePetId,
@@ -116,6 +119,7 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
         desktopPetY,
         petEnabled: typeof src.petEnabled === 'boolean' ? src.petEnabled : true,
         petBubbleEnabled: typeof src.petBubbleEnabled === 'boolean' ? src.petBubbleEnabled : true,
+        petUserTitle,
       };
     }
 
@@ -1159,9 +1163,11 @@ export function patchLoadingOverlaySource(source: string, externalAssets = false
     return source;
   }
 
+  // 2.40 adds a lint comment between loadURL( and the data URL. Accept only
+  // whitespace and line comments here, never arbitrary code or another call.
   const loadUrlLine =
-    'void view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);';
-  if (!source.includes(loadUrlLine) || !source.includes("hubContents?.once('did-finish-load', cleanupOverlay);")) {
+    /void view\.webContents\.loadURL\(\s*(?:\/\/[^\r\n]*\r?\n\s*)*`data:text\/html;charset=utf-8,\$\{encodeURIComponent\(html\)\}`\s*\);/;
+  if (!loadUrlLine.test(source) || !source.includes("hubContents?.once('did-finish-load', cleanupOverlay);")) {
     return source;
   }
 

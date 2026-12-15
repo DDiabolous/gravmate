@@ -1,3 +1,4 @@
+import { ModelEffort, effortCss, effortEnabled, EFFORT_EVENT, EFFORT_KEY } from './model-effort.ts';
 import type { RuntimeConfig } from '../types.ts';
 import { EVENT_PLAN_SCRAPED } from './sidebar-footer.ts';
 
@@ -5,31 +6,41 @@ const STYLE_ID = 'ha-model-selector-style';
 const MODEL_PANEL_SELECTOR = '[data-testid="model-selector-panel"]';
 const MODEL_TRIGGER_SELECTOR = '[data-testid="model-selector-trigger"]';
 const ORCH_ICON_CLASS = 'ha-orchestrator-icon';
-const SYNC_DEBOUNCE_MS = 60;
+const SYNC_DEBOUNCE_MS = 16;
+const RELEVANT_SELECTOR = '[data-testid^="model-selector"],[role="menu"]';
+const FLAG = 'data-ha-effort-on';
 
 const ORCHESTRATOR_RE = /\bOrchestrator\b|协调智能体|協調智能體|オーケストレーター|오케스트레이터/i;
 
-const ORCHESTRATOR_ICON_SVG =
-  '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-  '<defs>' +
-  '<linearGradient id="ha-orch-ring" x1="2" y1="2" x2="18" y2="18" gradientUnits="userSpaceOnUse">' +
-  '<stop offset="0%" stop-color="#38BDF8"/>' +
-  '<stop offset="52%" stop-color="#818CF8"/>' +
-  '<stop offset="100%" stop-color="#E879F9"/>' +
-  '</linearGradient>' +
-  '<linearGradient id="ha-orch-core" x1="6" y1="6" x2="14" y2="14" gradientUnits="userSpaceOnUse">' +
-  '<stop offset="0%" stop-color="#60A5FA"/>' +
-  '<stop offset="50%" stop-color="#818CF8"/>' +
-  '<stop offset="100%" stop-color="#F472B6"/>' +
-  '</linearGradient>' +
-  '</defs>' +
-  '<circle cx="10" cy="10" r="6.1" stroke="url(#ha-orch-ring)" stroke-width="1.25" stroke-opacity="0.52"/>' +
-  '<path d="M10 10L10 3.7M10 10L15.4 13.1M10 10L4.6 13.1" stroke="url(#ha-orch-ring)" stroke-width="1.35" stroke-linecap="round" stroke-opacity="0.78"/>' +
-  '<circle cx="10" cy="3.6" r="2.05" fill="#38BDF8"/>' +
-  '<circle cx="15.5" cy="13.2" r="2.05" fill="#A78BFA"/>' +
-  '<circle cx="4.5" cy="13.2" r="2.05" fill="#F472B6"/>' +
-  '<path d="M10 6.6L12.6 10L10 13.4L7.4 10Z" fill="url(#ha-orch-core)"/>' +
-  '</svg>';
+let orchSvgSeq = 0;
+
+function createOrchestratorIconSvg(): string {
+  const seq = ++orchSvgSeq;
+  const ringId = `ha-orch-ring-${seq}`;
+  const coreId = `ha-orch-core-${seq}`;
+  return (
+    '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<defs>' +
+    `<linearGradient id="${ringId}" x1="2" y1="2" x2="18" y2="18" gradientUnits="userSpaceOnUse">` +
+    '<stop offset="0%" stop-color="#38BDF8"/>' +
+    '<stop offset="52%" stop-color="#818CF8"/>' +
+    '<stop offset="100%" stop-color="#E879F9"/>' +
+    '</linearGradient>' +
+    `<linearGradient id="${coreId}" x1="6" y1="6" x2="14" y2="14" gradientUnits="userSpaceOnUse">` +
+    '<stop offset="0%" stop-color="#60A5FA"/>' +
+    '<stop offset="50%" stop-color="#818CF8"/>' +
+    '<stop offset="100%" stop-color="#F472B6"/>' +
+    '</linearGradient>' +
+    '</defs>' +
+    `<circle cx="10" cy="10" r="6.1" stroke="url(#${ringId})" stroke-width="1.25" stroke-opacity="0.52"/>` +
+    `<path d="M10 10L10 3.7M10 10L15.4 13.1M10 10L4.6 13.1" stroke="url(#${ringId})" stroke-width="1.35" stroke-linecap="round" stroke-opacity="0.78"/>` +
+    '<circle cx="10" cy="3.6" r="2.05" fill="#38BDF8"/>' +
+    '<circle cx="15.5" cy="13.2" r="2.05" fill="#A78BFA"/>' +
+    '<circle cx="4.5" cy="13.2" r="2.05" fill="#F472B6"/>' +
+    `<path d="M10 6.6L12.6 10L10 13.4L7.4 10Z" fill="url(#${coreId})"/>` +
+    '</svg>'
+  );
+}
 
 const VIEW_USAGE_RE = /^(?:View\s+Usage|查看用量|檢視用量|使用量を表示|사용량\s*보기)$/i;
 const UPGRADE_ROW_RE =
@@ -65,6 +76,14 @@ export function isHideableModelFooterText(
 }
 
 const MODEL_SELECTOR_CSS = `
+/* Keep React's native row and submenu intact, even across multiple model groups. */
+html[data-ha-effort-on] ${MODEL_PANEL_SELECTOR} [data-testid="model-selector-scroll-container"] > div:has(> :is([data-testid="model-selector-orchestrator"], [data-ha-orch-item])) {
+  display: contents;
+}
+html[data-ha-effort-on] ${MODEL_PANEL_SELECTOR} :is([data-testid="model-selector-orchestrator"], [data-ha-orch-item]) {
+  order: 1;
+}
+
 /* Hide native "View Usage" and "Google AI Pro Upgrade" footer blocks while keeping native model & effort submenus intact */
 [role="menu"]:has(${MODEL_PANEL_SELECTOR}) > :not(${MODEL_PANEL_SELECTOR}),
 ${MODEL_PANEL_SELECTOR} > [role="separator"],
@@ -81,6 +100,12 @@ ${MODEL_PANEL_SELECTOR} [data-ha-hide-footer="true"] {
   height: 16px;
   flex-shrink: 0;
   pointer-events: none;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+${MODEL_PANEL_SELECTOR} :has(> .${ORCH_ICON_CLASS}) {
+  opacity: 1 !important;
+  visibility: visible !important;
 }
 .${ORCH_ICON_CLASS} svg {
   width: 16px;
@@ -102,24 +127,61 @@ export class ModelSelectorEnhancer {
   private observer: MutationObserver | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(_initialConfig: RuntimeConfig) {}
+  private effort = new ModelEffort();
+  private mountedPanel: HTMLElement | null = null;
+
+  private config: RuntimeConfig;
+
+  constructor(config: RuntimeConfig) { this.config = config; }
 
   public start(): void {
     this.ensureStyle();
-    this.observer = new MutationObserver(() => this.scheduleSync());
-    this.observeBody();
+    this.syncFlag();
+    window.addEventListener(EFFORT_EVENT, () => { this.syncFlag(); this.scheduleSync(); });
+    window.addEventListener('storage', event => {
+      if (event.key === EFFORT_KEY || event.key === null) { this.syncFlag(); this.scheduleSync(); }
+    });
+    // Ignore unrelated churn (e.g. streaming chat output) so an open menu is never re-laid-out needlessly.
+    this.observer = new MutationObserver(records => {
+      if (!records.some(r => this.relevant(r))) return;
+      // Mount before the browser paints the native menu; defer geometry width-lock until layout settles.
+      if (document.querySelector(MODEL_PANEL_SELECTOR) !== this.mountedPanel) {
+        if (this.syncTimer !== null) clearTimeout(this.syncTimer);
+        this.syncTimer = null;
+        this.runSafely(() => this.syncDom(true));
+        if (this.mountedPanel) this.scheduleSync();
+      } else if (this.mountedPanel?.isConnected && records.some(r => this.mountedPanel!.contains(r.target))) {
+        // Re-sync in-panel React updates (e.g., Orchestrator row re-render) before paint.
+        this.runSafely(() => this.syncDom());
+      } else this.scheduleSync();
+    });
+    this.runSafely(() => this.syncDom());
+  }
+
+  public syncConfig(config: RuntimeConfig): void {
+    this.config = config;
     this.scheduleSync();
   }
 
-  public syncConfig(_config: RuntimeConfig): void {
-    this.scheduleSync();
+  /** Root flag lets the layout CSS apply on the very frame the menu mounts. */
+  private syncFlag(): void {
+    document.documentElement.toggleAttribute(FLAG, effortEnabled());
+  }
+
+  private relevant(record: MutationRecord): boolean {
+    const hit = (n: Node) => n instanceof Element
+      && (n.matches(RELEVANT_SELECTOR) || !!n.closest(RELEVANT_SELECTOR) || !!n.querySelector(RELEVANT_SELECTOR));
+    if (hit(record.target)) return true;
+    for (const n of record.addedNodes) if (hit(n)) return true;
+    for (const n of record.removedNodes) if (n instanceof Element && (n.matches(RELEVANT_SELECTOR) || n.querySelector(RELEVANT_SELECTOR))) return true;
+    return false;
   }
 
   private ensureStyle(): void {
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
-    style.textContent = MODEL_SELECTOR_CSS;
+    style.textContent = MODEL_SELECTOR_CSS + effortCss;
     (document.head ?? document.documentElement).appendChild(style);
   }
 
@@ -154,16 +216,44 @@ export class ModelSelectorEnhancer {
     const span = document.createElement('span');
     span.className = ORCH_ICON_CLASS;
     span.setAttribute('data-ha-ignore', 'true');
-    span.innerHTML = ORCHESTRATOR_ICON_SVG;
+    span.innerHTML = createOrchestratorIconSvg();
     return span;
   }
 
+  private hasNativeLeadingIcon(container: HTMLElement, maxOffset: number): boolean {
+    const rect = container.getBoundingClientRect();
+    if (!rect.width) return false;
+    return Array.from(container.querySelectorAll('svg, img')).some((el) => {
+      if (el.closest(`.${ORCH_ICON_CLASS}`)) return false;
+      for (let cur: Element | null = el; cur && cur !== container; cur = cur.parentElement) {
+        const cs = getComputedStyle(cur);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05) {
+          return false;
+        }
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width < 6 || r.height < 6 || r.left - rect.left > maxOffset) return false;
+      if (el.tagName.toLowerCase() === 'svg') {
+        return el.querySelector('path, circle, rect, polygon, line, polyline, ellipse') !== null;
+      }
+      return true;
+    });
+  }
+
   private injectOrchestratorIcons(modelPanel: HTMLElement): void {
-    const items = modelPanel.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    const items = modelPanel.querySelectorAll<HTMLElement>('[data-testid="model-selector-orchestrator"], [role="menuitem"]');
     for (const item of items) {
       const text = item.textContent ?? '';
-      if (!ORCHESTRATOR_RE.test(text)) continue;
-      if (item.querySelector(`.${ORCH_ICON_CLASS}`)) continue;
+      const isNativeOrch = item.matches('[data-testid="model-selector-orchestrator"]');
+      if (!isNativeOrch && !ORCHESTRATOR_RE.test(text)) continue;
+      if (!isNativeOrch && effortEnabled()) item.setAttribute('data-ha-orch-item', '');
+
+      const existing = item.querySelector<HTMLElement>(`.${ORCH_ICON_CLASS}`);
+      if (this.hasNativeLeadingIcon(item, 36)) {
+        existing?.remove();
+        continue;
+      }
+      if (existing) continue;
 
       const itemRect = item.getBoundingClientRect();
       // Check if Antigravity already renders a leading empty spacer box (12-28px wide) for alignment.
@@ -203,23 +293,25 @@ export class ModelSelectorEnhancer {
       existing?.remove();
       return;
     }
+    if (this.hasNativeLeadingIcon(trigger, trigger.getBoundingClientRect().width * 0.45)) {
+      existing?.remove();
+      return;
+    }
     if (existing) return;
-
-    // Only inject if the trigger has no leading brand icon (ignore the trailing dropdown chevron).
-    const triggerRect = trigger.getBoundingClientRect();
-    const hasLeadingSvg = Array.from(trigger.querySelectorAll('svg')).some((svg) => {
-      const r = svg.getBoundingClientRect();
-      return r.width > 0 && r.left < triggerRect.left + triggerRect.width * 0.45;
-    });
-    if (hasLeadingSvg) return;
 
     trigger.insertBefore(this.createOrchestratorIcon(), trigger.firstChild);
   }
 
-  private syncDom(): void {
+  private syncDom(deferSizing = false): void {
     this.syncTriggerOrchestratorIcon();
     const modelPanel = document.querySelector<HTMLElement>(MODEL_PANEL_SELECTOR);
-    if (!modelPanel) return;
+    this.mountedPanel = modelPanel;
+    const enabled = !!modelPanel && effortEnabled();
+    modelPanel?.toggleAttribute('data-ha-effort-enabled', enabled);
+    if (!modelPanel) {
+      this.effort.sync(null, this.config);
+      return;
+    }
 
     this.injectOrchestratorIcons(modelPanel);
 
@@ -237,6 +329,8 @@ export class ModelSelectorEnhancer {
         child.setAttribute('data-ha-hide-footer', 'true');
       }
     }
+
+    this.effort.sync(enabled ? modelPanel : null, this.config, deferSizing);
 
     const menu = modelPanel.closest<HTMLElement>('[role="menu"]');
     if (menu) {

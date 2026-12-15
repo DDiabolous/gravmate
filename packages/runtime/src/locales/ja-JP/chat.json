@@ -80,6 +80,7 @@
   "Add to Chat/Quote": "チャットに追加/引用",
   "Agent": "エージェント",
   "Agent Edits": "エージェントの編集",
+  "(single edit)": "（1 件の編集）",
   "Uncommitted": "未コミット",
   "Staged index changes and working tree changes": "ステージ済みの変更と作業ツリーの変更",
   "Files modified by the agent in this conversation": "この会話でエージェントが変更したファイル",

@@ -476,6 +476,7 @@
   "Configure global allowed and denied resource permissions.": "전역 리소스 허용/거부 권한을 설정합니다.",
   "Every command requires approval.": "모든 명령에 승인이 필요합니다.",
   "Global Permissions": "전역 권한",
+  "Network Permissions": "네트워크 권한",
   "Modify permissions for file, terminal, and MCP tools.": "파일, 터미널, MCP 도구의 권한을 수정합니다.",
   "Network access rules": "네트워크 접근 규칙",
   "Request Review": "검토 요청",

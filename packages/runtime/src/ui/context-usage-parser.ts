@@ -36,12 +36,19 @@ export interface TurnTokenSummary {
 }
 
 export interface ThroughputSummary {
+  responseTps?: number;
+  turnCalls?: number;
   latestTps: number;
   avgTps: number;
   latestTtftMs: number | null;
   latestStreamingMs: number;
   latestOutputTokens: number;
   sampleCount: number;
+  sessionStreamTps?: number;
+  sessionAvgTtftMs?: number | null;
+  sessionOutputTokens?: number;
+  sessionStreamingMs?: number;
+  sessionCalls?: number;
 }
 
 export interface ActiveStreamProgress {

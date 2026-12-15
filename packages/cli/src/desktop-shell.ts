@@ -35,13 +35,19 @@ function resolveShellLocale(locale: string | undefined): string {
   return DEFAULT_SHELL_LOCALE;
 }
 
-function menuLocaleFragments(locale: string) {
-  const f = DESKTOP_SHELL_DATA[locale]!.menuFragments ?? {};
+function buildAllMenuMarkers() {
+  const views = new Set<string>(['View']);
+  const files = new Set<string>(['File']);
+  const helps = new Set<string>(['Help']);
+  for (const data of Object.values(DESKTOP_SHELL_DATA)) {
+    const f = data.menuFragments ?? {};
+    if (f.view) views.add(f.view);
+    if (f.file) files.add(f.file);
+    if (f.help) helps.add(f.help);
+  }
   return {
-    view: f.view ?? '显示',
-    fileHelp: `{ File: '${f.file ?? 'File'}', Help: '${f.help ?? 'Help'}' }`,
-    connectToWsl: f.wsl ?? '连接到 WSL',
-    reopenLocally: f.reopen ?? '在本机重新打开',
+    views: JSON.stringify([...views]),
+    fileHelp: JSON.stringify({ File: [...files], Help: [...helps] }),
   };
 }
 
@@ -76,14 +82,74 @@ function readBuiltinGeneratedAt(): string {
   return '1970-01-01T00:00:00.000Z';
 }
 
-function buildMenuHelper(locale: string, unifiedPayload: boolean): string {
-  const data = DESKTOP_SHELL_DATA[locale]!;
-  const f = data.menuFragments ?? {};
-  const aboutPrefix = `${f.about ?? data.menuLabels.About ?? '关于'} `;
-  const hidePrefix = `${f.hide ?? '隐藏'} `;
-  const quitPrefix = `${f.quit ?? data.menuLabels.Quit ?? '退出'} `;
+function buildMenuHelper(explicitLocale: string, unifiedPayload: boolean): string {
+  const bundles: Record<string, {
+    menuLabels: Record<string, string>;
+    about: string;
+    hide: string;
+    quit: string;
+    wsl?: string;
+    reopen?: string;
+  }> = {};
+  for (const [loc, data] of Object.entries(DESKTOP_SHELL_DATA)) {
+    const f = data.menuFragments ?? {};
+    bundles[loc] = {
+      menuLabels: data.menuLabels,
+      about: `${f.about ?? data.menuLabels.About ?? 'About'} `,
+      hide: `${f.hide ?? 'Hide'} `,
+      quit: `${f.quit ?? data.menuLabels.Quit ?? 'Quit'} `,
+      ...(f.wsl ? { wsl: f.wsl } : {}),
+      ...(f.reopen ? { reopen: f.reopen } : {}),
+    };
+  }
   const builtinGeneratedAt = readBuiltinGeneratedAt();
+  const patchFallback = explicitLocale && explicitLocale !== 'en' ? explicitLocale : '';
   return `
+function gravmateGetMenuBundles() {
+    return ${JSON.stringify(bundles)};
+}
+function gravmateIsValidMenuLocale(loc) {
+    return loc === 'en' || Object.prototype.hasOwnProperty.call(gravmateGetMenuBundles(), loc);
+}
+function gravmateMapSystemLocale(raw) {
+    const lower = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
+    if (!lower) return 'en';
+    if (lower.startsWith('zh')) {
+        return lower.includes('tw') || lower.includes('hk') || lower.includes('mo') || lower.includes('hant') ? 'zh-TW' : 'zh-CN';
+    }
+    if (lower.startsWith('ja')) return 'ja-JP';
+    if (lower.startsWith('ko')) return 'ko-KR';
+    return 'en';
+}
+function gravmateResolveMenuLocale(overrideLocale) {
+    if (typeof overrideLocale === 'string' && gravmateIsValidMenuLocale(overrideLocale)) {
+        return overrideLocale;
+    }
+    try {
+        const fsMod = require('node:fs');
+        const osMod = require('node:os');
+        const pathMod = require('node:path');
+        const home = process.env.GRAVMATE_HOME_DIR || pathMod.join(osMod.homedir(), '.gravmate');
+        const prefPath = pathMod.join(home, 'locale-pref.json');
+        if (fsMod.existsSync(prefPath)) {
+            const parsed = JSON.parse(fsMod.readFileSync(prefPath, 'utf8'));
+            const saved = parsed && typeof parsed.locale === 'string' ? parsed.locale.trim() : '';
+            if (gravmateIsValidMenuLocale(saved)) return saved;
+        }
+    } catch {
+        // ignore pref read errors
+    }
+    if (${JSON.stringify(patchFallback)}) return ${JSON.stringify(patchFallback)};
+    let sys = '';
+    try {
+        if (electron_1.app && typeof electron_1.app.getLocale === 'function') sys = electron_1.app.getLocale() || '';
+    } catch { /* ignore */ }
+    if (!sys) {
+        try { sys = Intl.DateTimeFormat().resolvedOptions().locale || ''; } catch { /* ignore */ }
+    }
+    if (!sys) sys = process.env.LC_ALL || process.env.LANG || '';
+    return gravmateMapSystemLocale(sys);
+}
 function gravmateLoadExternalMenuLabels(locale, builtinGeneratedAt) {
     if (${unifiedPayload}) return globalThis.__GRAVMATE_PAYLOAD_JSON__?.('locales/menu-labels.json')?.[locale]?.menuLabels || null;
     try {
@@ -106,44 +172,69 @@ function gravmateLoadExternalMenuLabels(locale, builtinGeneratedAt) {
         return null;
     }
 }
-function gravmateLocalizeMenu(menu) {
+function gravmateBuildMenuLabelMap(locale) {
+    const bundle = gravmateGetMenuBundles()[locale];
+    if (!bundle) return null;
     const name = electron_1.app.name;
-    const labels = new Map(Object.entries(${JSON.stringify(data.menuLabels)}));
-    const extLabels = gravmateLoadExternalMenuLabels(${JSON.stringify(locale)}, ${JSON.stringify(builtinGeneratedAt)});
+    const labels = new Map(Object.entries(bundle.menuLabels));
+    const extLabels = gravmateLoadExternalMenuLabels(locale, ${JSON.stringify(builtinGeneratedAt)});
     if (extLabels) {
         for (const [k, v] of Object.entries(extLabels)) {
             if (typeof v === 'string' && v) labels.set(k, v);
         }
     }
-    labels.set('About ' + name, '${aboutPrefix}' + name);
-    labels.set('Hide ' + name, '${hidePrefix}' + name);
-    labels.set('Quit ' + name, '${quitPrefix}' + name);
+    if (bundle.wsl) labels.set('Connect to WSL', bundle.wsl);
+    if (bundle.reopen) labels.set('Reopen Locally', bundle.reopen);
+    labels.set('About ' + name, bundle.about + name);
+    labels.set('Hide ' + name, bundle.hide + name);
+    labels.set('Quit ' + name, bundle.quit + name);
+    return labels;
+}
+function gravmateLocalizeMenu(menu, overrideLocale) {
+    const activeLocale = gravmateResolveMenuLocale(overrideLocale);
+    const labels = gravmateBuildMenuLabelMap(activeLocale);
     function translateItems(items) {
         for (const item of items || []) {
-            item.label = labels.get(item.label) ?? item.label;
+            if (typeof item.label === 'string') {
+                if (typeof item.__gravmateOrigLabel !== 'string') item.__gravmateOrigLabel = item.label;
+                item.label = labels ? (labels.get(item.__gravmateOrigLabel) ?? item.__gravmateOrigLabel) : item.__gravmateOrigLabel;
+            }
             if (item.submenu) translateItems(item.submenu.items);
         }
     }
-    function translateTemplate(tpl) {
-        if (!Array.isArray(tpl)) return tpl;
+    function translateTemplate(tpl, activeMap) {
+        if (!Array.isArray(tpl) || !activeMap) return tpl;
         return tpl.map((item) => {
             if (!item || typeof item !== 'object') return item;
             const next = { ...item };
-            if (typeof next.label === 'string' && labels.has(next.label)) {
-                next.label = labels.get(next.label);
+            if (typeof next.label === 'string' && activeMap.has(next.label)) {
+                next.label = activeMap.get(next.label);
             }
             if (Array.isArray(next.submenu)) {
-                next.submenu = translateTemplate(next.submenu);
+                next.submenu = translateTemplate(next.submenu, activeMap);
             }
             return next;
         });
     }
-    translateItems(menu.items);
+    if (menu && menu.items) translateItems(menu.items);
     if (!electron_1.Menu.__haPatchedBuildFromTemplate) {
         electron_1.Menu.__haPatchedBuildFromTemplate = true;
         const origBuild = electron_1.Menu.buildFromTemplate.bind(electron_1.Menu);
-        electron_1.Menu.buildFromTemplate = (template) => origBuild(translateTemplate(template));
+        electron_1.Menu.buildFromTemplate = (template) => {
+            const currentMap = gravmateBuildMenuLabelMap(gravmateResolveMenuLocale());
+            return origBuild(translateTemplate(template, currentMap));
+        };
     }
+    globalThis.__GRAVMATE_REFRESH_MENU__ = (nextLocale) => {
+        try {
+            const current = electron_1.Menu.getApplicationMenu && electron_1.Menu.getApplicationMenu();
+            if (!current) return;
+            gravmateLocalizeMenu(current, nextLocale);
+            electron_1.Menu.setApplicationMenu(current);
+        } catch {
+            // ignore menu refresh errors
+        }
+    };
 }
 `;
 }
@@ -176,19 +267,16 @@ export function localizeDesktopShell(
   const data = DESKTOP_SHELL_DATA[resolved];
 
   if (file === 'dist/menu.js') {
-    if (!data) return source;
     const publish = 'electron_1.Menu.setApplicationMenu(menu);';
-    if (!source.includes(publish) || source.includes('function gravmateLocalizeMenu(menu)')) return source;
-    const markers = menuLocaleFragments(resolved);
+    if (!source.includes(publish) || source.includes('function gravmateLocalizeMenu(menu')) return source;
+    const markers = buildAllMenuMarkers();
     return source
       .replace(publish, `gravmateLocalizeMenu(menu);\n    ${publish}`)
-      .replace("item.label === 'View'", `item.label === 'View' || item.label === '${markers.view}'`)
+      .replace("item.label === 'View'", `${markers.views}.includes(item.label)`)
       .replace(
         'item.label === submenuLabel',
-        `item.label === submenuLabel || item.label === (${markers.fileHelp})[submenuLabel]`,
+        `((${markers.fileHelp})[submenuLabel] || [submenuLabel]).includes(item.label)`,
       )
-      .replace("label: 'Connect to WSL'", `label: '${markers.connectToWsl}'`)
-      .replace("label: 'Reopen Locally'", `label: '${markers.reopenLocally}'`)
       + buildMenuHelper(resolved, Boolean(payload));
   }
 

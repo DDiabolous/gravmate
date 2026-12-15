@@ -4,12 +4,142 @@ import SwiftUI
 
 // MARK: - Environment & Shell Runner
 
+private let agBundleID = "com.google.antigravity"
+
+@MainActor
+enum AppRelaunch {
+    static func alive(_ pid: pid_t) -> Bool {
+        pid > 0 && (kill(pid, 0) == 0 || errno == EPERM)
+    }
+
+    static func instances(at url: URL) -> [NSRunningApplication] {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        return NSWorkspace.shared.runningApplications.filter {
+            $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == path &&
+                alive($0.processIdentifier)
+        }
+    }
+
+    private static func failure(_ message: String) -> NSError {
+        NSError(domain: "GravMate.Dev.Restart", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    static func restart(at url: URL) async throws -> NSRunningApplication {
+        let apps = instances(at: url)
+        let oldPids = apps.map(\.processIdentifier)
+        for app in apps where !app.terminate() && alive(app.processIdentifier) {
+            throw failure("无法请求 Antigravity 退出，请手动退出后重试")
+        }
+        if !apps.isEmpty {
+            let deadline = DispatchTime.now() + .seconds(45)
+            while oldPids.contains(where: alive) || !instances(at: url).isEmpty {
+                guard DispatchTime.now() < deadline else {
+                    throw failure("等待 Antigravity 退出超时，请检查保存或退出提示")
+                }
+                try await Task.sleep(nanoseconds: 350_000_000)
+            }
+            // Allow Electron helpers and SingletonLock to finish tearing down.
+            try await Task.sleep(nanoseconds: 800_000_000)
+        }
+
+        for attempt in 1...3 {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            config.createsNewApplicationInstance = instances(at: url).isEmpty
+            do {
+                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+            } catch {
+                if attempt == 3 { throw error }
+                try await Task.sleep(nanoseconds: 800_000_000)
+                continue
+            }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            if let app = instances(at: url).first(where: { !oldPids.contains($0.processIdentifier) }) {
+                if app.isHidden { app.unhide() }
+                app.activate(options: [.activateAllWindows])
+                return app
+            }
+        }
+        throw failure("尝试启动三次后仍未检测到 Antigravity 主进程")
+    }
+}
+
+struct PatchVersion: Decodable, Equatable {
+    let version: String
+    let seq: Int64
+    var detail: String { "\(version) · #\(seq)" }
+
+    static func manifest(_ data: Data?) -> PatchVersion? {
+        struct Manifest: Decodable { let payloadVersion: String; let seq: Int64 }
+        guard let data, let m = try? JSONDecoder().decode(Manifest.self, from: data),
+              isValidPayloadVersion(m.payloadVersion) else { return nil }
+        return PatchVersion(version: m.payloadVersion, seq: m.seq)
+    }
+
+    static func published() async -> PatchVersion? {
+        struct Catalog: Decodable { let manifest: Data }
+        for root in ["https://ddiabolous.github.io/gravmate", "https://github.com/DDiabolous/gravmate/releases/download"] {
+            let url = URL(string: root + "/payload-latest/latest.json")!
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let catalog = try? JSONDecoder().decode(Catalog.self, from: data),
+                  let version = manifest(catalog.manifest) else { continue }
+            return version
+        }
+        return nil
+    }
+}
+
+struct PatchSnapshot {
+    var running: PatchVersion?
+    var next: PatchVersion?
+    var build: PatchVersion?
+    var baseline = true
+    var localSource: String {
+        guard let next else { return build == nil ? "" : "仅试构建" }
+        if let build, build.version != next.version {
+            return build.seq > next.seq ? "新试构建未同步" : "试构建版本不同"
+        }
+        return baseline ? "本地基线" : "缓存"
+    }
+
+    var localDetails: String {
+        "下次启动  \(next?.detail ?? "未找到")\n试构建  \(build?.detail ?? "未构建")"
+    }
+
+    var pending: Bool { running != nil && next != nil && running != next }
+
+    static func read(repo: String, pid: pid_t?) -> PatchSnapshot {
+        struct State: Decodable { let useBaseline: Bool?; let current: PatchVersion? }
+        struct Record: Decodable { let pid: pid_t }
+        let dir = NSHomeDirectory() + "/.gravmate/payload/"
+        let files = FileManager.default
+        let decoder = JSONDecoder()
+        var result = PatchSnapshot()
+        if let data = files.contents(atPath: dir + "running.json"),
+           let record = try? decoder.decode(Record.self, from: data), record.pid == pid {
+            result.running = try? decoder.decode(PatchVersion.self, from: data)
+        }
+        if let data = files.contents(atPath: dir + "state.json"),
+           let state = try? decoder.decode(State.self, from: data), state.useBaseline != true,
+           let current = state.current {
+            result.next = current
+            result.baseline = false
+        } else {
+            result.next = PatchVersion.manifest(files.contents(atPath: dir + "baseline/manifest.json"))
+        }
+        result.build = PatchVersion.manifest(files.contents(atPath: repo + "/.tmp/payload-check/manifest.json"))
+        return result
+    }
+}
+
 struct EnvSnapshot {
     var version: String = "—"
     var branch: String = "—"
     var dirtyCount: Int = 0
     var latestTag: String = ""
-    var latestPayloadTag: String = ""
+    var patches = PatchSnapshot()
     var ghAvailable: Bool = false
     var hasSigningKey: Bool = false
     var signingKeySource: String = "未检测到私钥"
@@ -241,6 +371,55 @@ final class ReleaseViewModel: ObservableObject {
     @Published var repoPath: String
     @Published var env = EnvSnapshot()
     @Published var isRefreshingEnv = false
+    @Published var cloudPatch: PatchVersion?
+    @Published var loadingCloud = false
+    @Published var restarting = false
+
+    private var antigravity: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: agBundleID).first { AppRelaunch.alive($0.processIdentifier) }
+    }
+
+    func refreshPatches() {
+        env.patches = PatchSnapshot.read(repo: repoPath, pid: antigravity?.processIdentifier)
+    }
+
+    func restartAntigravity() {
+        guard phase != .running else { return }
+        if dryRun {
+            appendLog("\n[DRY-RUN] 重启 Antigravity\n")
+            return
+        }
+        let app = antigravity
+        guard let url = app?.bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: agBundleID) else {
+            appendLog("\n未找到 Antigravity.app\n")
+            return
+        }
+        restarting = true
+        phase = .running
+        currentStepLabel = "正在重启 Antigravity"
+        appendLog("\n▶ 重启 Antigravity\n")
+        Task {
+            defer {
+                restarting = false
+                refreshPatches()
+                appendLog(currentStepLabel + "\n")
+            }
+            do {
+                let launched = try await AppRelaunch.restart(at: url)
+                for _ in 0..<50 {
+                    refreshPatches()
+                    if env.patches.running != nil || launched.isTerminated { break }
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                }
+                phase = launched.isTerminated ? .failed : .succeeded
+                currentStepLabel = launched.isTerminated ? "Antigravity 启动后退出" :
+                    "Antigravity 已启动 · " + (env.patches.running?.detail ?? "暂未读取到运行补丁")
+            } catch {
+                phase = .failed
+                currentStepLabel = "启动失败 · " + error.localizedDescription
+            }
+        }
+    }
 
     @Published var releaseMode: ReleaseMode = .dev
 
@@ -333,6 +512,18 @@ final class ReleaseViewModel: ObservableObject {
     var effectivePayloadCommitMessage: String {
         let trimmed = payloadCommitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "chore: publish payload" : trimmed
+    }
+
+    var allDevStepsSelected: Bool {
+        devDoBuildCore && devDoSyncRuntime && devDoBuildPayload && devDoChecks
+    }
+
+    func toggleAllDevSteps() {
+        let selected = !allDevStepsSelected
+        devDoBuildCore = selected
+        devDoSyncRuntime = selected
+        devDoBuildPayload = selected
+        devDoChecks = selected
     }
 
     var allDebugPlatformsSelected: Bool {
@@ -432,6 +623,13 @@ final class ReleaseViewModel: ObservableObject {
     func refreshEnvironment() {
         guard !isRefreshingEnv else { return }
         isRefreshingEnv = true
+        if !loadingCloud {
+            loadingCloud = true
+            Task {
+                cloudPatch = await PatchVersion.published()
+                loadingCloud = false
+            }
+        }
         let cwd = repoPath
         Task.detached {
             var snap = EnvSnapshot()
@@ -451,8 +649,6 @@ final class ReleaseViewModel: ObservableObject {
                 }
                 let (tCode, tag) = runCapture(script: "git describe --tags --abbrev=0 --match 'v*'", cwd: cwd)
                 if tCode == 0 { snap.latestTag = tag }
-                let (ptCode, pTag) = runCapture(script: "git describe --tags --abbrev=0 --match 'payload-v*'", cwd: cwd)
-                if ptCode == 0 { snap.latestPayloadTag = pTag }
                 let (gCode, _) = runCapture(script: "command -v gh", cwd: cwd)
                 snap.ghAvailable = (gCode == 0)
                 let (hasKey, keySource) = detectSigningKey(cwd: cwd)
@@ -462,6 +658,7 @@ final class ReleaseViewModel: ObservableObject {
             let finalSnap = snap
             await MainActor.run {
                 self.env = finalSnap
+                self.refreshPatches()
                 if self.customVersion.isEmpty && finalSnap.version != "—" {
                     self.customVersion = finalSnap.version
                 }
@@ -727,10 +924,16 @@ final class ReleaseViewModel: ObservableObject {
             }
 
             if stepSet.contains(.payloadGitPush) {
+                let commitMsgRel = ".tmp/commit-msg-payload.txt"
                 let pushScript = """
                 git add -A
                 if ! git diff --cached --quiet; then
-                  git commit -m \(shellQuote(payloadMsg))
+                  if node scripts/read-changelog.mjs --payload --commit-message --subject \(shellQuote(payloadMsg)) --out \(shellQuote(commitMsgRel)); then
+                    echo "已从 CHANGELOG.md 读取最新补丁提交说明"
+                    git commit -F \(shellQuote(commitMsgRel))
+                  else
+                    git commit -m \(shellQuote(payloadMsg))
+                  fi
                 else
                   echo '工作区无新变更，跳过 commit'
                 fi
@@ -888,6 +1091,9 @@ struct ReleaseContentView: View {
                 .frame(minWidth: 420, idealWidth: 520)
         }
         .frame(minWidth: 850, minHeight: 620)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            vm.refreshPatches()
+        }
         .onChange(of: vm.bumpMode) { _ in
             if !vm.commitMessageEdited {
                 vm.commitMessage = "chore: release v\(vm.targetVersion)"
@@ -967,6 +1173,7 @@ struct ReleaseContentView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     headerSection
                     statusCard
+                    patchCard
                     Picker("", selection: $vm.releaseMode) {
                         ForEach(ReleaseMode.allCases) { mode in
                             Text(mode.rawValue).tag(mode)
@@ -1008,6 +1215,7 @@ struct ReleaseContentView: View {
                         Label("中止", systemImage: "stop.fill")
                     }
                     .controlSize(.large)
+                    .disabled(vm.restarting)
                 } else {
                     Button {
                         if vm.releaseMode == .dev {
@@ -1071,13 +1279,59 @@ struct ReleaseContentView: View {
         }
     }
 
+    private var patchCard: some View {
+        let patches = vm.env.patches
+        return GroupBox {
+            VStack(spacing: 6) {
+                HStack {
+                    Text("补丁版本").font(.headline)
+                    if patches.pending {
+                        Text("待重启").foregroundStyle(.orange).font(.caption)
+                    } else if patches.running != nil && patches.running == patches.next {
+                        Text("已生效").foregroundStyle(.green).font(.caption)
+                    }
+                    Spacer()
+                    Button { vm.restartAntigravity() } label: {
+                        Label("重启 Antigravity", systemImage: "arrow.clockwise.circle")
+                    }
+                    .controlSize(.small)
+                    .disabled(vm.phase == .running)
+                    .help("正常退出并重新打开 Antigravity，未运行时直接启动")
+                }
+                Divider()
+                patchRow("运行中", patches.running, "未运行或未加载")
+                patchRow("本地补丁", patches.next ?? patches.build, "未找到", patches.localSource, details: patches.localDetails)
+                patchRow("云端发布", vm.cloudPatch, vm.loadingCloud ? "查询中…" : "暂不可用")
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func patchRow(_ label: String, _ patch: PatchVersion?, _ empty: String, _ source: String = "", details: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(label).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+            Text(patch?.version ?? empty).monospaced().textSelection(.enabled)
+            Spacer(minLength: 0)
+            if !source.isEmpty {
+                Text(source).foregroundStyle(.secondary)
+            } else if let patch, let next = vm.env.patches.next, label != "运行中" {
+                if patch == next {
+                    Text("与本地相同").foregroundStyle(.secondary)
+                } else if patch.seq > next.seq {
+                    Text("比本地新").foregroundStyle(.blue)
+                } else {
+                    Text(patch.seq == next.seq ? "版本不同" : "比本地早").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .font(.caption)
+        .help(details ?? patch?.detail ?? empty)
+    }
+
     private var statusCard: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 7) {
                 statusRow("当前版本", value: vm.env.repoValid ? "v\(vm.env.version)" : "未找到 GravMate 仓库", ok: vm.env.repoValid)
-                if !vm.env.latestPayloadTag.isEmpty {
-                    statusRow("最新补丁", value: vm.env.latestPayloadTag, ok: true)
-                }
                 statusRow(
                     "Git 分支",
                     value: vm.env.dirtyCount > 0 ? "\(vm.env.branch)（\(vm.env.dirtyCount) 处未提交）" : "\(vm.env.branch)（干净）",
@@ -1125,7 +1379,7 @@ struct ReleaseContentView: View {
     }
 
     private var devToolsCard: some View {
-        GroupBox("1. 构建与同步") {
+        GroupBox {
             VStack(alignment: .leading, spacing: 9) {
                 devStepRow(.buildCore, isOn: $vm.devDoBuildCore)
                 devStepRow(.syncRuntime, isOn: $vm.devDoSyncRuntime)
@@ -1135,6 +1389,17 @@ struct ReleaseContentView: View {
             .toggleStyle(.checkbox)
             .disabled(vm.phase == .running)
             .padding(.vertical, 4)
+        } label: {
+            HStack {
+                Text("1. 构建与同步")
+                Spacer()
+                Button(vm.allDevStepsSelected ? "取消全选" : "全选") {
+                    vm.toggleAllDevSteps()
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                .disabled(vm.phase == .running)
+            }
         }
     }
 

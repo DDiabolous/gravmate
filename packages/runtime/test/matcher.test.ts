@@ -129,6 +129,7 @@ describe('TextMatcher (zh-CN)', () => {
     assert.equal(matcher.translate('Inspect element to comment'), '检查元素以添加评论');
     assert.equal(matcher.translate('Scroll to Top'), '滚动到顶部');
     assert.equal(matcher.translate('submit'), '提交');
+    assert.equal(matcher.translate('Submit (↵)'), '提交 (↵)');
     assert.equal(matcher.translate('Other (write your answer)'), '其他（填写你的回答）');
     assert.equal(
       matcher.translate('(Recommended) 只改 responses_voice_client.py'),
@@ -152,6 +153,15 @@ describe('TextMatcher (zh-CN)', () => {
       matcher.translate('Files modified by the agent in this conversation'),
       '智能体在此会话中修改的文件',
     );
+    assert.equal(matcher.translate('(single edit)'), '（单次编辑）');
+    assert.equal(matcher.translate('(3 edits)'), '（3 次编辑）');
+    assert.equal(matcher.translate('↩ Sends immediately'), '↩ 立即发送');
+    assert.equal(matcher.translate('⌥↩ Queues after the turn'), '⌥↩ 排到本轮之后发送');
+    assert.equal(
+      matcher.translate('⌥↩ On empty prompt, sends next in queue'),
+      '⌥↩ 输入框为空时，发送队列中的下一条',
+    );
+    assert.equal(matcher.translate('Network Permissions'), '网络权限');
     assert.equal(matcher.translate('Projects (Archived)'), '项目（已归档）');
     assert.equal(matcher.translate('See all (10)'), '查看全部（10）');
     assert.equal(matcher.translate('Last 7 days'), '最近 7 天');

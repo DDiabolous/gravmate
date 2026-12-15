@@ -41,12 +41,91 @@ export interface TurnTokenSummary {
 }
 
 export interface ThroughputSummary {
+  responseTps: number;
+  turnCalls: number;
   latestTps: number;
   avgTps: number;
   latestTtftMs: number | null;
   latestStreamingMs: number;
   latestOutputTokens: number;
   sampleCount: number;
+  sessionStreamTps?: number;
+  sessionAvgTtftMs?: number | null;
+  sessionOutputTokens?: number;
+  sessionStreamingMs?: number;
+  sessionCalls?: number;
+}
+
+// Serialized into the Electron handler below. Keep this function self-contained.
+export function summarizeThroughput(
+  generations: readonly Pick<DecodedGenRecord, 'outputTokens' | 'ttftMs' | 'streamingMs' | 'stepIndices'>[],
+  turnStarts: number | readonly number[] | undefined,
+): ThroughputSummary | null {
+  const valid = generations.filter(({ outputTokens, ttftMs, streamingMs }) =>
+    Number.isSafeInteger(outputTokens) && outputTokens > 0 &&
+    ttftMs !== null && ttftMs >= 0 && streamingMs !== null && streamingMs > 0 &&
+    Number.isFinite(ttftMs + streamingMs) && ttftMs + streamingMs >= 500);
+  if (!valid.length) return null;
+  const timed = new Set(valid);
+  let turn: typeof generations[number][] = [];
+  let current: typeof valid = [];
+  if (Array.isArray(turnStarts) && turnStarts.length > 0) {
+    for (let i = turnStarts.length - 1; i >= 0; i--) {
+      const start = turnStarts[i]!;
+      const end = i + 1 < turnStarts.length ? turnStarts[i + 1]! : Infinity;
+      const inTurn = generations.filter(
+        g => g.stepIndices.length > 0 && g.stepIndices.every(step => step >= start && step < end));
+      const timedInTurn = inTurn.filter(g => timed.has(g));
+      if (timedInTurn.length > 0) {
+        turn = inTurn;
+        current = timedInTurn;
+        break;
+      }
+    }
+    if (!current.length) {
+      turn = valid;
+      current = valid;
+    }
+  } else if (typeof turnStarts === 'number') {
+    turn = generations.filter(
+      g => g.stepIndices.length > 0 && g.stepIndices.every(step => step >= turnStarts));
+    current = turn.filter(g => timed.has(g));
+    if (!current.length) {
+      turn = [valid[valid.length - 1]!];
+      current = turn;
+    }
+  } else {
+    turn = [...generations];
+    current = valid;
+  }
+  const output = current.reduce((sum, g) => sum + g.outputTokens, 0);
+  const streaming = current.reduce((sum, g) => sum + g.streamingMs!, 0);
+  const sessionOutput = valid.reduce((sum, g) => sum + g.outputTokens, 0);
+  const sessionStreaming = valid.reduce((sum, g) => sum + g.streamingMs!, 0);
+  const sessionTtft = valid.reduce((sum, g) => sum + g.ttftMs!, 0);
+  const rate = (samples: typeof valid) => {
+    let tokens = 0, elapsed = 0;
+    for (const sample of samples) {
+      tokens += sample.outputTokens;
+      elapsed += sample.ttftMs! + sample.streamingMs!;
+    }
+    return Number((tokens * 1000 / elapsed).toFixed(1));
+  };
+  return {
+    responseTps: rate(current),
+    turnCalls: turn.length,
+    latestTps: Number((output * 1000 / streaming).toFixed(1)),
+    avgTps: rate(valid),
+    latestTtftMs: current[0]?.ttftMs ?? null,
+    latestStreamingMs: streaming,
+    latestOutputTokens: output,
+    sampleCount: valid.length,
+    sessionStreamTps: Number((sessionOutput * 1000 / sessionStreaming).toFixed(1)),
+    sessionAvgTtftMs: Math.round(sessionTtft / valid.length),
+    sessionOutputTokens: sessionOutput,
+    sessionStreamingMs: sessionStreaming,
+    sessionCalls: generations.length,
+  };
 }
 
 export interface ActiveStreamProgress {
@@ -849,35 +928,7 @@ export function readConversationUsage(
       break;
     }
 
-    // Compute token throughput speed (tok/s)
-    let totalSpeedTokens = 0;
-    let totalSpeedMs = 0;
-    let speedSamples = 0;
-    let latestSpeedGen: DecodedGenRecord | null = null;
-    for (const gen of generations) {
-      if (gen.outputTokens > 0 && gen.streamingMs !== null && gen.streamingMs > 0) {
-        totalSpeedTokens += gen.outputTokens;
-        totalSpeedMs += gen.streamingMs;
-        speedSamples += 1;
-        if (gen.streamingMs >= 100 || !latestSpeedGen) {
-          latestSpeedGen = gen;
-        }
-      }
-    }
-
-    const speed: ThroughputSummary | null =
-      latestSpeedGen && latestSpeedGen.streamingMs && totalSpeedMs > 0
-        ? {
-            latestTps: Number(
-              (latestSpeedGen.outputTokens / (latestSpeedGen.streamingMs / 1000)).toFixed(1),
-            ),
-            avgTps: Number((totalSpeedTokens / (totalSpeedMs / 1000)).toFixed(1)),
-            latestTtftMs: latestSpeedGen.ttftMs,
-            latestStreamingMs: latestSpeedGen.streamingMs,
-            latestOutputTokens: latestSpeedGen.outputTokens,
-            sampleCount: speedSamples,
-          }
-        : null;
+    const speed = summarizeThroughput(generations, turnStarts);
 
     const result: SessionUsagePayload = {
       conversationId,
@@ -1231,6 +1282,7 @@ export function buildMainProcessUsageIpcSnippet(): string {
   return `
 /* gravmate:usage-ipc:start */
 ;(function __haInstallUsageIpc__() {
+  const summarizeThroughput = (${summarizeThroughput.toString()});
   if (globalThis.__GRAVMATE_USAGE_IPC_INSTALLED__) return;
   globalThis.__GRAVMATE_USAGE_IPC_INSTALLED__ = true;
   try {
@@ -1773,23 +1825,7 @@ export function buildMainProcessUsageIpcSnippet(): string {
           break;
         }
 
-        let totalSpeedTokens = 0, totalSpeedMs = 0, speedSamples = 0, latestSpeedGen = null;
-        for (const gen of generations) {
-          if (gen.outputTokens > 0 && gen.streamingMs != null && gen.streamingMs > 0) {
-            totalSpeedTokens += gen.outputTokens;
-            totalSpeedMs += gen.streamingMs;
-            speedSamples += 1;
-            if (gen.streamingMs >= 100 || !latestSpeedGen) latestSpeedGen = gen;
-          }
-        }
-        const speed = latestSpeedGen && latestSpeedGen.streamingMs && totalSpeedMs > 0 ? {
-          latestTps: Number((latestSpeedGen.outputTokens / (latestSpeedGen.streamingMs / 1000)).toFixed(1)),
-          avgTps: Number((totalSpeedTokens / (totalSpeedMs / 1000)).toFixed(1)),
-          latestTtftMs: latestSpeedGen.ttftMs,
-          latestStreamingMs: latestSpeedGen.streamingMs,
-          latestOutputTokens: latestSpeedGen.outputTokens,
-          sampleCount: speedSamples
-        } : null;
+        const speed = summarizeThroughput(generations, turnStarts);
 
         const value = {
           conversationId,

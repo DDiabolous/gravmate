@@ -476,6 +476,7 @@
   "Configure global allowed and denied resource permissions.": "グローバルなリソースの許可/拒否権限を設定します。",
   "Every command requires approval.": "すべてのコマンドに承認が必要です。",
   "Global Permissions": "グローバル権限",
+  "Network Permissions": "ネットワーク権限",
   "Modify permissions for file, terminal, and MCP tools.": "ファイル、ターミナル、MCP ツールの権限を変更します。",
   "Network access rules": "ネットワーク アクセス ルール",
   "Request Review": "レビューを要求",

@@ -39,7 +39,10 @@ export interface MainWorldSnapshot {
   quotaGroups: MainWorldQuotaGroup[];
   selectedModelLabel: string;
   selectedModelId: string;
+  canSelectModel?: boolean;
+  planners?: { families: MainWorldModelFamily[]; selected: string; active: boolean };
   modelFamilies: MainWorldModelFamily[];
+  rawModels?: Array<{ label: string; modelId: string }>;
 }
 
 type ExecMainWorldFn = (code: string) => Promise<unknown>;
@@ -141,7 +144,7 @@ export function groupClientModelsIntoFamilies(
 
 const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
 (() => {
-  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 9) {
+  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 12) {
     return true;
   }
 
@@ -396,49 +399,81 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       quotaGroups,
       selectedModelLabel,
       selectedModelId,
+      canSelectModel: Boolean(document.querySelector('[data-testid="model-selector-panel"]') && modelSetter()),
+      planners: plannerSnapshot(),
       rawModels,
     };
   }
 
-  function findExistingModelOptionInFiber(startFiber, targetModelId) {
-    for (let node = startFiber, d = 0; node && d < 24; node = node.return, d++) {
-      const mp = node.memoizedProps;
-      if (!mp || typeof mp !== 'object') continue;
-      for (const k of Object.keys(mp)) {
-        const val = mp[k];
-        if (Array.isArray(val)) {
-          for (const item of val) {
-            if (item && typeof item === 'object' && item.modelId === targetModelId && ('value' in item || 'modelAlias' in item)) {
-              return item;
-            }
-          }
+  function modelSetter() {
+    // The provider wraps the owner's setter with setIsOpen(false). Both
+    // receive the same setIsOpen and modelOptions. Use only the outer owner.
+    for (const id of ['model-selector-panel', 'model-selector-trigger']) {
+      const startFiber = getFiber(document.querySelector('[data-testid="' + id + '"]'));
+      let provider;
+      for (let node = startFiber, d = 0; node && d < 64; node = node.return, d++) {
+        const props = node.memoizedProps;
+        if (!props || typeof props.setSelectedModel !== 'function' ||
+            typeof props.setIsOpen !== 'function' || !Array.isArray(props.modelOptions)) continue;
+        if (props.locked) return null;
+        if (!provider) {
+          provider = props;
+        } else if (provider.setIsOpen === props.setIsOpen &&
+                   provider.modelOptions === props.modelOptions &&
+                   provider.setSelectedModel !== props.setSelectedModel) {
+          return props;
         }
       }
     }
     return null;
   }
 
-  function buildUiModelOption(cfg) {
-    const choice = cfg.modelOrAlias && cfg.modelOrAlias.choice;
+  function plannerContext() {
+    const row = document.querySelector('[data-testid="model-selector-orchestrator"]');
+    if (!row || row.matches(':disabled,[aria-disabled=true],[data-disabled]')) return null;
+    const owner = modelSetter();
+    if (!owner || typeof owner.orchestratorPick?.select !== 'function') return null;
+    const ctx = getProviders(row).find(v => Array.isArray(v?.orchestratorPlanners));
+    if (!ctx) return null;
+    // Use the actual option passed to the native orchestrator row, not a planner as the chat model.
+    for (let node = getFiber(row); node; node = node.return) {
+      const model = node.memoizedProps?.model;
+      if (!model?.modelId || model.disabled) continue;
+      const option = owner.modelOptions.find(m => m.modelId === model.modelId && !m.disabled);
+      if (!option) continue;
+      const planners = ctx.orchestratorPlanners.filter(m => m && !m.disabled && m.modelId && m.label && m.value != null);
+      return {owner, option, planners, ctx};
+    }
+    return null;
+  }
+
+  function plannerSnapshot() {
+    const data = plannerContext();
+    if (!data) return null;
+    const {owner, option, planners, ctx} = data;
+    const current = planners.find(m => m.value === owner.orchestratorPick.model) || ctx.orchestratorDefaultPlanner;
     return {
-      label: cfg.label,
-      value: choice && choice.case === 'model' ? choice.value : undefined,
-      modelAlias: choice && choice.case === 'alias' ? choice.value : undefined,
-      disabled: Boolean(cfg.disabled),
-      supportedMimeTypes: cfg.supportedMimeTypes || {},
-      quotaInfo: cfg.quotaInfo,
-      tagTitle: cfg.tagTitle,
-      tagDescription: cfg.tagDescription,
-      supportsThoughtCirculation: Boolean(cfg.supportsThoughtCirculation),
-      modelUrl: cfg.modelUrl,
-      modelId: cfg.modelId,
-      contextWindowOptions: cfg.contextWindowOptions || [],
+      models: planners.map(m => ({modelId:m.modelId, label:m.label})),
+      selected: current?.modelId || '',
+      active: owner.selectedModel?.modelId === option.modelId,
     };
   }
 
+  function selectPlanner(id) {
+    const data = plannerContext();
+    if (!data) return {ok:false};
+    if (id) {
+      const planner = data.planners.find(m => m.modelId === id);
+      if (!planner) return {ok:false};
+      data.owner.orchestratorPick.select(planner.value);
+    }
+    data.owner.setSelectedModel(data.option);
+    return {ok:true};
+  }
+
   function selectModelById(targetModelId) {
-    if (!targetModelId) return { ok: false };
-    const { store, cascadeCtx } = getContextObjects();
+    if (!targetModelId && !planner) return { ok: false };
+    const { store } = getContextObjects();
     const state = store ? store.getState() : null;
     const clientConfigs =
       (state && state.userStatus && state.userStatus.cascadeModelConfigData && state.userStatus.cascadeModelConfigData.clientModelConfigs) || [];
@@ -446,35 +481,17 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     const targetCfg = clientConfigs.find((m) => m && m.modelId === targetModelId);
     if (!targetCfg || targetCfg.disabled) return { ok: false };
 
-    // Walk up from model-selector-trigger or open model-selector-panel to find setSelectedModel
-    const roots = [
-      document.querySelector('[data-testid="model-selector-panel"]'),
-      document.querySelector('[data-testid="model-selector-trigger"]'),
-    ].filter(Boolean);
-
-    for (const root of roots) {
-      const startFiber = getFiber(root);
-      const existingOpt = findExistingModelOptionInFiber(startFiber, targetModelId);
-      const optionObj = existingOpt || buildUiModelOption(targetCfg);
-
-      for (let node = startFiber, d = 0; node && d < 24; node = node.return, d++) {
-        const mp = node.memoizedProps;
-        if (mp && typeof mp.setSelectedModel === 'function') {
-          try {
-            // Call setSelectedModel WITHOUT calling setIsOpen(false) so the popover stays open!
-            mp.setSelectedModel(optionObj);
-            const sel = cascadeCtx && cascadeCtx.state ? cascadeCtx.state.selectedModel : null;
-            return {
-              ok: true,
-              selectedModelId: String((sel && sel.modelId) || targetModelId),
-              selectedModelLabel: String((sel && sel.label) || targetCfg.label),
-            };
-          } catch (_) {}
-        }
-      }
+    const owner = modelSetter();
+    if (!owner) return { ok: false };
+    const option = owner.modelOptions.find(m => m && m.modelId === targetModelId)
+      || owner.modelOptions.find(m => m && m.label === targetCfg.label);
+    if (!option || option.disabled) return { ok: false };
+    try {
+      owner.setSelectedModel(option);
+      return { ok: true, selectedModelId: targetModelId, selectedModelLabel: option.label };
+    } catch (_) {
+      return { ok: false };
     }
-
-    return { ok: false };
   }
 
   function invalidateQuotaCache() {
@@ -499,9 +516,10 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   }
 
   window.__haMainWorldBridge = {
-    version: 9,
+    version: 12,
     getSnapshot,
     selectModelById,
+    selectPlanner,
     invalidateQuotaCache,
     navigateRoute,
   };
@@ -539,6 +557,8 @@ export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = 
       quotaGroups?: MainWorldQuotaGroup[];
       selectedModelLabel?: string;
       selectedModelId?: string;
+      canSelectModel?: boolean;
+      planners?: { models: Array<{ label: string; modelId: string }>; selected: string; active: boolean };
       rawModels?: Array<{ label: string; modelId: string }>;
     } | null;
 
@@ -550,7 +570,14 @@ export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = 
       quotaGroups: Array.isArray(raw.quotaGroups) ? raw.quotaGroups : [],
       selectedModelLabel: raw.selectedModelLabel ?? '',
       selectedModelId: raw.selectedModelId ?? '',
+      canSelectModel: Boolean(raw.canSelectModel),
+      planners: raw.planners ? {
+        families: groupClientModelsIntoFamilies(raw.planners.models),
+        selected: raw.planners.selected,
+        active: raw.planners.active,
+      } : undefined,
       modelFamilies: groupClientModelsIntoFamilies(raw.rawModels ?? []),
+      rawModels: Array.isArray(raw.rawModels) ? raw.rawModels : [],
     };
   } catch {
     return null;
@@ -559,13 +586,14 @@ export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = 
 
 export async function applyMainWorldModelById(
   targetModelId: string,
+  planner = false,
 ): Promise<{ ok: boolean; selectedModelId?: string; selectedModelLabel?: string }> {
-  if (!targetModelId) return { ok: false };
+  if (!targetModelId && !planner) return { ok: false };
   const exec = await ensureMainWorldBridge();
   if (!exec) return { ok: false };
   try {
     const res = (await exec(
-      `window.__haMainWorldBridge ? window.__haMainWorldBridge.selectModelById(${JSON.stringify(targetModelId)}) : null`,
+      `window.__haMainWorldBridge ? window.__haMainWorldBridge.${planner ? 'selectPlanner' : 'selectModelById'}(${JSON.stringify(targetModelId)}) : null`,
     )) as { ok?: boolean; selectedModelId?: string; selectedModelLabel?: string } | null;
     return {
       ok: Boolean(res?.ok),

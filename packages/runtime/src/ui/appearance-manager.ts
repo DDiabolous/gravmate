@@ -377,6 +377,7 @@ export interface AppearancePreferences {
   petActivity: PetActivity;
   petEnabled: boolean;
   petBubbleEnabled: boolean;
+  petUserTitle: string;
 }
 
 const STORAGE_KEY = 'gravmate:appearance:v1';
@@ -394,6 +395,7 @@ export const DEFAULT_APPEARANCE_PREFS: AppearancePreferences = {
   petActivity: 'normal',
   petEnabled: true,
   petBubbleEnabled: true,
+  petUserTitle: '',
 };
 
 type IpcInvokeFn = (channel: string, ...args: unknown[]) => Promise<unknown>;
@@ -412,6 +414,11 @@ function getIpcOn(): IpcOnFn | null {
 function sanitizeThemeOrPetId(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return raw.trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
+}
+
+export function sanitizePetUserTitle(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\r\n\t\u0000-\u001F\u007F]/g, '').trim().slice(0, 16);
 }
 
 export function isBuiltinThemeId(id: string): id is BuiltinThemeId {
@@ -442,6 +449,7 @@ export function sanitizeAppearancePrefs(raw: unknown): AppearancePreferences {
       typeof src.petBubbleEnabled === 'boolean'
         ? src.petBubbleEnabled
         : DEFAULT_APPEARANCE_PREFS.petBubbleEnabled,
+    petUserTitle: sanitizePetUserTitle(src.petUserTitle),
   };
 }
 
@@ -1697,6 +1705,7 @@ export class AppearanceManager {
   private installedPets: InstalledPetMeta[] = [];
   private petBundleCache = new Map<string, PetBundlePayload>();
   private listeners = new Set<(prefs: AppearancePreferences) => void>();
+  private petNoticeListeners = new Set<(notice: { text: string; durationMs: number; wave?: boolean }) => void>();
   private schemeObserver: MutationObserver | null = null;
   private composerObserver: MutationObserver | null = null;
   private composerResizeObserver: ResizeObserver | null = null;
@@ -1985,6 +1994,23 @@ export class AppearanceManager {
         listener(raw as { actionId?: string; until?: number; bubbleText?: string; bubbleUntil?: number });
       }
     });
+  }
+
+  onPetNotification(
+    listener: (notice: { text: string; durationMs: number; wave?: boolean }) => void,
+  ): () => void {
+    this.petNoticeListeners.add(listener);
+    return () => {
+      this.petNoticeListeners.delete(listener);
+    };
+  }
+
+  announcePetNotification(text: string, durationMs = 3600, wave = true): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    for (const listener of this.petNoticeListeners) {
+      listener({ text: trimmed, durationMs, wave });
+    }
   }
 
   async deletePet(petId: string): Promise<void> {

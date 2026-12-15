@@ -82,6 +82,21 @@ function attachLoadingOverlay(win, foregroundColor, backgroundColor, options = {
   assert.equal(patchLoadingOverlaySource(incompatible), incompatible);
 });
 
+test('2.40 multiline loading overlay preserves window controls and survives repeated patching', () => {
+  const source = SAMPLE_LOADING_OVERLAY.replace('void view.webContents.loadURL(',
+    "view.webContents.on?.('will-navigate', onWillNavigate);\r\n  void view.webContents.loadURL(\r\n    // eslint-disable-next-line no-restricted-syntax -- window controls\r\n    ");
+  for (const external of [true, false]) {
+    const patched = patchLoadingOverlaySource(source, external);
+    assert.ok(patched.includes(LOADING_OVERLAY_MARKER));
+    assert.ok(patched.includes("view.webContents.on?.('will-navigate', onWillNavigate)"));
+    assert.ok(patched.includes('__haFinishOverlay'));
+    assert.doesNotThrow(() => new Function(patched));
+    assert.equal(patchLoadingOverlaySource(patched, external), patched);
+  }
+  const unsupported = source.replace('encodeURIComponent(html)', 'encodeURIComponent(otherHtml)');
+  assert.equal(patchLoadingOverlaySource(unsupported), unsupported);
+});
+
 test('desktop-shell recognizes and patches dist/loadingOverlay.js', () => {
   assert.equal(isDesktopShellFile('dist/loadingOverlay.js'), true);
   const patched = localizeDesktopShell('dist/loadingOverlay.js', SAMPLE_LOADING_OVERLAY, 'zh-CN');

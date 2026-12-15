@@ -925,35 +925,34 @@ export class ComposerContextIndicator {
       titleEl.textContent = this.t('speed.title');
       const valEl = document.createElement('span');
       valEl.className = 'ha-pop-pct';
-      valEl.textContent = `${speed.latestTps.toFixed(1)} tok/s`;
+      valEl.textContent = `${(speed.responseTps ?? speed.latestTps).toFixed(1)} tok/s`;
       header.append(titleEl, valEl);
 
       const rows = document.createElement('div');
       rows.className = 'ha-pop-rows';
+      rows.appendChild(this.createPopoverRow(this.t('speed.sessionAvg'), `${speed.avgTps.toFixed(1)} tok/s`));
+      rows.appendChild(
+        this.createPopoverRow(
+          this.t('speed.stream'),
+          `${(speed.sessionStreamTps ?? speed.latestTps).toFixed(1)} tok/s`,
+        ),
+      );
+      const ttftMs = speed.sessionAvgTtftMs !== undefined ? speed.sessionAvgTtftMs : speed.latestTtftMs;
+      rows.appendChild(
+        this.createPopoverRow(this.t('speed.ttft'), ttftMs === null ? '—' : formatDurationMs(ttftMs)),
+      );
       rows.appendChild(
         this.createPopoverRow(
           this.t('speed.latestOutput'),
-          `${formatTokenCount(speed.latestOutputTokens)} token · ${formatDurationMs(speed.latestStreamingMs)}`,
+          `${formatTokenCount(speed.sessionOutputTokens ?? speed.latestOutputTokens)} token · ${formatDurationMs(speed.sessionStreamingMs ?? speed.latestStreamingMs)}`,
         ),
       );
-      if (speed.sampleCount > 1) {
-        rows.appendChild(
-          this.createPopoverRow(this.t('speed.sessionAvg'), `${speed.avgTps.toFixed(1)} tok/s`),
-        );
-      }
-      if (speed.latestTtftMs !== null && speed.latestTtftMs > 0) {
-        rows.appendChild(
-          this.createPopoverRow(this.t('speed.ttft'), formatDurationMs(speed.latestTtftMs)),
-        );
-      }
       pop.append(header, rows);
 
-      if (speed.sampleCount > 1) {
-        const footer = document.createElement('div');
-        footer.className = 'ha-pop-footer';
-        footer.textContent = this.t('speed.sessionCalls', { count: speed.sampleCount });
-        pop.appendChild(footer);
-      }
+      const footer = document.createElement('div');
+      footer.className = 'ha-pop-footer';
+      footer.textContent = this.t('speed.turnCalls', { count: speed.sessionCalls ?? speed.sampleCount });
+      pop.appendChild(footer);
       return;
     }
 
@@ -1251,12 +1250,10 @@ export class ComposerContextIndicator {
         speedEl.style.display = 'none';
       } else {
         speedEl.style.display = 'inline-flex';
-        const displayTps =
-          speed.latestTps >= 100
-            ? Math.round(speed.latestTps)
-            : Number(speed.latestTps.toFixed(1));
+        const tps = speed.responseTps ?? speed.latestTps;
+        const displayTps = tps >= 100 ? Math.round(tps) : Number(tps.toFixed(1));
         const text = `${displayTps} tok/s`;
-        speedEl.setAttribute('aria-label', `${this.t('speed.title')} ${text}`);
+        speedEl.setAttribute('aria-label', `${this.t(speed.responseTps === undefined ? 'speed.stream' : 'speed.title')} ${text}`);
         const speedText = speedEl.querySelector<HTMLSpanElement>('.ha-speed-text');
         if (speedText && speedText.textContent !== text) {
           speedText.textContent = text;

@@ -1,5 +1,5 @@
 import { getGeminiPetAssets } from '../assets/gemini-asset-reader.ts';
-import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
+import { formatPluginText, PLUGIN_UI_LOCALES, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
 import {
   detectDarkMode,
@@ -67,6 +67,9 @@ const PET_CSS = `
 }
 #${STAGE_ID}[data-floating-composer] {
   z-index: 32;
+}
+#${STAGE_ID}[data-settings-perch] {
+  z-index: 2147481900;
 }
 #${STAGE_ID} .ha-pet-actor {
   position: fixed;
@@ -510,6 +513,15 @@ export class GeminiPetCompanion {
   private lastInteractionAt = Date.now();
   private manualBubbleUntil = 0;
   private manualBubbleText = '';
+  private forcedBubbleUntil = 0;
+  private forcedBubbleText = '';
+  private perchedOnSettings = false;
+  private settingsPerchDetectedAt = 0;
+  private settingsEnterStartAt = 0;
+  private returningFromSettings = false;
+  private lastSettingsPerchPos: { x: number; y: number } | null = null;
+  private actorVisualOpacity = 1;
+  private actorEnterScale = 1;
   private wasAgentBusy = false;
   private turnStartErrorCount = 0;
   private turnStartCancelledCount = 0;
@@ -526,6 +538,7 @@ export class GeminiPetCompanion {
   private rafId: number | null = null;
   private unsubscribe: (() => void) | null = null;
   private unsubscribeRemoteAction: (() => void) | null = null;
+  private unsubscribePetNotice: (() => void) | null = null;
   private lineIndex = 0;
   private chatterIndex = 0;
 
@@ -543,6 +556,7 @@ export class GeminiPetCompanion {
     this.unsubscribe?.();
     this.unsubscribe = this.manager.subscribe((next) => {
       const petChanged = next.activePetId !== this.prefs.activePetId;
+      const titleChanged = next.petUserTitle !== this.prefs.petUserTitle;
       const enteredDesktop = next.petMode === 'desktop' && this.prefs.petMode !== 'desktop';
       this.prefs = next;
       this.syncVisibility();
@@ -552,6 +566,19 @@ export class GeminiPetCompanion {
       }
       if (petChanged) {
         void this.loadActivePet();
+      }
+      if (titleChanged && this.prefs.petEnabled && this.prefs.petBubbleEnabled) {
+        const now = Date.now();
+        this.setState('happy');
+        this.transientStateUntil = now + 2200;
+        this.spawnSparkles(5, false);
+        const title = next.petUserTitle.trim();
+        this.showManualBubble(
+          title
+            ? formatPluginText(this.config, 'pet.titleUpdated', { name: title })
+            : formatPluginText(this.config, 'pet.titleCleared'),
+          3400,
+        );
       }
     });
 
@@ -574,6 +601,23 @@ export class GeminiPetCompanion {
       }
     });
 
+    this.unsubscribePetNotice?.();
+    this.unsubscribePetNotice = this.manager.onPetNotification((notice) => {
+      const now = Date.now();
+      this.forcedBubbleText = notice.text;
+      this.forcedBubbleUntil = now + notice.durationMs;
+      this.lastInteractionAt = now;
+      if (notice.wave !== false && !this.wasAgentBusy && !this.isDragging) {
+        this.setState('wave');
+        this.transientStateUntil = now + 1600;
+        this.nextDecisionAt = now + 2600;
+      }
+      this.updateBubble();
+      if (this.prefs.petMode === 'desktop') {
+        this.pushDesktopStateSnapshot(now);
+      }
+    });
+
     window.addEventListener('keydown', this.handleUserKeydown, true);
     this.syncVisibility();
     void this.loadActivePet();
@@ -586,7 +630,23 @@ export class GeminiPetCompanion {
   }
 
   private t(key: PluginUiKey, params?: Record<string, string | number>): string {
+    const title = this.prefs.petUserTitle.trim();
+    if (title) {
+      const namedKey = `${key}.named` as PluginUiKey;
+      if (Object.hasOwn(PLUGIN_UI_LOCALES.en!, namedKey)) {
+        return formatPluginText(this.config, namedKey, { ...params, name: title });
+      }
+    }
     return formatPluginText(this.config, key, params);
+  }
+
+  private formatCustomBubble(raw: string): string {
+    const title = this.prefs.petUserTitle.trim();
+    return raw
+      .replaceAll('{name}', title)
+      .replaceAll('{user}', title)
+      .replace(/\s{2,}/g, ' ')
+      .trim();
   }
 
   private scheduleNextChatter(now: number): void {
@@ -601,6 +661,7 @@ export class GeminiPetCompanion {
 
   private triggerGreetingIfNeeded(now: number): void {
     if (this.greetedOnce || this.prefs.petActivity === 'quiet') return;
+    if (this.wasAgentBusy || this.isDragging || this.transientStateUntil > now) return;
     this.greetedOnce = true;
     const hour = new Date().getHours();
     let key: PluginUiKey = 'pet.greet.day';
@@ -817,6 +878,8 @@ export class GeminiPetCompanion {
       if (!this.isDragging && dist >= 5) {
         this.isDragging = true;
         this.lastInteractionAt = Date.now();
+        this.activeCustomAction = null;
+        this.transientStateUntil = 0;
         this.setState('drag');
       }
       if (this.isDragging) {
@@ -847,11 +910,14 @@ export class GeminiPetCompanion {
       this.dragTiltDeg = 0;
       if (this.spriteWrapEl) this.spriteWrapEl.style.transform = '';
 
-      // Elastic parabolic return smoothly back onto the composer top edge
-      const composer = findFloatingComposer() ?? this.findComposerContainer();
-      const rect = composer?.getBoundingClientRect();
+      // Elastic parabolic return smoothly back onto the active perch (settings card or composer)
+      const settingsPerch = this.findSettingsPetPerch();
+      const composer = settingsPerch ? null : findFloatingComposer() ?? this.findComposerContainer();
+      const rect = settingsPerch?.rect ?? composer?.getBoundingClientRect();
       if (rect) {
-        const clampedLocalX = Math.max(12, Math.min(rect.width - PET_W - 12, this.viewportX - rect.left));
+        const minX = settingsPerch ? settingsPerch.minX : 12;
+        const maxX = settingsPerch ? settingsPerch.maxX : Math.max(12, rect.width - PET_W - 12);
+        const clampedLocalX = Math.max(minX, Math.min(maxX, this.viewportX - rect.left));
         this.localX = clampedLocalX;
         this.targetLocalX = clampedLocalX;
         this.returnAnim = {
@@ -863,8 +929,19 @@ export class GeminiPetCompanion {
         };
       }
       // Immediately leave the pinched/dragged pose (Row 8) upon release so no hand floats while falling back
-      this.setState(this.wasAgentBusy ? (this.liveBusyIsTool ? 'work' : 'think') : 'happy');
-      this.transientStateUntil = Date.now() + RETURN_ARC_MS + 420;
+      if (this.wasAgentBusy) {
+        this.setState(
+          this.liveBusyCategory === 'waiting'
+            ? 'wave'
+            : this.liveBusyIsTool
+              ? 'work'
+              : 'think',
+        );
+        this.transientStateUntil = 0;
+      } else {
+        this.setState('happy');
+        this.transientStateUntil = Date.now() + RETURN_ARC_MS + 420;
+      }
       this.nextDecisionAt = Date.now() + 2400;
     };
 
@@ -930,7 +1007,7 @@ export class GeminiPetCompanion {
     this.spawnSparkles(4, false);
     if (act.bubbles.length > 0) {
       const line = act.bubbles[Math.floor(Math.random() * act.bubbles.length)]!;
-      this.showManualBubble(line, Math.max(2800, act.durationMs));
+      this.showManualBubble(this.formatCustomBubble(line), Math.max(2800, act.durationMs));
     }
   }
 
@@ -964,7 +1041,29 @@ export class GeminiPetCompanion {
       btn.className = 'ha-pet-action-btn';
       btn.setAttribute('data-tip', act.label);
       btn.setAttribute('aria-label', act.label);
-      btn.textContent = act.icon;
+      if (act.id === 'jump-rope') {
+        btn.innerHTML =
+          '<svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">' +
+          '<defs>' +
+          '<linearGradient id="ha-jr-rope" x1="3" y1="15" x2="17" y2="3" gradientUnits="userSpaceOnUse">' +
+          '<stop offset="0%" stop-color="#c084fc"/>' +
+          '<stop offset="50%" stop-color="#f472b6"/>' +
+          '<stop offset="100%" stop-color="#a855f7"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="ha-jr-handle" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="#fbbf24"/>' +
+          '<stop offset="35%" stop-color="#8b5cf6"/>' +
+          '<stop offset="100%" stop-color="#6d28d9"/>' +
+          '</linearGradient>' +
+          '</defs>' +
+          '<path d="M5.4 12.6C3.4 5.5 6.4 2.4 10 2.4s6.6 3.1 4.6 10.2" stroke="url(#ha-jr-rope)" stroke-width="1.85" stroke-linecap="round"/>' +
+          '<path d="M7.2 4.3a5.8 3.2 0 0 1 5.6 0" stroke="#fdf2f8" stroke-opacity="0.7" stroke-width="0.9" stroke-linecap="round"/>' +
+          '<rect x="3.2" y="12.2" width="2.8" height="5.4" rx="1.2" transform="rotate(24 4.6 14.9)" fill="url(#ha-jr-handle)" stroke="#4c1d95" stroke-width="0.7"/>' +
+          '<rect x="14" y="12.2" width="2.8" height="5.4" rx="1.2" transform="rotate(-24 15.4 14.9)" fill="url(#ha-jr-handle)" stroke="#4c1d95" stroke-width="0.7"/>' +
+          '</svg>';
+      } else {
+        btn.textContent = act.icon;
+      }
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.playCustomAction(act);
@@ -1021,7 +1120,15 @@ export class GeminiPetCompanion {
 
   private trackHeadpatGesture(e: PointerEvent, actor: HTMLElement): void {
     const now = Date.now();
-    if (now < this.headpatCooldownUntil || this.wasAgentBusy || this.isDragging) return;
+    if (
+      now < this.headpatCooldownUntil ||
+      this.wasAgentBusy ||
+      this.isDragging ||
+      this.state === 'action' ||
+      this.transientStateUntil > now
+    ) {
+      return;
+    }
     const rect = actor.getBoundingClientRect();
     // Only count gentle rubbing across the top half (head area) of the pet
     if (e.clientY - rect.top > rect.height * 0.55) return;
@@ -1065,6 +1172,10 @@ export class GeminiPetCompanion {
     const now = Date.now();
     this.lastInteractionAt = now;
 
+    if (this.state === 'action' && this.transientStateUntil > now) {
+      return;
+    }
+
     if (this.state === 'think' || this.state === 'work') {
       this.scrollToLatestMessage();
       return;
@@ -1076,6 +1187,7 @@ export class GeminiPetCompanion {
 
     if (this.pokeTimestamps.length >= 4) {
       this.pokeTimestamps = [];
+      this.activeCustomAction = null;
       this.spawnSparkles(6, true);
       this.setState('work');
       this.transientStateUntil = now + 2200;
@@ -1083,6 +1195,7 @@ export class GeminiPetCompanion {
       return;
     }
 
+    this.activeCustomAction = null;
     this.spawnSparkles(4, false);
     const lines: PluginUiKey[] = ['pet.line.1', 'pet.line.2', 'pet.line.3', 'pet.line.4'];
     const key = lines[this.lineIndex % lines.length]!;
@@ -1361,7 +1474,7 @@ export class GeminiPetCompanion {
           : effectiveCategory === 'thinking'
             ? 'think'
             : 'work';
-      if (!this.isDragging && this.state !== targetState) {
+      if (!this.isDragging && !(this.transientStateUntil > now) && this.state !== targetState) {
         this.setState(targetState);
       }
     } else if (transition.kind === 'idle') {
@@ -1373,6 +1486,7 @@ export class GeminiPetCompanion {
         this.liveBusyLabel = '';
         if (
           !this.isDragging &&
+          !(this.transientStateUntil > now) &&
           (this.state === 'work' || this.state === 'think' || this.state === 'wave')
         ) {
           this.setState('idle');
@@ -1389,8 +1503,9 @@ export class GeminiPetCompanion {
       this.pendingCompletionTimer = setTimeout(() => {
         this.pendingCompletionTimer = null;
         if (this.wasAgentBusy || this.detectActiveConversationId() !== finishedConvId) return;
-        const doneNow = performance.now();
+        const doneNow = Date.now();
         this.lastInteractionAt = doneNow;
+        const canOverrideState = !this.isDragging && !(this.transientStateUntil > doneNow);
         const snap = this.countVisibleEndSignals();
         const endCategory: PetAgentEndCategory | null =
           snap.hasErrorBanner || snap.errorCount > this.turnStartErrorCount
@@ -1399,28 +1514,31 @@ export class GeminiPetCompanion {
               ? 'cancelled'
               : null;
         if (endCategory === 'cancelled') {
-          if (!this.isDragging) {
+          if (canOverrideState) {
+            this.activeCustomAction = null;
             this.setState('idle');
+            this.showManualBubble(this.t('pet.doneCancelled'), 3600);
           }
-          this.showManualBubble(this.t('pet.doneCancelled'), 3600);
         } else if (endCategory === 'error') {
-          if (!this.isDragging) {
+          if (canOverrideState) {
+            this.activeCustomAction = null;
             this.setState('react');
             this.transientStateUntil = doneNow + 2600;
+            this.showManualBubble(this.t('pet.doneError'), 4800);
           }
-          this.showManualBubble(this.t('pet.doneError'), 4800);
         } else {
-          if (!this.isDragging) {
+          if (canOverrideState) {
             const longDoneAct = sec >= 25 ? this.pickActionByTrigger('on-long-done') : null;
             if (longDoneAct) {
               this.playCustomAction(longDoneAct);
             } else {
+              this.activeCustomAction = null;
               this.setState('happy');
               this.transientStateUntil = doneNow + HAPPY_DURATION_MS;
             }
           }
           this.spawnSparkles(6, false);
-          if (this.state !== 'action') {
+          if (canOverrideState && this.state !== 'action') {
             const doneKey: PluginUiKey = sec <= 8 ? 'pet.doneFast' : sec >= 30 ? 'pet.doneLong' : 'pet.done';
             this.showManualBubble(this.t(doneKey, { sec }), 5200);
           }
@@ -1570,13 +1688,68 @@ export class GeminiPetCompanion {
   private applyActorTransform(): void {
     if (!this.actorEl) return;
     this.actorEl.style.transform = `translate3d(${this.viewportX.toFixed(1)}px, ${this.viewportY.toFixed(1)}px, 0)`;
-    if (this.spriteWrapEl && this.isDragging) {
-      this.spriteWrapEl.style.transform = `rotate(${this.dragTiltDeg.toFixed(1)}deg) scale(1.06)`;
+    this.actorEl.style.opacity = this.actorVisualOpacity < 0.995 ? this.actorVisualOpacity.toFixed(3) : '';
+    if (this.spriteWrapEl) {
+      if (this.isDragging) {
+        this.spriteWrapEl.style.transform = `rotate(${this.dragTiltDeg.toFixed(1)}deg) scale(1.06)`;
+      } else {
+        this.spriteWrapEl.style.transform =
+          this.actorEnterScale < 0.999 ? `scale(${this.actorEnterScale.toFixed(3)})` : '';
+      }
     }
   }
 
+  private findSettingsPetPerch(): {
+    rect: DOMRect;
+    minX: number;
+    maxX: number;
+    edgeOpacity: number;
+  } | null {
+    const card = document.querySelector<HTMLElement>(
+      '#ha-settings-appearance-section [data-ha-pet-perch="true"]',
+    );
+    if (!card || !card.isConnected) return null;
+    if (typeof card.checkVisibility === 'function' && !card.checkVisibility({ visibilityProperty: true })) {
+      return null;
+    }
+    const rect = card.getBoundingClientRect();
+    if (rect.width < 180 || rect.height < 40) return null;
+    const dialog = card.closest<HTMLElement>('[role="dialog"]');
+    const dialogRect = dialog?.getBoundingClientRect();
+    const topBound = dialogRect ? Math.max(36, dialogRect.top + 34) : 56;
+    const bottomBound = dialogRect ? Math.min(window.innerHeight - 8, dialogRect.bottom - 10) : window.innerHeight - 8;
+    if (rect.top < topBound || rect.top > bottomBound) return null;
+
+    // Measure actual heading text right edge so the pet uses full horizontal space without overlapping "Pet Companion"
+    let headingRight = rect.left + 72;
+    const heading = card.previousElementSibling;
+    if (heading && typeof document.createRange === 'function') {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(heading);
+        const headingRect = range.getBoundingClientRect();
+        if (headingRect.width > 0) headingRight = headingRect.right;
+      } catch {
+        // Fallback to default offset when range measurement is unavailable
+      }
+    }
+    const maxX = Math.max(12, rect.width - PET_W - 14);
+    const rawMinX = Math.max(12, Math.min(maxX, Math.round(headingRight - rect.left + 12)));
+    const minX = Math.min(rawMinX, Math.round(rect.width * 0.45));
+
+    const topFade = rect.top < topBound + 36 ? Math.max(0, (rect.top - topBound) / 36) : 1;
+    const bottomFade = rect.top > bottomBound - 36 ? Math.max(0, (bottomBound - rect.top) / 36) : 1;
+    const edgeOpacity = Math.min(topFade, bottomFade);
+
+    return { rect, minX, maxX, edgeOpacity };
+  }
+
   private getActiveBubbleText(now: number): string {
-    if (!this.prefs.petBubbleEnabled || this.isDragging || this.actionMenuEl) return '';
+    if (this.isDragging || this.actionMenuEl) return '';
+    if (now < this.forcedBubbleUntil && this.forcedBubbleText) {
+      return this.forcedBubbleText;
+    }
+    if (!this.prefs.petBubbleEnabled) return '';
     if ((this.state === 'think' || this.state === 'work' || (this.wasAgentBusy && this.state === 'wave')) && this.liveBusyLabel) {
       return this.liveBusyLabel;
     }
@@ -1603,7 +1776,14 @@ export class GeminiPetCompanion {
   private maybeSpeakRandomChatter(wallNow: number): void {
     if (this.prefs.petActivity !== 'lively') return;
     if (wallNow < this.nextChatterAt) return;
-    if (this.wasAgentBusy || this.isDragging || this.state === 'sleep' || wallNow < this.manualBubbleUntil) {
+    if (
+      this.wasAgentBusy ||
+      this.isDragging ||
+      this.state === 'sleep' ||
+      this.state === 'action' ||
+      wallNow < this.transientStateUntil ||
+      wallNow < this.manualBubbleUntil
+    ) {
       this.scheduleNextChatter(wallNow);
       return;
     }
@@ -1626,6 +1806,8 @@ export class GeminiPetCompanion {
 
   private pushDesktopStateSnapshot(wallNow: number): void {
     const bubbleText = this.getActiveBubbleText(wallNow);
+    const bubbleForced = wallNow < this.forcedBubbleUntil && Boolean(this.forcedBubbleText);
+    const effectiveBubbleEnabled = this.prefs.petBubbleEnabled || bubbleForced;
     const isDark = detectDarkMode();
     const bubbleStyle = this.manager.getActiveBubbleStyle();
     const customActionId =
@@ -1633,13 +1815,13 @@ export class GeminiPetCompanion {
         ? this.activeCustomAction.id
         : '';
     const customActionUntil = customActionId ? this.transientStateUntil : 0;
-    const syncKey = `${this.state}|${customActionId}|${customActionUntil}|${bubbleText}|${this.prefs.petBubbleEnabled}|${isDark}|${this.prefs.activeThemeId}|${Boolean(bubbleStyle.frameDataUrl)}|${Boolean(bubbleStyle.badgeDataUrl)}`;
+    const syncKey = `${this.state}|${customActionId}|${customActionUntil}|${bubbleText}|${effectiveBubbleEnabled}|${isDark}|${this.prefs.activeThemeId}|${Boolean(bubbleStyle.frameDataUrl)}|${Boolean(bubbleStyle.badgeDataUrl)}`;
     if (syncKey === this.lastDesktopSyncKey) return;
     this.lastDesktopSyncKey = syncKey;
     this.manager.syncDesktopPetState({
       state: this.state,
       bubbleText,
-      bubbleEnabled: this.prefs.petBubbleEnabled,
+      bubbleEnabled: effectiveBubbleEnabled,
       isDark,
       bubbleStyle,
       customActionId,
@@ -1665,7 +1847,15 @@ export class GeminiPetCompanion {
         if (this.transientStateUntil && wallNow >= this.transientStateUntil) {
           this.transientStateUntil = 0;
           this.activeCustomAction = null;
-          this.setState(this.wasAgentBusy ? (this.liveBusyIsTool ? 'work' : 'think') : 'idle');
+          this.setState(
+            this.wasAgentBusy
+              ? this.liveBusyCategory === 'waiting'
+                ? 'wave'
+                : this.liveBusyIsTool
+                  ? 'work'
+                  : 'think'
+              : 'idle',
+          );
         }
         if (!this.wasAgentBusy && !this.transientStateUntil) {
           if (wallNow < this.typingUntil) {
@@ -1680,22 +1870,84 @@ export class GeminiPetCompanion {
         return;
       }
 
-      const floatingComposer = findFloatingComposer();
-      const composer = floatingComposer ?? this.findComposerContainer();
-      const composerRect = composer?.getBoundingClientRect() ?? null;
-      const composerVisible =
-        Boolean(composerRect) &&
-        composerRect!.width >= (floatingComposer ? PET_W + 24 : 180) &&
-        composerRect!.top >= 70 &&
-        composerRect!.top <= window.innerHeight;
+      const rawSettingsPerch = this.findSettingsPetPerch();
+      let settingsPerch = rawSettingsPerch;
+      if (rawSettingsPerch && !this.perchedOnSettings) {
+        if (!this.settingsPerchDetectedAt) {
+          this.settingsPerchDetectedAt = now;
+        }
+        // Wait briefly for the Settings modal open scale animation to settle before hopping in
+        if (now - this.settingsPerchDetectedAt < 110) {
+          settingsPerch = null;
+        }
+      } else if (!rawSettingsPerch) {
+        this.settingsPerchDetectedAt = 0;
+      }
+
+      const floatingComposer = settingsPerch ? null : findFloatingComposer();
+      const composer = settingsPerch ? null : floatingComposer ?? this.findComposerContainer();
+      const composerRect = settingsPerch?.rect ?? composer?.getBoundingClientRect() ?? null;
+      const composerVisible = settingsPerch
+        ? true
+        : Boolean(composerRect) &&
+          composerRect!.width >= (floatingComposer ? PET_W + 24 : 180) &&
+          composerRect!.top >= 70 &&
+          composerRect!.top <= window.innerHeight;
 
       if (!composerVisible && !this.isDragging) {
         this.stageEl.classList.remove('ha-pet-visible');
+        this.stageEl.removeAttribute('data-settings-perch');
+        this.perchedOnSettings = false;
+        this.settingsPerchDetectedAt = 0;
+        this.settingsEnterStartAt = 0;
+        this.returningFromSettings = false;
+        this.actorVisualOpacity = 1;
+        this.actorEnterScale = 1;
         return;
+      }
+
+      if (Boolean(settingsPerch) !== this.perchedOnSettings) {
+        if (settingsPerch) {
+          this.perchedOnSettings = true;
+          this.returningFromSettings = false;
+          this.returnAnim = null;
+          this.settingsEnterStartAt = now;
+          if (this.state === 'run') this.setState('idle');
+          this.localX = Math.round(settingsPerch.minX + (settingsPerch.maxX - settingsPerch.minX) * 0.65);
+          this.targetLocalX = this.localX;
+        } else {
+          this.perchedOnSettings = false;
+          this.settingsPerchDetectedAt = 0;
+          this.settingsEnterStartAt = 0;
+          this.actorEnterScale = 1;
+          const cardStillInDom = Boolean(
+            document.querySelector('#ha-settings-appearance-section [data-ha-pet-perch="true"]'),
+          );
+          if (!cardStillInDom && composerVisible && composerRect && this.lastSettingsPerchPos) {
+            const clampedLocalX = Math.max(
+              12,
+              Math.min(Math.max(12, composerRect.width - PET_W - 12), this.lastSettingsPerchPos.x - composerRect.left),
+            );
+            this.localX = clampedLocalX;
+            this.targetLocalX = clampedLocalX;
+            this.returningFromSettings = true;
+            this.actorVisualOpacity = 1;
+            this.returnAnim = {
+              startAt: now,
+              fromX: this.lastSettingsPerchPos.x,
+              fromY: this.lastSettingsPerchPos.y,
+              toX: composerRect.left + clampedLocalX,
+              toY: composerRect.top - PET_H + 5,
+            };
+          } else {
+            this.actorVisualOpacity = 1;
+          }
+        }
       }
 
       this.stageEl.classList.add('ha-pet-visible');
       this.stageEl.toggleAttribute('data-floating-composer', Boolean(floatingComposer));
+      this.stageEl.toggleAttribute('data-settings-perch', Boolean(settingsPerch) || this.returningFromSettings);
 
       // Advance sprite animation frames
       if (wallNow - this.lastFrameAt >= this.getFrameIntervalMs()) {
@@ -1709,15 +1961,21 @@ export class GeminiPetCompanion {
       }
 
       if (!this.isDragging && composerRect) {
-        // Elastic parabolic return arc after drag release
+        // Elastic parabolic return arc after drag release or Settings close
         if (this.returnAnim) {
           const t = Math.min(1, (now - this.returnAnim.startAt) / RETURN_ARC_MS);
           const ease = 1 - Math.pow(1 - t, 3);
           const arcLift = Math.sin(t * Math.PI) * 26;
           this.viewportX = this.returnAnim.fromX + (this.returnAnim.toX - this.returnAnim.fromX) * ease;
           this.viewportY = this.returnAnim.fromY + (this.returnAnim.toY - this.returnAnim.fromY) * ease - arcLift;
+          this.actorVisualOpacity = 1;
+          this.actorEnterScale = 1;
           if (t >= 1) {
             this.returnAnim = null;
+            if (this.returningFromSettings) {
+              this.returningFromSettings = false;
+              this.stageEl.toggleAttribute('data-settings-perch', Boolean(settingsPerch));
+            }
             this.actorEl.classList.remove('ha-pet-land');
             void this.actorEl.offsetWidth;
             this.actorEl.classList.add('ha-pet-land');
@@ -1729,12 +1987,22 @@ export class GeminiPetCompanion {
 
         if (this.transientStateUntil && wallNow >= this.transientStateUntil) {
           this.transientStateUntil = 0;
-          this.setState(this.wasAgentBusy ? (this.liveBusyIsTool ? 'work' : 'think') : 'idle');
+          this.activeCustomAction = null;
+          this.setState(
+            this.wasAgentBusy
+              ? this.liveBusyCategory === 'waiting'
+                ? 'wave'
+                : this.liveBusyIsTool
+                  ? 'work'
+                  : 'think'
+              : 'idle',
+          );
           this.nextDecisionAt = wallNow + 2000;
         }
 
-        const maxLocalX = Math.max(12, composerRect.width - PET_W - 12);
-        this.localX = Math.min(maxLocalX, Math.max(12, this.localX));
+        const minLocalX = settingsPerch ? settingsPerch.minX : 12;
+        const maxLocalX = settingsPerch ? settingsPerch.maxX : Math.max(12, composerRect.width - PET_W - 12);
+        this.localX = Math.min(maxLocalX, Math.max(minLocalX, this.localX));
 
         // When stationary, automatically face inward toward the center of the composer
         if (this.state !== 'run') {
@@ -1788,7 +2056,7 @@ export class GeminiPetCompanion {
               this.transientStateUntil = wallNow + 1500;
               this.nextDecisionAt = wallNow + 3200;
             } else {
-              const nextX = 12 + Math.random() * Math.max(1, maxLocalX - 12);
+              const nextX = minLocalX + Math.random() * Math.max(1, maxLocalX - minLocalX);
               if (Math.abs(nextX - this.localX) > 40) {
                 this.runStartX = this.localX;
                 this.targetLocalX = nextX;
@@ -1804,6 +2072,35 @@ export class GeminiPetCompanion {
 
         this.viewportX = composerRect.left + this.localX;
         this.viewportY = composerRect.top - PET_H + 5;
+        if (settingsPerch) {
+          this.lastSettingsPerchPos = { x: this.viewportX, y: this.viewportY };
+          if (this.settingsEnterStartAt > 0) {
+            const t = Math.min(1, (now - this.settingsEnterStartAt) / 220);
+            const ease = 1 - Math.pow(1 - t, 3);
+            this.viewportY += (1 - ease) * -14;
+            this.actorEnterScale = 0.88 + 0.12 * ease;
+            this.actorVisualOpacity = ease * settingsPerch.edgeOpacity;
+            if (t >= 1) {
+              this.settingsEnterStartAt = 0;
+              this.actorEnterScale = 1;
+              this.actorVisualOpacity = settingsPerch.edgeOpacity;
+              this.actorEl.classList.remove('ha-pet-land');
+              void this.actorEl.offsetWidth;
+              this.actorEl.classList.add('ha-pet-land');
+            }
+          } else {
+            this.actorEnterScale = 1;
+            this.actorVisualOpacity = settingsPerch.edgeOpacity;
+          }
+        } else {
+          this.settingsEnterStartAt = 0;
+          this.actorEnterScale = 1;
+          this.actorVisualOpacity = 1;
+        }
+      } else if (this.isDragging) {
+        this.settingsEnterStartAt = 0;
+        this.actorEnterScale = 1;
+        this.actorVisualOpacity = 1;
       }
 
       this.applyActorTransform();

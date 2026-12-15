@@ -76,10 +76,10 @@ function enableLocalBaseline(payloadDir) {
   writeAtomic(statePath, JSON.stringify(state, null, 2) + '\n');
 }
 
-function hasPayloadLoaderInstalled(homeDir) {
+function installedShell(homeDir) {
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(homeDir, 'manifest.json'), 'utf8'));
-    return Number.isInteger(manifest?.loaderVersion) && manifest.loaderVersion >= 1;
+    return manifest;
   } catch {
     return false;
   }
@@ -113,7 +113,8 @@ function main() {
       const legacyRuntimeDest = path.join(homeDir, 'dist', 'runtime.js');
       writeAtomic(legacyRuntimeDest, fs.readFileSync(path.join(baselineDest, 'runtime.js')));
 
-      const loaderReady = hasPayloadLoaderInstalled(homeDir);
+      const shell = installedShell(homeDir);
+      const loaderReady = Number.isInteger(shell?.loaderVersion) && shell.loaderVersion >= 1;
       console.log(`[sync] 已同步签名本地补丁 (${manifest.payloadVersion}) -> ${baselineDest}`);
       console.log('[sync] 已切换为本地基线模式（后续发布新版云端补丁时会自动切回云端）');
 
@@ -132,7 +133,11 @@ function main() {
       } else if (autoApply) {
         runNode('packages/cli/dist/index.js', ['apply']);
       } else {
-        console.log('[sync] 无需重新 apply，重启 Antigravity 即可生效。');
+        if (shell.patchedHtmlFiles?.includes('dist/loadingOverlay.js')) {
+          console.log('[sync] 无需重新 apply，重启 Antigravity 即可生效。');
+        } else {
+          console.warn('[sync] 当前安装未包含启动动画。请退出 Antigravity，执行 npm run build:cli && npm run sync -- --apply 一次。');
+        }
       }
     } else {
       const repoBaseline = path.join(ROOT, 'packages/cli/baseline');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -83,7 +84,7 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
     const read = (file: string) => extractFile(asar, `dist/${file}.js`).toString();
 
     apply();
-    assert.equal(read('menu'), menu);
+    assert.match(read('menu'), /gravmateLocalizeMenu/);
     assert.match(read('main'), /Confirm Quit/);
     assert.match(read('main'), /gravmate:get-locale-bundle/);
     assert.match(read('preload'), /__GRAVMATE_DEFAULT_LOCALE__ = 'en'/);
@@ -94,7 +95,7 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
     assert.doesNotMatch(read('preload'), /__GRAVMATE_DEFAULT_LOCALE__/);
 
     apply();
-    assert.equal(read('menu'), menu);
+    assert.match(read('menu'), /gravmateLocalizeMenu/);
     assert.match(read('main'), /Confirm Quit/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(settings, 'manifest.json'), 'utf8')).locale, 'en');
   });
@@ -236,17 +237,60 @@ describe('Desktop shell locale patches', () => {
     assert.ok(localizeDesktopShell('dist/main.js', mainSource, 'ko-KR').includes('종료 확인'));
   });
 
-  it('localizes the native menu helper per locale', () => {
+  it('localizes the native menu helper dynamically from locale-pref.json or system locale', (t) => {
     const menuSource = 'electron_1.Menu.setApplicationMenu(menu);';
-    for (const [locale, label] of [
-      ['zh-CN', '文件'],
-      ['ja-JP', 'ファイル'],
-      ['ko-KR', '파일'],
-    ] as const) {
-      const patched = localizeDesktopShell('dist/menu.js', menuSource, locale);
-      assert.ok(patched.includes('function gravmateLocalizeMenu(menu)'), locale);
-      assert.ok(patched.includes(label), locale);
-    }
+    const patched = localizeDesktopShell('dist/menu.js', menuSource, 'en');
+    assert.ok(patched.includes('function gravmateLocalizeMenu(menu, overrideLocale)'));
+    assert.ok(patched.includes('文件'));
+    assert.ok(patched.includes('ファイル'));
+    assert.ok(patched.includes('파일'));
+
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-menu-locale-'));
+    const prevHome = process.env.GRAVMATE_HOME_DIR;
+    process.env.GRAVMATE_HOME_DIR = tmpHome;
+    t.after(() => {
+      if (prevHome === undefined) delete process.env.GRAVMATE_HOME_DIR;
+      else process.env.GRAVMATE_HOME_DIR = prevHome;
+      delete (globalThis as Record<string, unknown>).__GRAVMATE_REFRESH_MENU__;
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    });
+
+    let sysLocale = 'zh-CN';
+    let appliedMenu: { items: Array<{ label: string }> } | null = null;
+    const electron_1 = {
+      app: { name: 'Antigravity', getLocale: () => sysLocale },
+      Menu: {
+        setApplicationMenu(m: { items: Array<{ label: string }> }) { appliedMenu = m; },
+        getApplicationMenu() { return appliedMenu; },
+        buildFromTemplate(tpl: unknown) { return tpl; },
+      },
+    };
+    const cjsRequire = createRequire(import.meta.url);
+    const run = new Function('require', 'electron_1', 'menu', patched);
+
+    // 1. Without locale-pref.json: follows system language (zh-CN)
+    const menu1 = { items: [{ label: 'File' }, { label: 'Edit' }, { label: 'About Antigravity' }] };
+    run(cjsRequire, electron_1, menu1);
+    assert.deepEqual(menu1.items.map((i) => i.label), ['文件', '编辑', '关于 Antigravity']);
+
+    // 2. Without locale-pref.json on an English OS: keeps English
+    sysLocale = 'en-US';
+    const menu2 = { items: [{ label: 'File' }, { label: 'Edit' }] };
+    run(cjsRequire, electron_1, menu2);
+    assert.deepEqual(menu2.items.map((i) => i.label), ['File', 'Edit']);
+
+    // 3. With locale-pref.json set to ja-JP: overrides system language
+    fs.writeFileSync(path.join(tmpHome, 'locale-pref.json'), JSON.stringify({ locale: 'ja-JP' }), 'utf8');
+    const menu3 = { items: [{ label: 'File' }, { label: 'View' }] };
+    run(cjsRequire, electron_1, menu3);
+    assert.deepEqual(menu3.items.map((i) => i.label), ['ファイル', '表示']);
+
+    // 4. Live refresh via __GRAVMATE_REFRESH_MENU__ switches to zh-CN and back to en
+    const refresh = (globalThis as Record<string, unknown>).__GRAVMATE_REFRESH_MENU__ as (loc: string) => void;
+    refresh('zh-CN');
+    assert.deepEqual(menu3.items.map((i) => i.label), ['文件', '显示']);
+    refresh('en');
+    assert.deepEqual(menu3.items.map((i) => i.label), ['File', 'View']);
   });
 });
 

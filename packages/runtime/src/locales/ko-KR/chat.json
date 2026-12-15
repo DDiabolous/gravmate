@@ -80,6 +80,7 @@
   "Add to Chat/Quote": "채팅에 추가/인용",
   "Agent": "에이전트",
   "Agent Edits": "에이전트 편집",
+  "(single edit)": "(단일 편집)",
   "Uncommitted": "커밋되지 않음",
   "Staged index changes and working tree changes": "스테이징된 변경 사항 및 작업 트리 변경 사항",
   "Files modified by the agent in this conversation": "이 대화에서 에이전트가 수정한 파일",

@@ -80,6 +80,7 @@
   "Add to Chat/Quote": "添加到對話或引用",
   "Agent": "智能體",
   "Agent Edits": "智能體的修改",
+  "(single edit)": "（單次編輯）",
   "Uncommitted": "未提交",
   "Staged index changes and working tree changes": "暫存區和工作區的變更",
   "Files modified by the agent in this conversation": "智能體在此會話中修改的檔案",

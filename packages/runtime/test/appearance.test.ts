@@ -26,6 +26,7 @@ test('sanitizeAppearancePrefs validates standard theme and pet preferences', () 
       petActivity: 'lively',
       petEnabled: false,
       petBubbleEnabled: false,
+      petUserTitle: '  老板\n  ',
     }),
     {
       activeThemeId: 'my-anime-theme',
@@ -34,13 +35,20 @@ test('sanitizeAppearancePrefs validates standard theme and pet preferences', () 
       petActivity: 'lively',
       petEnabled: false,
       petBubbleEnabled: false,
+      petUserTitle: '老板',
     },
+  );
+  assert.equal(
+    sanitizeAppearancePrefs({ petUserTitle: '12345678901234567890' }).petUserTitle,
+    '1234567890123456',
   );
 });
 
-test('all 5 plugin-ui locales contain every appearance.* key', () => {
-  const enKeys = Object.keys(PLUGIN_UI_LOCALES.en!).filter((k) => k.startsWith('appearance.'));
-  assert.ok(enKeys.length >= 20);
+test('all 5 plugin-ui locales contain every appearance.* and pet.* key', () => {
+  const enKeys = Object.keys(PLUGIN_UI_LOCALES.en!).filter(
+    (k) => k.startsWith('appearance.') || k.startsWith('pet.'),
+  );
+  assert.ok(enKeys.length >= 50);
   for (const [locale, dict] of Object.entries(PLUGIN_UI_LOCALES)) {
     for (const key of enKeys) {
       assert.ok(
