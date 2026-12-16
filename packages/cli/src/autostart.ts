@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
+import { checkPatchDirectory } from './write-check.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,11 +14,8 @@ import {
   isWindowsProgramFilesPath,
   uninstallWindowsAutostart,
 } from './windows-autostart.ts';
-import {
-  getWindowsAntigravityLaunchAgeSeconds,
-  restartAntigravityOnWindows,
-  stopAntigravityOnWindows,
-} from './windows-restart.ts';
+import { getWindowsAntigravityLaunchAgeSeconds } from './windows-restart.ts';
+import { withWindowsPatch } from './windows-patch.ts';
 
 export const LAUNCHD_LABEL = 'com.gravmate.watch';
 export const SYSTEMD_UNIT_NAME = 'gravmate-watch.service';
@@ -95,12 +92,11 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
       currentSha256 !== manifest.originalSha256,
   );
 
-  let stoppedForRestart = false;
+  let prepareRestart = false;
   if (!options.forceWhenRunning && isAntigravityRunning()) {
     if (process.platform === 'win32' && options.autoRestartWhenUpdated && appUpdatedSincePatch) {
       appendLog(`检测到 Antigravity 已更新且正在运行，准备重启以自动恢复补丁 (version=${loc.version})`);
-      const stopRes = stopAntigravityOnWindows(loc.appPath);
-      stoppedForRestart = stopRes.stopped;
+      prepareRestart = true;
     } else if (process.platform === 'linux' && options.autoRestartWhenUpdated && appUpdatedSincePatch) {
       // On POSIX/Linux, replaceAsarFile uses atomic renameSync, so the running Electron
       // process keeps reading its old inode safely and the patch takes effect on next launch.
@@ -111,7 +107,7 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
   }
 
   const locale = options.locale || manifest?.locale || 'zh-CN';
-  try {
+  const install = async (beforeReplace?: () => void) => {
     if (manifest?.loaderVersion && currentSha256 !== manifest.originalSha256) {
       try {
         await runPayloadOperation('update', loc.appPath);
@@ -123,18 +119,16 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
       appPath: options.appPath,
       runtimeSourcePath: options.runtimeSourcePath,
       locale,
+      beforeReplace,
     });
-    appendLog(`自动重新应用补丁成功 (version=${loc.version}, locale=${locale}, asar=${loc.asarPath})`);
-    return { status: 'applied', asarPath: loc.asarPath, version: loc.version };
-  } finally {
-    if (stoppedForRestart) {
-      try {
-        restartAntigravityOnWindows(loc.appPath);
-      } catch (reopenErr) {
-        appendLog(`自动恢复后重新启动 Antigravity 失败: ${(reopenErr as Error).message}`);
-      }
-    }
+  };
+  if (prepareRestart) await withWindowsPatch(loc, 'apply', install);
+  else {
+    if (process.platform === 'win32') checkPatchDirectory(loc.asarPath);
+    await install();
   }
+  appendLog(`自动重新应用补丁成功 (version=${loc.version}, locale=${locale}, asar=${loc.asarPath})`);
+  return { status: 'applied', asarPath: loc.asarPath, version: loc.version };
 }
 
 export function startWatchLoop(
@@ -392,12 +386,9 @@ export function installAutostart(opts: {
     if (isWindowsProgramFilesPath(asarPath) || isWindowsProgramFilesPath(fs.realpathSync.native(asarPath))) {
       throw new Error('Windows 自动恢复以普通权限运行，无法更新 Program Files 中的 Antigravity。请以管理员身份手动应用补丁，或将 Antigravity 安装到当前用户可写的目录。');
     }
-    const probePath = path.join(path.dirname(asarPath), `.gravmate-write-probe-${crypto.randomUUID()}.tmp`);
     try {
-      fs.writeFileSync(probePath, '');
-      fs.rmSync(probePath, { force: true });
+      checkPatchDirectory(asarPath);
     } catch (error) {
-      try { fs.rmSync(probePath, { force: true }); } catch {}
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'EACCES' || code === 'EPERM') {
         throw new Error('Windows 自动恢复无法写入 Antigravity 安装目录。请检查写入权限，或以管理员身份手动应用补丁。');
@@ -416,12 +407,9 @@ export function installAutostart(opts: {
 
   if (process.platform === 'linux') {
     const { asarPath } = locateAntigravityApp(opts.appPath);
-    const probePath = path.join(path.dirname(asarPath), `.gravmate-write-probe-${crypto.randomUUID()}.tmp`);
     try {
-      fs.writeFileSync(probePath, '');
-      fs.rmSync(probePath, { force: true });
+      checkPatchDirectory(asarPath);
     } catch (error) {
-      try { fs.rmSync(probePath, { force: true }); } catch {}
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'EACCES' || code === 'EPERM') {
         throw new Error('Linux 自动恢复（systemd --user）以普通用户权限运行，无法写入当前 Antigravity 安装目录（如 /opt 或 /usr/share）。请使用 sudo 手动应用补丁，或将 Antigravity 安装到当前用户可写的目录。');

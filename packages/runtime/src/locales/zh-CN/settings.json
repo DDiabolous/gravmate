@@ -579,5 +579,17 @@
   "Device name": "设备名称",
   "Scan the code to open this device in Remote Control, or": "扫码在远程控制中打开此设备，或",
   "Scan the code to open this device in Remote Control, or copy link.": "扫码在远程控制中打开此设备，或复制链接。",
-  "Unlock the power of agent swarms.": "解锁智能体集群的强大能力。"
+  "Unlock the power of agent swarms.": "解锁智能体集群的强大能力。",
+  "Side Panel": "辅助面板",
+  "Floating chat input": "悬浮聊天输入框",
+  "Show a floating input bar at the bottom when the side panel is maximized.": "辅助面板最大化时，在底部显示悬浮输入栏。",
+  "Mcp Tools": "MCP 工具",
+  "Run commands in sandbox; ask before sensitive operations.": "在沙箱中运行命令；敏感操作前需先询问。",
+  "Browsing data": "浏览数据",
+  "Cookies by Site": "按网站管理 Cookie",
+  "Cookies the built-in browser stores for each site. Deleting a site's cookies usually signs you out of it. Other site data (local storage, IndexedDB, cache) is cleared only by Browsing data → Clear.": "内置浏览器为各网站保存的 Cookie。删除某个网站的 Cookie 通常会退出该网站的登录状态。其他网站数据（本地存储、IndexedDB、缓存）仅可通过“浏览数据 → 清空”清除。",
+  "Choose what to clear from the built-in browser. It can't be undone.": "选择要从内置浏览器中清除的内容。此操作无法撤销。",
+  "Visited URLs and autocomplete suggestions.": "访问过的网址和自动补全建议。",
+  "Cookies and other site data": "Cookie 及其他网站数据",
+  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "Cookie、网站存储和缓存。会退出内置浏览器中所有网站的登录状态，并重新加载已打开的标签页。"
 }

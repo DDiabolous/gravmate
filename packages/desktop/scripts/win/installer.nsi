@@ -2,7 +2,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "1.2.0"
+  !define APP_VERSION "1.2.1"
 !endif
 !ifndef STAGE_DIR
   !error "STAGE_DIR must be defined"

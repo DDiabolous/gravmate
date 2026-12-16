@@ -118,12 +118,17 @@ export function ensureBackup(asarPath: string, appVersion: string): BackupManife
   return manifest;
 }
 
-export function replaceAsarFile(source: string, asarPath: string): void {
+export function replaceAsarFile(source: string, asarPath: string, beforeReplace?: () => void): void {
   const temporary = `${asarPath}.${crypto.randomUUID()}.tmp`;
   try {
     fs.copyFileSync(source, temporary, fs.constants.COPYFILE_EXCL);
     const existing = fs.statSync(asarPath, { throwIfNoEntry: false });
     if (existing) fs.chmodSync(temporary, existing.mode);
+    // Finish copying and checking the archive before asking a running app to exit.
+    if (beforeReplace) {
+      if (sha256File(temporary) !== sha256File(source)) throw new Error('待写入的补丁文件校验失败。');
+      beforeReplace();
+    }
     fs.renameSync(temporary, asarPath);
     uncache(asarPath);
   } finally {
@@ -131,7 +136,7 @@ export function replaceAsarFile(source: string, asarPath: string): void {
   }
 }
 
-export function restoreBackup(targetAsarPath?: string): { restoredTo: string; backupPath: string } {
+export function restoreBackup(targetAsarPath?: string, beforeReplace?: () => void): { restoredTo: string; backupPath: string } {
   const currentHash = targetAsarPath && fs.existsSync(targetAsarPath) ? sha256File(targetAsarPath) : undefined;
   const manifest = readManifest(targetAsarPath, currentHash);
   if (!manifest) {
@@ -141,7 +146,8 @@ export function restoreBackup(targetAsarPath?: string): { restoredTo: string; ba
   const asarPath = targetAsarPath || manifest.asarPath;
   const backupPath = storeOriginal(manifest.backupPath, manifest.appVersion, manifest.originalSha256);
 
-  replaceAsarFile(backupPath, asarPath);
+  replaceAsarFile(backupPath, asarPath, beforeReplace);
+  if (beforeReplace && sha256File(asarPath) !== manifest.originalSha256) throw new Error('还原后的文件校验失败。');
   writeManifest({
     ...manifest,
     backupPath,

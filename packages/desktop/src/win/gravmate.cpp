@@ -36,6 +36,7 @@ constexpr int IDI_APPICON = 101;
 constexpr UINT WM_HELPER_DONE = WM_APP + 1;
 constexpr UINT WM_TRAY = WM_APP + 2;
 constexpr UINT WM_SHOW_PANEL = WM_APP + 3;
+constexpr UINT WM_PATCH_PROGRESS = WM_APP + 4;
 constexpr UINT TRAY_ICON_ID = 1;
 
 constexpr UINT_PTR TIMER_POLL_RUNNING = 1;
@@ -180,6 +181,7 @@ struct AppState {
   std::wstring customAppPath;
 
   // Parsed status fields
+  bool elevated = false;
   bool hasInitialStatus = false;
   bool appDetected = false;
   bool appRunning = false;
@@ -236,7 +238,7 @@ bool IsPayloadBusy() {
 }
 
 bool IsLocked() {
-  return g.opBusy || g.restarting;
+  return g.opBusy || g.restarting || IsPayloadBusy();
 }
 
 std::wstring FileStamp(const std::wstring& filePath) {
@@ -330,7 +332,7 @@ bool IsAntigravityRunning() {
   return found;
 }
 
-std::string RunNodeHelper(const std::wstring& op, const std::wstring& appPath = L"", const std::wstring& extra = L"") {
+std::string RunNodeHelper(const std::wstring& op, const std::wstring& appPath = L"", const std::wstring& extra = L"", bool streamProgress = false) {
   std::wstring cmd = QuoteArg(g.nodeExe) + L" " + QuoteArg(g.helperCjs) + L" " + QuoteArg(op);
   if (!appPath.empty()) {
     cmd += L" " + QuoteArg(appPath);
@@ -339,6 +341,9 @@ std::string RunNodeHelper(const std::wstring& op, const std::wstring& appPath = 
   }
   if (!extra.empty()) {
     cmd += L" " + QuoteArg(extra);
+  }
+  if (streamProgress) {
+    cmd += L" --progress";
   }
 
   SECURITY_ATTRIBUTES sa{};
@@ -382,10 +387,42 @@ std::string RunNodeHelper(const std::wstring& op, const std::wstring& appPath = 
   }
 
   std::string output;
+  std::string pending;
   char buffer[4096];
   DWORD bytesRead = 0;
+  auto consumeLine = [&](const std::string& rawLine) {
+    std::string line = rawLine;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const std::string prefix = "GRAVMATE_PROGRESS:";
+    if (line.compare(0, prefix.size(), prefix) == 0) {
+      if (g.hwnd) {
+        auto* label = new std::wstring(Utf8ToWide(line.substr(prefix.size())));
+        if (!PostMessageW(g.hwnd, WM_PATCH_PROGRESS, 0, reinterpret_cast<LPARAM>(label))) delete label;
+      }
+      return;
+    }
+    output.append(line);
+    output.push_back('\n');
+  };
   while (ReadFile(hRead, buffer, sizeof(buffer), &bytesRead, nullptr) && bytesRead > 0) {
-    output.append(buffer, bytesRead);
+    if (!streamProgress) {
+      output.append(buffer, bytesRead);
+      continue;
+    }
+    pending.append(buffer, bytesRead);
+    size_t pos = 0;
+    while (true) {
+      size_t nl = pending.find('\n', pos);
+      if (nl == std::string::npos) {
+        pending.erase(0, pos);
+        break;
+      }
+      consumeLine(pending.substr(pos, nl - pos));
+      pos = nl + 1;
+    }
+  }
+  if (streamProgress && !pending.empty()) {
+    consumeLine(pending);
   }
   CloseHandle(hRead);
   WaitForSingleObject(pi.hProcess, 60000);
@@ -643,7 +680,9 @@ void LayoutControls() {
     MoveWindow(g.lblManageTitle, manageTitleX, row2Y + S(12), manageTitleW, S(18), TRUE);
     ShowWindow(g.lblManageTitle, SW_SHOW);
 
-    const int logX = manageTitleX + manageTitleW + S(8);
+    // Let long version labels use the title space while streaming progress.
+    if (IsPayloadBusy()) ShowWindow(g.lblManageTitle, SW_HIDE);
+    const int logX = IsPayloadBusy() ? manageTitleX : manageTitleX + manageTitleW + S(8);
     const int logW = (std::max)(0, rightCursor - S(8) - logX);
     if (!g.patchLogText.empty() && logW > S(20)) {
       MoveWindow(g.lblPatchLog, logX, row2Y + S(13), logW, S(16), TRUE);
@@ -720,7 +759,7 @@ void UpdateControls() {
     g.heroBadge = HeroBadgeKind::Working;
   } else if (g.opBusy && g.activeOp == ActionKind::Apply) {
     statusText = L"正在安装补丁…";
-    subtitleText = L"正在写入补丁，请勿关闭窗口";
+    subtitleText = L"正在检查写入权限并准备补丁";
     g.heroBadge = HeroBadgeKind::Working;
   } else if (g.opBusy && g.activeOp == ActionKind::Restore) {
     statusText = L"正在卸载补丁…";
@@ -788,8 +827,7 @@ void UpdateControls() {
 
   if (g.ctaMode != CtaMode::Hidden) {
     SetWindowTextW(g.btnCta, ctaTitle.c_str());
-    bool ctaEnabled = !locked && (g.ctaMode == CtaMode::RestartToApply || g.ctaMode == CtaMode::BrowseApp || !IsPayloadBusy());
-    EnableWindow(g.btnCta, ctaEnabled);
+    EnableWindow(g.btnCta, !locked);
   }
 
   // Row 1: Antigravity
@@ -803,9 +841,9 @@ void UpdateControls() {
   // Row 2: Patch management
   SetWindowTextW(g.lblPatchLog, g.patchLogText.c_str());
   SetWindowTextW(g.btnPatchUpdate, L"更新");
-  EnableWindow(g.btnPatchUpdate, g.appDetected && g.isPatched && g.hasLoader && !locked && !IsPayloadBusy());
-  EnableWindow(g.btnRollback, g.appDetected && g.isPatched && g.hasLoader && g.canRollback && !locked && !IsPayloadBusy());
-  EnableWindow(g.btnUninstall, g.appDetected && g.isPatched && g.hasBackup && !locked && !IsPayloadBusy());
+  EnableWindow(g.btnPatchUpdate, g.appDetected && g.isPatched && g.hasLoader && !locked);
+  EnableWindow(g.btnRollback, g.appDetected && g.isPatched && g.hasLoader && g.canRollback && !locked);
+  EnableWindow(g.btnUninstall, g.appDetected && g.isPatched && g.hasBackup && !locked);
 
   // Settings
   EnableWindow(g.chkAuto, !locked);
@@ -860,10 +898,10 @@ void DispatchAction(ActionKind kind) {
   }
 
   if (kind == ActionKind::PatchUpdate || kind == ActionKind::PatchRollback) {
-    if (IsPayloadBusy() || IsLocked()) return;
+    if (IsLocked()) return;
     if (kind == ActionKind::PatchUpdate) {
       g.checkingPatchUpdate = true;
-      SetPatchLog(L"检查中…", Tone::Info);
+      SetPatchLog(L"检查更新中…", Tone::Info);
     } else {
       g.rollingBackPayload = true;
       SetPatchLog(L"回滚中…", Tone::Info);
@@ -873,7 +911,9 @@ void DispatchAction(ActionKind kind) {
     std::thread([kind, appPath]() {
       auto* res = new HelperResult{};
       res->kind = kind;
-      res->actionJson = RunNodeHelper(kind == ActionKind::PatchUpdate ? L"patch-update" : L"patch-rollback", appPath);
+      res->actionJson = RunNodeHelper(
+          kind == ActionKind::PatchUpdate ? L"patch-update" : L"patch-rollback",
+          appPath, L"", kind == ActionKind::PatchUpdate);
       res->statusJson = RunNodeHelper(L"status", appPath);
       if (!PostMessageW(g.hwnd, WM_HELPER_DONE, 0, reinterpret_cast<LPARAM>(res))) delete res;
     }).detach();
@@ -949,6 +989,75 @@ void ParseStatusJson(const std::string& statusJson) {
   g.pendingPayloadVersion = Utf8ToWide(JsonGetString(statusJson, "pendingPayloadVersion"));
 }
 
+// Keep native keyboard navigation and high-contrast rendering in confirmation dialogs.
+LRESULT CALLBACK ConfirmSubclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+  if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, ConfirmSubclass, id);
+  if (msg == WM_NOTIFY && lp) {
+    auto* draw = reinterpret_cast<NMCUSTOMDRAW*>(lp);
+    if (draw->hdr.code == NM_CUSTOMDRAW && draw->hdr.idFrom == IDYES && draw->dwDrawStage == CDDS_PREPAINT) {
+      SetTextColor(draw->hdc, RGB(190, 35, 35));
+      return CDRF_NEWFONT;
+    }
+  }
+  return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+HRESULT CALLBACK ConfigureDialog(HWND hwnd, UINT msg, WPARAM, LPARAM, LONG_PTR admin) {
+  if (msg != TDN_CREATED) return S_OK;
+  if (admin) {
+    SendMessageW(hwnd, TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE, IDYES, TRUE);
+  } else {
+    HIGHCONTRASTW hc{sizeof(hc)};
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && !(hc.dwFlags & HCF_HIGHCONTRASTON))
+      SetWindowSubclass(hwnd, ConfirmSubclass, 1, 0);
+  }
+  return S_OK;
+}
+
+bool ConfirmAction(const wchar_t* title, const wchar_t* message, const wchar_t* action, bool admin = false) {
+  TASKDIALOG_BUTTON buttons[] = {{IDCANCEL, L"取消"}, {IDYES, action}};
+  TASKDIALOGCONFIG config{};
+  config.cbSize = sizeof(config);
+  config.hwndParent = g.hwnd;
+  config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+  config.pszWindowTitle = L"GravMate";
+  config.pszMainIcon = admin ? TD_SHIELD_ICON : TD_WARNING_ICON;
+  config.pszMainInstruction = title;
+  config.pszContent = message;
+  config.pButtons = buttons;
+  config.cButtons = 2;
+  config.nDefaultButton = IDCANCEL;
+  config.pfCallback = ConfigureDialog;
+  config.lpCallbackData = admin;
+  int choice = IDCANCEL;
+  if (FAILED(TaskDialogIndirect(&config, &choice, nullptr, nullptr)))
+    choice = MessageBoxW(g.hwnd, message, title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+  return choice == IDYES;
+}
+
+void OfferAdminRestart() {
+  if (!ConfirmAction(L"无法写入 Antigravity 安装目录",
+      L"请先保存工作。Windows 将请求管理员授权。重新打开 GravMate 后，请确认安装目录并重试刚才的操作。",
+      L"以管理员身份重新启动", true)) return;
+  wchar_t executable[MAX_PATH]{};
+  DWORD length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
+  std::wstring args = g.customAppPath.empty() ? L"" : L"--app-dir " + QuoteArg(g.customAppPath);
+  SHELLEXECUTEINFOW launch{};
+  launch.cbSize = sizeof(launch);
+  launch.fMask = SEE_MASK_FLAG_NO_UI;
+  launch.hwnd = g.hwnd;
+  launch.lpVerb = L"runas";
+  launch.lpFile = executable;
+  launch.lpParameters = args.c_str();
+  launch.nShow = SW_SHOWNORMAL;
+  if (length && length < MAX_PATH && ShellExecuteExW(&launch)) {
+    PostMessageW(g.hwnd, WM_SYSCOMMAND, SC_EXIT_GRAVMATE, 0);
+    return;
+  }
+  if (GetLastError() != ERROR_CANCELLED)
+    MessageBoxW(g.hwnd, L"未能重新启动 GravMate。请右键程序并选择「以管理员身份运行」。", L"GravMate", MB_OK | MB_ICONWARNING);
+}
+
 void ApplyHelperResult(const HelperResult& res) {
   const std::string actionError = JsonGetString(res.actionJson, "error");
   if (!actionError.empty()) {
@@ -1006,8 +1115,8 @@ void ApplyHelperResult(const HelperResult& res) {
 
   if (res.kind == ActionKind::SilentRefresh) {
     g.silentRefreshing = false;
-    g.payloadStamp = PayloadFilesStamp();
     if (!IsLocked() && !res.statusJson.empty()) {
+      g.payloadStamp = PayloadFilesStamp();
       ParseStatusJson(res.statusJson);
       UpdateControls();
     }
@@ -1027,12 +1136,16 @@ void ApplyHelperResult(const HelperResult& res) {
   g.opBusy = false;
   g.payloadStamp = PayloadFilesStamp();
   ParseStatusJson(res.statusJson);
-  if (!res.autoJson.empty()) {
+  if (!res.autoJson.empty() && JsonGetString(res.autoJson, "error").empty()) {
     g.autostartInstalled = JsonGetBool(res.autoJson, "installed");
   }
 
   if (!actionError.empty() && (res.kind == ActionKind::Apply || res.kind == ActionKind::Restore || res.kind == ActionKind::ToggleAutostart)) {
-    MessageBoxW(g.hwnd, Utf8ToWide(actionError).c_str(), L"GravMate", MB_OK | MB_ICONWARNING);
+    if (!g.elevated && JsonGetBool(res.actionJson, "needsAdministrator")) {
+      OfferAdminRestart();
+    } else {
+      MessageBoxW(g.hwnd, Utf8ToWide(actionError).c_str(), L"GravMate", MB_OK | MB_ICONWARNING);
+    }
   }
   UpdateControls();
 }
@@ -1107,7 +1220,7 @@ void HandleCommand(int id) {
       }
       break;
     case IDM_INSTALL_PATCH:
-      if (!IsLocked() && !IsPayloadBusy()) DispatchAction(ActionKind::Apply);
+      if (!IsLocked()) DispatchAction(ActionKind::Apply);
       break;
     case IDC_BTN_RESTART:
       if (g.appDetected && !IsLocked()) DispatchAction(ActionKind::Restart);
@@ -1116,19 +1229,18 @@ void HandleCommand(int id) {
       DispatchAction(ActionKind::PatchUpdate);
       break;
     case IDC_BTN_ROLLBACK:
-      if (g.canRollback && !IsLocked() && !IsPayloadBusy() &&
+      if (g.canRollback && !IsLocked() &&
           MessageBoxW(g.hwnd, L"将切回上一可用云端版本或内置基线，重启 Antigravity 后生效。",
                       L"回滚补丁到上一版本？", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) {
         DispatchAction(ActionKind::PatchRollback);
       }
       break;
     case IDC_BTN_UNINSTALL:
-      if (g.isPatched && g.hasBackup && !IsLocked() && !IsPayloadBusy()) {
+      if (g.isPatched && g.hasBackup && !IsLocked()) {
         const wchar_t* msg = g.appRunning
-            ? L"将退出 Antigravity 并还原为原始文件。"
-            : L"将还原为 Antigravity 原始文件。";
-        if (MessageBoxW(g.hwnd, msg, L"卸载补丁并还原原版？",
-                        MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) {
+            ? L"请先保存工作。权限检查通过并准备好备份后，将退出 Antigravity。还原成功后将关闭自动恢复补丁。"
+            : L"将还原 Antigravity 原始文件。还原成功后将关闭自动恢复补丁。";
+        if (ConfirmAction(L"卸载补丁并还原原版？", msg, g.appRunning ? L"退出并卸载" : L"卸载")) {
           DispatchAction(ActionKind::Restore);
         }
       }
@@ -1171,7 +1283,7 @@ void ShowTrayMenu(POINT point) {
 
   if (needInstall) {
     const wchar_t* installTitle = (g.ctaMode == CtaMode::Reinstall) ? L"重新安装补丁" : L"安装补丁";
-    AppendMenuW(menu, MF_STRING | ((g.appDetected && !IsPayloadBusy()) ? avail : MF_GRAYED), IDM_INSTALL_PATCH, installTitle);
+    AppendMenuW(menu, MF_STRING | (g.appDetected ? avail : MF_GRAYED), IDM_INSTALL_PATCH, installTitle);
   }
   const wchar_t* restartTitle = g.restarting ? L"正在重启…" : (g.appRunning ? L"重启 Antigravity" : L"打开 Antigravity");
   AppendMenuW(menu, MF_STRING | (g.appDetected ? avail : MF_GRAYED), IDC_BTN_RESTART, restartTitle);
@@ -1892,6 +2004,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       return 0;
     }
 
+    case WM_PATCH_PROGRESS: {
+      auto* text = reinterpret_cast<std::wstring*>(lParam);
+      if (text) {
+        if (g.checkingPatchUpdate && g.patchLogText != *text) {
+          SetPatchLog(*text, Tone::Info);
+          SetWindowTextW(g.lblPatchLog, g.patchLogText.c_str());
+          InvalidateRect(g.lblPatchLog, nullptr, TRUE);
+        }
+        delete text;
+      }
+      return 0;
+    }
+
     case WM_HELPER_DONE: {
       auto* res = reinterpret_cast<HelperResult*>(lParam);
       if (res) {
@@ -1938,6 +2063,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size);
     CloseHandle(token);
   }
+  g.elevated = elevation.TokenIsElevated != 0;
   // Keep the elevated launch available for installs under Program Files.
   const wchar_t* windowClass = elevation.TokenIsElevated
       ? L"GravMateDesktopWindowElevated" : L"GravMateDesktopWindow";
@@ -1948,6 +2074,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (PostMessageW(existing, WM_SHOW_PANEL, 0, 0)) return 0;
   }
 
+  int argc = 0;
+  if (auto argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+    if (argc == 3 && std::wstring(argv[1]) == L"--app-dir") {
+      DWORD attrs = GetFileAttributesW(argv[2]);
+      if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) g.customAppPath = argv[2];
+    }
+    LocalFree(argv);
+  }
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   ULONG_PTR gdiplusToken = 0;

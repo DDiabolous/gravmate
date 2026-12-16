@@ -36,6 +36,7 @@ private enum FeedbackTone {
 private struct PatchError: Decodable, LocalizedError {
     let error: String
     let detail: String?
+    var needsAppManagement: Bool?
     var errorDescription: String? { error }
 }
 
@@ -52,6 +53,33 @@ private struct PayloadOperationResult: Decodable {
     let message: String
 }
 
+private struct WriteCheck: Decodable { let writable: Bool }
+
+private final class PermissionRequest {
+    enum Action: String {
+        case apply, restore
+        var label: String { self == .restore ? "卸载" : "安装" }
+    }
+    let action: Action
+    enum Phase { case checking, guide, waiting, expired }
+    let target: String
+    let originalApps: [NSRunningApplication]
+    let openIfClosed: Bool
+    var phase: Phase = .checking
+    var checking = false
+    var manualCheck = false
+    var background = false
+    var deadline: Date?
+    var message = ""
+
+    init(action: Action, target: String, apps: [NSRunningApplication], openIfClosed: Bool = false) {
+        self.action = action
+        self.target = target
+        self.originalApps = apps
+        self.openIfClosed = openIfClosed
+    }
+}
+
 private final class PatchHelper {
     private let queue = DispatchQueue(label: "com.gravmate.patch", qos: .utility)
     private let contents = Bundle.main.bundleURL.appendingPathComponent("Contents")
@@ -64,17 +92,25 @@ private final class PatchHelper {
         run(operation.rawValue, args: target.map { [$0] } ?? [], on: queue, completion: completion)
     }
 
+    func checkWrite(_ target: String, completion: @escaping (Result<WriteCheck, Error>) -> Void) {
+        run("check-write", args: [target], on: queue, completion: completion)
+    }
+
     func checkUpdate(completion: @escaping (Result<DesktopUpdate, Error>) -> Void) {
         run("check-update", args: [], on: .global(qos: .utility), completion: completion)
     }
 
     func changePayload(_ operation: String, target: String?,
+                       onProgress: ((String) -> Void)? = nil,
                        completion: @escaping (Result<PayloadOperationResult, Error>) -> Void) {
-        run(operation, args: target.map { [$0] } ?? [], on: queue, completion: completion)
+        let extraArgs = onProgress != nil ? ["--progress"] : []
+        run(operation, args: (target.map { [$0] } ?? []) + extraArgs, on: queue,
+            onProgress: onProgress, completion: completion)
     }
 
     private func run<Response: Decodable>(
         _ operation: String, args: [String], on queue: DispatchQueue,
+        onProgress: ((String) -> Void)? = nil,
         completion: @escaping (Result<Response, Error>) -> Void
     ) {
         queue.async { [contents] in
@@ -87,12 +123,70 @@ private final class PatchHelper {
                 environment.removeValue(forKey: "NODE_OPTIONS")
                 environment.removeValue(forKey: "NODE_PATH")
                 process.environment = environment
-                let output = Pipe()
-                process.standardOutput = output
-                process.standardError = output
+
+                let stdoutPipe = Pipe()
+                process.standardOutput = stdoutPipe
+
+                var stderrPipe: Pipe?
+                let lock = NSLock()
+                var stderrLineBuf = ""
+                var nonProgressStderr = ""
+                let consumeStderr: (Data) -> Void = { chunk in
+                    guard !chunk.isEmpty, let text = String(data: chunk, encoding: .utf8) else { return }
+                    lock.lock()
+                    stderrLineBuf += text
+                    var progressLines: [String] = []
+                    while let nl = stderrLineBuf.firstIndex(of: "\n") {
+                        var line = String(stderrLineBuf[..<nl])
+                        stderrLineBuf = String(stderrLineBuf[stderrLineBuf.index(after: nl)...])
+                        if line.hasSuffix("\r") { line.removeLast() }
+                        if line.hasPrefix("GRAVMATE_PROGRESS:") {
+                            progressLines.append(String(line.dropFirst("GRAVMATE_PROGRESS:".count)))
+                        } else {
+                            nonProgressStderr += line + "\n"
+                        }
+                    }
+                    lock.unlock()
+                    if let onProgress {
+                        for label in progressLines {
+                            DispatchQueue.main.async { onProgress(label) }
+                        }
+                    }
+                }
+
+                if onProgress != nil {
+                    let errPipe = Pipe()
+                    stderrPipe = errPipe
+                    process.standardError = errPipe
+                    errPipe.fileHandleForReading.readabilityHandler = { handle in
+                        consumeStderr(handle.availableData)
+                    }
+                } else {
+                    process.standardError = stdoutPipe
+                }
+
                 try process.run()
-                let data = output.fileHandleForReading.readDataToEndOfFile()
+                let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
+
+                if let errPipe = stderrPipe {
+                    errPipe.fileHandleForReading.readabilityHandler = nil
+                    let tail = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    consumeStderr(tail)
+                    lock.lock()
+                    let leftover = stderrLineBuf.trimmingCharacters(in: .whitespacesAndNewlines)
+                    stderrLineBuf = ""
+                    if !leftover.isEmpty {
+                        if leftover.hasPrefix("GRAVMATE_PROGRESS:"), let onProgress {
+                            let label = String(leftover.dropFirst("GRAVMATE_PROGRESS:".count))
+                            DispatchQueue.main.async { onProgress(label) }
+                        } else {
+                            nonProgressStderr += leftover
+                        }
+                    }
+                    lock.unlock()
+                }
+
                 let decoder = JSONDecoder()
                 if process.terminationStatus == 0 {
                     return try decoder.decode(Response.self, from: data)
@@ -100,7 +194,8 @@ private final class PatchHelper {
                 if let failure = try? decoder.decode(PatchError.self, from: data) {
                     throw failure
                 }
-                let details = String(decoding: data, as: UTF8.self)
+                let outDetails = String(decoding: data, as: UTF8.self)
+                let details = outDetails.isEmpty ? nonProgressStderr : outDetails
                 throw PatchError(error: "补丁进程已退出（\(process.terminationStatus)）。",
                     detail: details.isEmpty ? nil : details)
             }
@@ -259,6 +354,15 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private let heroStatusIcon = NSImageView()
     private let heroSpinner = NSProgressIndicator()
     private let ctaSeparator = HairlineView()
+    private let permissionPanel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 332, height: 316),
+                                          styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    private let permissionTitle = NSTextField(labelWithString: "")
+    private let permissionMessage = NSTextField(wrappingLabelWithString: "")
+    private let permissionHint = NSTextField(wrappingLabelWithString: "")
+    private let permissionButton = NSButton(title: "前往系统设置", target: nil, action: nil)
+    private let settingsLink = NSButton(title: "重新打开设置", target: nil, action: nil)
+    private let cancelPermissionButton = NSButton(title: "暂不安装", target: nil, action: nil)
+    private let permissionDot = NSView()
     private let ctaContainer = NSView()
     private let ctaButton = NSButton(title: "安装补丁", target: nil, action: nil)
 
@@ -290,7 +394,13 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var availableClientUpdate: DesktopUpdate?
     private var clientUpdateCheckFailed = false
     private var clientStatusClearWork: DispatchWorkItem?
-    private var operationIssue: (text: String, tone: FeedbackTone)?
+    private var permissionRequest: PermissionRequest?
+    private var permissionTimer: Timer?
+    private let resumeKey = "pendingPermissionInstall"
+    private var needsAppManagement = false
+    private var operationIssue: (text: String, tone: FeedbackTone)? {
+        didSet { needsAppManagement = false }
+    }
     private var checkingPatchUpdate = false
     private var rollingBackPayload = false
     private var checkingClientUpdate = false
@@ -301,7 +411,8 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var restarting = false
     private var waitingForExit = false
     private var restartSessionId: UInt64 = 0
-    private var pending: PatchOperation?
+    private var applying = false
+    private var uninstalling = false
     private var timer: Timer?
     private var fingerprint: String?
     private var autoAttempted = false
@@ -321,6 +432,18 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             button.image = makeStatusIcon()
             button.setAccessibilityLabel("GravMate")
             button.toolTip = "GravMate"
+            permissionDot.wantsLayer = true
+            permissionDot.layer?.backgroundColor = NSColor.systemOrange.cgColor
+            permissionDot.layer?.cornerRadius = 3
+            permissionDot.isHidden = true
+            permissionDot.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(permissionDot)
+            NSLayoutConstraint.activate([
+                permissionDot.widthAnchor.constraint(equalToConstant: 6),
+                permissionDot.heightAnchor.constraint(equalToConstant: 6),
+                permissionDot.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -1),
+                permissionDot.topAnchor.constraint(equalTo: button.topAnchor, constant: 2),
+            ])
         }
 
         workspace.notificationCenter.addObserver(self, selector: #selector(workspaceChanged),
@@ -355,14 +478,22 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         return false
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if permissionRequest?.phase == .waiting { pollPermission() }
+    }
+
     func applicationDidResignActive(_ notification: Notification) {
-        guard NSApp.modalWindow == nil, window?.attachedSheet == nil, !busy, !restarting else { return }
+        // A native confirmation still needs a response. Patch work and permission
+        // polling are independent of either window's visibility.
+        guard NSApp.modalWindow == nil else { return }
         hideWindow()
     }
 
     private func hideWindow() {
+        permissionRequest?.background = true
+        permissionPanel.orderOut(nil)
         window?.orderOut(nil)
-        clearTransientStatuses()
+        if !busy && !restarting && permissionRequest == nil { clearTransientStatuses() }
     }
 
     private func clearTransientStatuses() {
@@ -384,6 +515,95 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         if changed {
             updateControls()
         }
+    }
+
+    private func configurePermissionPanel() {
+        permissionPanel.titleVisibility = .hidden
+        permissionPanel.titlebarAppearsTransparent = true
+        permissionPanel.title = "GravMate 授权"
+        permissionPanel.hidesOnDeactivate = true
+        permissionPanel.isFloatingPanel = false
+        permissionPanel.level = .normal
+        permissionPanel.collectionBehavior = [.primary, .fullScreenNone]
+        permissionPanel.isMovableByWindowBackground = true
+        permissionPanel.center()
+        permissionPanel.isReleasedWhenClosed = false
+        guard let view = permissionPanel.contentView else { return }
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        permissionTitle.textColor = .systemOrange
+        permissionTitle.font = .systemFont(ofSize: 17, weight: .semibold)
+        let heading = NSStackView(views: [icon, permissionTitle])
+        heading.spacing = 10
+        permissionMessage.font = .systemFont(ofSize: 13)
+        permissionHint.font = .systemFont(ofSize: 12)
+        permissionHint.textColor = .secondaryLabelColor
+        for label in [permissionMessage, permissionHint] {
+            label.preferredMaxLayoutWidth = 288
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        let toggle = NSSwitch()
+        toggle.controlSize = .mini
+        toggle.state = .on
+        toggle.isEnabled = false
+        toggle.setAccessibilityLabel("系统设置中的开关示意")
+        let label = NSTextField(labelWithString: "GravMate.app")
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        let instruction = NSTextField(labelWithString: "开启")
+        instruction.textColor = .controlAccentColor
+        let row = NSStackView(views: [label, NSView(), instruction, toggle])
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+        row.wantsLayer = true
+        row.layer?.cornerRadius = 9
+        row.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.08).cgColor
+        configure(settingsLink, action: #selector(openAppManagement))
+        configure(cancelPermissionButton, action: #selector(cancelPermission))
+        cancelPermissionButton.keyEquivalent = "\u{1b}"
+        for button in [settingsLink, cancelPermissionButton] {
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 12)
+        }
+        permissionButton.wantsLayer = true
+        permissionButton.layer?.cornerRadius = 15
+        permissionButton.target = self
+        permissionButton.controlSize = .large
+        permissionButton.keyEquivalent = "\r"
+        let actions = NSStackView(views: [settingsLink, cancelPermissionButton])
+        actions.spacing = 20
+        for item in [heading, permissionMessage, row, permissionHint, permissionButton, actions] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(item)
+        }
+        for item in [permissionMessage, row, permissionHint, permissionButton] {
+            item.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22).isActive = true
+            item.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 38),
+            icon.heightAnchor.constraint(equalToConstant: 38),
+            heading.leadingAnchor.constraint(equalTo: permissionMessage.leadingAnchor),
+            heading.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            permissionMessage.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 10),
+            row.topAnchor.constraint(equalTo: permissionMessage.topAnchor, constant: 43),
+            row.heightAnchor.constraint(equalToConstant: 38),
+            permissionHint.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 10),
+            permissionButton.heightAnchor.constraint(equalToConstant: 32),
+            permissionButton.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -12),
+            actions.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            actions.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -18),
+        ])
+    }
+
+    @objc private func showPermissionPanel() {
+        guard let request = permissionRequest, request.phase != .checking else { return }
+        request.background = false
+        if let window, window.isVisible {
+            let frame = window.frame
+            let size = permissionPanel.frame.size
+            permissionPanel.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+            window.orderOut(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        permissionPanel.makeKeyAndOrderFront(nil)
     }
 
     private func makeStatusIcon() -> NSImage {
@@ -438,6 +658,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.backgroundColor = .windowBackgroundColor
+        window.collectionBehavior = [.primary, .fullScreenNone]
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
@@ -529,9 +750,10 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         ctaContainer.isHidden = true
         ctaSeparator.isHidden = true
 
+        configurePermissionPanel()
         let heroStack = NSStackView(views: [heroHeaderContainer, ctaSeparator, ctaContainer])
         heroStack.orientation = .vertical
-        heroStack.alignment = .leading
+        heroStack.alignment = .centerX
         heroStack.spacing = 0
         heroStack.translatesAutoresizingMaskIntoConstraints = false
         heroCard.addSubview(heroStack)
@@ -800,9 +1022,13 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func showWindow() {
+        updateControls()
+        if let request = permissionRequest, request.phase != .checking {
+            showPermissionPanel()
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        updateControls()
         tick()
     }
 
@@ -862,8 +1088,30 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
     }
 
+    private func updatePermissionGuide(_ request: PermissionRequest) {
+        let action = request.action.label
+        let expired = request.phase == .expired
+        let guide = request.phase == .guide
+        permissionTitle.stringValue = guide ? "\(action)补丁需要授权" : expired ? "已暂停自动检测" : "等待\(action)授权…"
+        permissionMessage.stringValue = request.message
+        permissionHint.stringValue = guide
+            ? "打开「隐私与安全 → App 管理」，开启 GravMate 旁的开关。授权后自动继续\(action)。"
+            : "若系统提示，请选择「退出并重新打开」。"
+              + (expired ? "授权后请重新检测。" : "60 秒内授权后将自动继续\(action)。")
+              + "\n列表中没有 GravMate？点「＋」从「应用程序」添加。"
+        settingsLink.isHidden = guide
+        permissionButton.isBordered = !guide
+        permissionButton.layer?.backgroundColor = guide ? NSColor.systemBlue.cgColor : nil
+        permissionButton.contentTintColor = guide ? .white : nil
+        permissionButton.bezelColor = guide ? nil : .controlAccentColor
+        cancelPermissionButton.title = (guide ? "暂不" : "取消") + action
+        permissionButton.title = guide ? "前往系统设置 ↗" : request.manualCheck ? "正在检测…" : "我已开启，重新检测"
+        permissionButton.action = guide ? #selector(openAppManagement) : #selector(recheckPermission)
+        permissionButton.isEnabled = !request.manualCheck
+    }
+
     private func updateControls() {
-        let locked = busy || restarting
+        let locked = busy || restarting || permissionRequest != nil
         let running = status.map { !runningApplications(at: $0.appPath).isEmpty } ?? false
         let hasLoader = status?.loaderVersion != nil
         let applied = status?.appliedPatchVersion
@@ -879,16 +1127,15 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
         if let status {
             appVersionLabel.stringValue = status.version == "unknown" ? "" : status.version
-            if restarting {
+            if applying || uninstalling || restarting {
                 setHeroIndicator(symbol: nil, color: .secondaryLabelColor, spinning: true)
-                switch pending {
-                case .apply:
+                if applying {
                     summary.stringValue = "正在安装补丁…"
-                    heroSubtitle.stringValue = waitingForExit ? "等待 Antigravity 退出…" : "正在写入补丁并恢复 Antigravity"
-                case .restore:
+                    heroSubtitle.stringValue = running ? "安装成功后将重启 Antigravity" : "正在写入补丁"
+                } else if uninstalling {
                     summary.stringValue = "正在卸载补丁…"
                     heroSubtitle.stringValue = waitingForExit ? "等待 Antigravity 退出…" : "正在还原 Antigravity 原始文件"
-                default:
+                } else {
                     summary.stringValue = "正在重启 Antigravity…"
                     heroSubtitle.stringValue = waitingForExit ? "等待 Antigravity 退出…" : "正在重新启动 Antigravity"
                 }
@@ -963,10 +1210,29 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
 
         // Embedded CTA inside Hero card (shown when user action is needed)
+        ctaButton.action = #selector(runPrimaryAction)
         ctaContainer.isHidden = !showCta
         ctaSeparator.isHidden = !showCta
         ctaButton.title = ctaTitle
         ctaButton.isEnabled = hasApp && !locked && (primaryAction == .restartToApply || !payloadBusy)
+
+        let guiding = permissionRequest != nil && permissionRequest?.phase != .checking
+        permissionDot.isHidden = !guiding
+        if let request = permissionRequest {
+            if guiding {
+                updatePermissionGuide(request)
+                if request.background {
+                    ctaContainer.isHidden = false
+                    ctaSeparator.isHidden = false
+                    ctaButton.title = "查看授权步骤"
+                    ctaButton.action = #selector(showPermissionPanel)
+                    ctaButton.isEnabled = true
+                }
+            } else {
+                heroSubtitle.stringValue = "正在检查写入权限…"
+                setHeroIndicator(symbol: nil, color: .secondaryLabelColor, spinning: true)
+            }
+        }
 
         let needInstall = primaryAction == .install
 
@@ -976,7 +1242,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             appActionButton.isEnabled = true
         } else {
             appActionButton.title = restarting ? "重启中…" : (running ? "重启" : "打开")
-            appActionButton.isEnabled = hasApp && !locked
+            appActionButton.isEnabled = hasApp && !locked && !payloadBusy
         }
         let restartMenuTitle = restarting ? "正在重启…" : (running ? "重启 Antigravity" : "打开 Antigravity")
 
@@ -1036,17 +1302,19 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
         // Minimal flat menu (common actions and toggles only, no submenus or status/update clutter)
         menu.removeAllItems()
-        addMenuItem("打开主界面", action: #selector(showWindow))
+        addMenuItem(guiding ? "查看授权步骤" : "打开主界面", action: #selector(showWindow))
         menu.addItem(.separator())
-        if needInstall {
+        if guiding {
+            addMenuItem(cancelPermissionButton.title, action: #selector(cancelPermission))
+        } else if needInstall {
             addMenuItem(ctaTitle, action: #selector(runPatchRowAction), enabled: hasApp && !locked && !payloadBusy)
         }
-        addMenuItem(restartMenuTitle, action: #selector(restart), enabled: hasApp && !locked)
+        addMenuItem(restartMenuTitle, action: #selector(restart), enabled: hasApp && !locked && !payloadBusy)
         menu.addItem(.separator())
         addMenuItem("自动恢复补丁", action: #selector(toggleAuto), enabled: !locked, state: autoSwitch.state)
         addMenuItem("登录时启动", action: #selector(toggleLogin), state: loginStatus == .enabled ? .on : loginStatus == .requiresApproval ? .mixed : .off)
         menu.addItem(.separator())
-        addMenuItem("退出 GravMate", action: #selector(quit), enabled: !locked)
+        addMenuItem("退出 GravMate", action: #selector(quit), enabled: !busy && !restarting)
     }
 
     private func addMenuItem(
@@ -1087,13 +1355,13 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
 
     @objc private func tick() {
-        guard !busy, !restarting else { return }
+        guard permissionRequest == nil, !busy, !restarting, !payloadBusy else { return }
         let current = fileFingerprint()
         if current != fingerprint {
             let changed = fingerprint != nil
             perform(.status, for: targetOverride) { [weak self] success in
                 guard let self else { return }
-                self.fingerprint = success || self.pending == nil ? self.fileFingerprint() : nil
+                self.fingerprint = self.fileFingerprint()
                 if changed {
                     self.autoAttempted = false
                     if self.status?.appUpdatedSincePatch == true {
@@ -1103,10 +1371,10 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
                 if self.status?.appUpdatedSincePatch != true {
                     self.appUpdatedDetectedLive = false
                 }
-                if success { self.performDeferredWork() }
+                if success && !self.resumePermissionIfNeeded() { self.autoApplyIfNeeded() }
             }
         } else {
-            performDeferredWork()
+            autoApplyIfNeeded()
         }
     }
 
@@ -1156,6 +1424,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
                 } else {
                     self.fingerprint = nil
                     self.operationIssue = (error.localizedDescription, .error)
+                    self.needsAppManagement = (error as? PatchError)?.needsAppManagement == true
                 }
                 let details = (error as? PatchError)?.detail ?? error.localizedDescription
                 desktopLog.error("Patch operation \(operation.rawValue, privacy: .public) failed: \(details, privacy: .private)")
@@ -1165,57 +1434,187 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         }
     }
 
-    private func performDeferredWork(reopen targetToOpen: String? = nil) {
-        guard let status else {
-            if let targetToOpen {
-                openTarget(targetToOpen)
-            } else {
-                restarting = false
-                updateControls()
-            }
-            return
-        }
-        let isAutoApply = pending == nil && autoRestore && status.appUpdatedSincePatch && !autoAttempted
-        guard let operation = pending ?? (isAutoApply ? .apply : nil) else {
-            if let targetToOpen {
-                openTarget(targetToOpen)
-            } else {
-                restarting = false
-                updateControls()
-            }
-            return
-        }
-        let runningApps = runningApplications(at: status.appPath)
-        if !runningApps.isEmpty {
-            // When Squirrel/ShipIt finishes an in-app update, it immediately relaunches the
-            // unpatched Antigravity. If we saw the update happen live or the app just launched,
-            // restart it automatically to restore the patch instead of stalling forever.
-            let recentlyLaunched = runningApps.allSatisfy { app in
-                guard let launchDate = app.launchDate else { return false }
-                return Date().timeIntervalSince(launchDate) < 90
-            }
-            if isAutoApply && targetToOpen == nil && (appUpdatedDetectedLive || recentlyLaunched) {
-                autoAttempted = true
-                appUpdatedDetectedLive = false
-                pending = .apply
-                terminateAndRun(target: status.appPath, reopen: true, resetAutoAttempted: false)
-                return
-            }
-            if let targetToOpen { openTarget(targetToOpen) }
-            return
-        }
+    private func autoApplyIfNeeded() {
+        guard let status, autoRestore, status.appUpdatedSincePatch, !autoAttempted else { return }
+        // Avoid interrupting a long-running session discovered at startup.
+        let apps = runningApplications(at: status.appPath)
+        guard appUpdatedDetectedLive || apps.allSatisfy({ app in
+            guard let launchDate = app.launchDate else { return false }
+            return Date().timeIntervalSince(launchDate) < 90
+        }) else { return }
+        applyPatch(to: status.appPath, background: true)
+    }
+
+    private func applyPatch(to target: String, openIfClosed: Bool = false, background: Bool = false) {
+        guard permissionRequest == nil, !busy, !restarting, !payloadBusy else { return }
         autoAttempted = true
         appUpdatedDetectedLive = false
-        pending = nil
-        perform(operation, for: status.appPath) { [weak self] _ in
-            guard let self else { return }
-            if let targetToOpen {
-                self.openTarget(targetToOpen)
-            } else {
-                self.restarting = false
-                self.updateControls()
+        operationIssue = nil
+        permissionRequest = PermissionRequest(action: .apply, target: target, apps: runningApplications(at: target), openIfClosed: openIfClosed)
+        permissionRequest?.background = background
+        checkPermission()
+    }
+
+    @objc private func recheckPermission() {
+        checkPermission(manual: true)
+    }
+
+    private func checkPermission(manual: Bool = false, resuming: Bool = false) {
+        guard let request = permissionRequest, !request.checking else { return }
+        let polling = request.phase == .waiting && !manual
+        request.checking = true
+        request.manualCheck = manual
+        // Background probes must not rebuild the menu, relayout the card or toggle the CTA.
+        if request.phase == .checking || manual { updateControls() }
+        helper.checkWrite(request.target) { [weak self] result in
+            guard let self, self.permissionRequest === request else { return }
+            request.checking = false
+            request.manualCheck = false
+            if polling && (request.deadline ?? .distantPast) <= Date() {
+                if request.phase != .expired { self.expirePermission(request) }
+                return
             }
+            switch result {
+            case .success(let check) where check.writable:
+                self.clearPermission()
+                switch request.action {
+                case .apply: self.installVerified(request)
+                case .restore: self.uninstallVerified(request)
+                }
+                return
+            case .failure(let error) where (error as? PatchError)?.needsAppManagement == true:
+                if polling && !resuming { return }
+                if request.phase == .checking { request.phase = .guide }
+                request.message = error.localizedDescription
+            case .failure(let error):
+                self.clearPermission()
+                self.operationIssue = (error.localizedDescription, .error)
+            default:
+                self.clearPermission()
+                self.operationIssue = ("无法确认安装目录可写，请重试。", .error)
+            }
+            self.updateControls()
+            if !request.background { self.showPermissionPanel() }
         }
+    }
+
+    private func installVerified(_ request: PermissionRequest) {
+        let target = request.target
+        let originalApps = request.originalApps
+        applying = true
+        perform(.apply, for: target) { [weak self] success in
+            guard let self else { return }
+            self.applying = false
+            guard success, self.status?.isPatched == true else {
+                if success {
+                    self.operationIssue = ("未能确认补丁已安装，请重试。", .error)
+                } else if self.needsAppManagement {
+                    // A successful create probe does not guarantee replacement permission.
+                    request.phase = .guide
+                    request.message = self.operationIssue?.text ?? "请检查 GravMate 的 App 管理权限。"
+                    self.permissionRequest = request
+                }
+                self.updateControls()
+                if self.window?.isVisible == true && !request.background { self.showPermissionPanel() }
+                return
+            }
+            // Don't reopen a session the user closed or restart a newly launched instance.
+            let current = self.runningApplications(at: target)
+            if !current.isEmpty && current.allSatisfy({ originalApps.contains($0) }) {
+                self.terminateAndRun(target: target, reopen: true)
+            } else if request.openIfClosed && originalApps.isEmpty && current.isEmpty {
+                self.restarting = true
+                self.openTarget(target)
+            }
+            self.updateControls()
+        }
+    }
+
+    private func clearPermission() {
+        let returnToManager = permissionPanel.isVisible && NSApp.isActive
+        permissionPanel.orderOut(nil)
+        if returnToManager { window?.makeKeyAndOrderFront(nil) }
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+        defaults.removeObject(forKey: resumeKey)
+        permissionRequest = nil
+        operationIssue = nil
+    }
+
+    @objc private func cancelPermission() {
+        clearPermission()
+        fingerprint = nil
+        updateControls()
+    }
+
+    private func startWaiting(_ request: PermissionRequest, until deadline: Date) {
+        request.phase = .waiting
+        request.deadline = deadline
+        defaults.set(["action": request.action.rawValue, "target": request.target, "version": status?.version ?? "", "deadline": deadline,
+                      "pids": request.originalApps.map { Int($0.processIdentifier) },
+                      "openIfClosed": request.openIfClosed && request.originalApps.isEmpty], forKey: resumeKey)
+        permissionTimer?.invalidate()
+        permissionTimer = Timer.scheduledTimer(timeInterval: 3, target: self, selector: #selector(pollPermission), userInfo: nil, repeats: true)
+        updateControls()
+    }
+
+    private func resumePermissionIfNeeded() -> Bool {
+        guard let saved = defaults.dictionary(forKey: resumeKey) else { return false }
+        defaults.removeObject(forKey: resumeKey)
+        guard let status, saved["target"] as? String == status.appPath,
+              saved["version"] as? String == status.version,
+              let deadline = saved["deadline"] as? Date, deadline > Date(),
+              let action = PermissionRequest.Action(rawValue: saved["action"] as? String ?? "apply")
+        else { return false }
+        switch action {
+        case .apply: guard !status.isPatched || status.loaderVersion == nil else { return false }
+        case .restore: guard status.isPatched && status.hasBackup else { return false }
+        }
+        let pids = saved["pids"] as? [Int] ?? []
+        let original = runningApplications(at: status.appPath).filter { pids.contains(Int($0.processIdentifier)) }
+        let request = PermissionRequest(action: action, target: status.appPath, apps: original,
+                                     openIfClosed: saved["openIfClosed"] as? Bool == true)
+        request.background = window?.isVisible != true
+        request.message = "请在「App 管理」中开启 GravMate。"
+        permissionRequest = request
+        autoAttempted = true
+        startWaiting(request, until: deadline)
+        checkPermission(resuming: true)
+        return true
+    }
+
+    private func expirePermission(_ request: PermissionRequest) {
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+        defaults.removeObject(forKey: resumeKey)
+        request.phase = .expired
+        updateControls()
+    }
+
+    @objc private func pollPermission() {
+        guard let request = permissionRequest, request.phase == .waiting, let deadline = request.deadline else { return }
+        if Date() >= deadline {
+            expirePermission(request)
+            return
+        }
+        checkPermission()
+    }
+
+    @objc private func openAppManagement() {
+        guard let request = permissionRequest else { return }
+        let panes = ["com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles",
+                     "com.apple.preference.security?Privacy_AppBundles",
+                     "com.apple.settings.PrivacySecurity.extension"]
+        let opened = panes.contains { pane in
+            guard let url = URL(string: "x-apple.systempreferences:" + pane) else { return false }
+            return workspace.open(url)
+        }
+        if opened {
+            hideWindow()
+        } else {
+            request.message = "请手动打开「系统设置 → 隐私与安全 → App 管理」。"
+        }
+        startWaiting(request, until: Date().addingTimeInterval(60))
     }
 
     @objc private func runPrimaryAction() {
@@ -1237,18 +1636,13 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private func installOrUpgradePatch() {
         guard let status, !busy, !restarting, !payloadBusy else { return }
         operationIssue = nil
-        if runningApplications(at: status.appPath).isEmpty {
-            pending = .apply
-            performDeferredWork()
-        } else {
-            pending = .apply
-            terminateAndRun(target: status.appPath, reopen: true)
-        }
+        applyPatch(to: status.appPath)
     }
 
     @objc private func uninstallPatch() {
-        guard let status, status.isPatched, status.hasBackup, !busy, !restarting, !payloadBusy else { return }
-        let running = !runningApplications(at: status.appPath).isEmpty
+        guard permissionRequest == nil, let status, status.isPatched, status.hasBackup, !busy, !restarting, !payloadBusy else { return }
+        let apps = runningApplications(at: status.appPath)
+        let running = !apps.isEmpty
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "卸载补丁并还原原版？"
@@ -1256,15 +1650,45 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             ? "将退出 Antigravity、还原为原始文件，并关闭自动恢复补丁。"
             : "将还原为 Antigravity 原始文件，并关闭自动恢复补丁。"
         alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: running ? "退出并卸载" : "卸载")
+        alert.addButton(withTitle: running ? "退出并卸载" : "卸载").hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         operationIssue = nil
-        autoRestore = false
-        pending = .restore
-        if running {
-            terminateAndRun(target: status.appPath, reopen: false)
+        permissionRequest = PermissionRequest(action: .restore, target: status.appPath, apps: apps)
+        checkPermission()
+    }
+
+    private func uninstallVerified(_ request: PermissionRequest) {
+        let current = runningApplications(at: request.target)
+        guard current.allSatisfy({ request.originalApps.contains($0) }) else {
+            operationIssue = ("Antigravity 已重新打开，请重新确认卸载。", .warning)
+            updateControls()
+            return
+        }
+        uninstalling = true
+        if current.isEmpty {
+            restoreOriginal(at: request.target)
         } else {
-            performDeferredWork()
+            terminateAndRun(target: request.target, reopen: false)
+        }
+    }
+
+    private func restoreOriginal(at target: String) {
+        perform(.restore, for: target) { [weak self] success in
+            guard let self else { return }
+            self.uninstalling = false
+            self.restarting = false
+            if success && self.status?.isPatched == false {
+                self.autoRestore = false
+            } else if self.needsAppManagement {
+                let request = PermissionRequest(action: .restore, target: target, apps: [])
+                request.phase = .guide
+                request.message = self.operationIssue?.text ?? "请检查 GravMate 的 App 管理权限。"
+                self.permissionRequest = request
+            } else if success {
+                self.operationIssue = ("未能确认补丁已卸载，请重试。", .error)
+            }
+            self.updateControls()
+            if self.window?.isVisible == true { self.showPermissionPanel() }
         }
     }
 
@@ -1306,28 +1730,31 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         restartSessionId &+= 1
         waitingForExit = false
         restarting = false
-        pending = nil
+        uninstalling = false
         updateControls()
     }
 
     @objc private func restart() {
-        guard let status, !busy, !restarting else { return }
+        guard let status, !busy, !restarting, !payloadBusy else { return }
         operationIssue = nil
-        terminateAndRun(target: status.appPath, reopen: true)
+        if autoRestore && status.appUpdatedSincePatch && !autoAttempted {
+            applyPatch(to: status.appPath, openIfClosed: true)
+        } else {
+            terminateAndRun(target: status.appPath, reopen: true)
+        }
     }
 
-    private func terminateAndRun(target: String, reopen: Bool, resetAutoAttempted: Bool = true) {
+    private func terminateAndRun(target: String, reopen: Bool) {
         restartSessionId &+= 1
         let sessionId = restartSessionId
         restarting = true
         waitingForExit = true
-        if resetAutoAttempted { autoAttempted = false }
         updateControls()
         let apps = runningApplications(at: target)
         for app in apps where !app.terminate() && processIsRunning(app.processIdentifier) {
             waitingForExit = false
             restarting = false
-            pending = nil
+            uninstalling = false
             operationIssue = ("请手动退出 Antigravity 后重试。", .error)
             desktopLog.error("macOS could not request Antigravity to quit.")
             updateControls()
@@ -1350,23 +1777,22 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             // Give Electron helper processes and SingletonLock a brief moment to finish tearing down.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 guard let self, sessionId == self.restartSessionId else { return }
-                let reopenTarget = reopen ? target : nil
-                self.perform(.status, for: target) { [weak self] success in
-                    guard let self, sessionId == self.restartSessionId else { return }
-                    if success {
-                        self.performDeferredWork(reopen: reopenTarget)
-                    } else if let reopenTarget {
-                        self.openTarget(reopenTarget)
-                    } else {
-                        self.restarting = false
-                        self.updateControls()
-                    }
+                if reopen {
+                    self.fingerprint = nil
+                    self.openTarget(target)
+                } else if self.runningApplications(at: target).isEmpty {
+                    self.restoreOriginal(at: target)
+                } else {
+                    self.uninstalling = false
+                    self.restarting = false
+                    self.operationIssue = ("Antigravity 已重新打开，请重试卸载。", .warning)
+                    self.updateControls()
                 }
             }
         } else if DispatchTime.now() >= deadline {
             waitingForExit = false
             restarting = false
-            pending = nil
+            uninstalling = false
             operationIssue = ("等待退出超时，请手动退出 Antigravity 后重试。", .warning)
             desktopLog.error("Antigravity did not exit within 45 seconds.")
             updateControls()
@@ -1468,13 +1894,20 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         let isUpdate = operation == "patch-update"
         if isUpdate {
             checkingPatchUpdate = true
-            setPatchNote(("检查中…", .info))
+            setPatchNote(("检查更新中…", .info))
         } else {
             rollingBackPayload = true
             setPatchNote(("回滚中…", .info))
         }
         updateControls()
-        helper.changePayload(operation, target: targetOverride) { [weak self] result in
+        helper.changePayload(
+            operation,
+            target: targetOverride,
+            onProgress: isUpdate ? { [weak self] label in
+                guard let self, self.checkingPatchUpdate else { return }
+                self.setPatchNote((label, .info))
+            } : nil
+        ) { [weak self] result in
             guard let self else { return }
             if isUpdate {
                 self.checkingPatchUpdate = false

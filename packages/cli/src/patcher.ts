@@ -16,6 +16,7 @@ export interface PatchOptions {
   runtimeSourcePath?: string;
   locale?: string;
   patchVersion?: string;
+  beforeReplace?: () => void;
 }
 
 export interface StatusResult {
@@ -203,12 +204,13 @@ function applyPatchLocked(options: PatchOptions): {
     }
 
     try {
-      replaceAsarFile(tmpAsar, loc.asarPath);
+      replaceAsarFile(tmpAsar, loc.asarPath, options.beforeReplace);
     } catch (err) {
       rethrowAsarWriteError(err, loc.asarPath);
     }
 
     const patchedSha256 = sha256File(loc.asarPath);
+    if (options.beforeReplace && patchedSha256 !== sha256File(tmpAsar)) throw new Error('安装后的文件校验失败。');
     writeManifest({
       ...manifest,
       patchedSha256,
@@ -274,13 +276,18 @@ function rethrowAsarWriteError(err: unknown, asarPath: string): never {
   throw err;
 }
 
-export function restorePatch(options: { appPath?: string } = {}) {
+export function restorePatch(options: { appPath?: string; beforeReplace?: () => void; afterRestore?: () => void } = {}) {
   let targetAsar: string | undefined;
   if (options.appPath) {
     targetAsar = locateAntigravityApp(options.appPath).asarPath;
   }
   try {
-    return withInstallLock(() => restoreBackup(targetAsar));
+    return withInstallLock(() => {
+      const restored = restoreBackup(targetAsar, options.beforeReplace);
+      // Keep the watcher out until it has been unregistered.
+      options.afterRestore?.();
+      return restored;
+    });
   } catch (err) {
     rethrowAsarWriteError(err, targetAsar ?? 'app.asar');
   }

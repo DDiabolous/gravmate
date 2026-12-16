@@ -7,6 +7,23 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
+# Prefer an explicit Developer ID or a previously provisioned local identity.
+identity="${GRAVMATE_MAC_SIGN_IDENTITY:-}"
+if [[ -z "$identity" ]]; then
+  name="GravMate Local Code Signing"
+  if security find-certificate -c "$name" >/dev/null 2>&1; then
+    # Self-signed identities are omitted by find-identity -v.
+    identity="$(security find-identity -p codesigning | awk -F'"' -v name="$name" '$2 == name {split($1, a, " "); print a[2]}' | sort -u)"
+    if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
+      echo "本机签名身份缺失或不唯一，请指定 GRAVMATE_MAC_SIGN_IDENTITY。" >&2
+      exit 1
+    fi
+  else
+    echo "未配置固定签名，使用临时签名。可运行 bash packages/desktop/scripts/setup-macos-signing.sh" >&2
+    identity="-"
+  fi
+fi
+
 target_arch="${1:-arm64}"
 case "$target_arch" in
   arm64)
@@ -118,8 +135,8 @@ for (const directory of packageDirs) {
 NODE
 
 swiftc -O -parse-as-library -target "$swift_target" "$desktop/src/main.swift" "$desktop/src/GravMateMark.swift" -o "$contents/MacOS/GravMate"
-codesign --force --sign - "$contents/Helpers/node"
-codesign --force --sign - "$bundle_path"
+codesign --force --sign "$identity" --identifier com.gravmate.desktop.node "$contents/Helpers/node"
+codesign --force --sign "$identity" "$bundle_path"
 codesign --verify --deep --strict "$bundle_path"
 
 ln -s /Applications "$staging/image/Applications"

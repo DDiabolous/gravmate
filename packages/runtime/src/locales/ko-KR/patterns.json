@@ -938,5 +938,11 @@
     "pattern": "^\\((\\d+)\\s+edits?\\)$",
     "replace": "($1회 편집)",
     "description": "Edit count badge in parentheses"
+  },
+  {
+    "pattern": "^(\\d+)\\s+cookies?$",
+    "flags": "i",
+    "replace": "쿠키 $1개",
+    "description": "Cookie count per site"
   }
 ]

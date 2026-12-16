@@ -25,6 +25,10 @@ try {
   if (-not $locked) { throw '已有操作正在重启此 Antigravity。' }
 
   $running = @(Get-TargetProcesses)
+  if ($running.Count -gt 0 -and $env:GRAVMATE_RESTART_REOPEN -eq 'open-only') {
+    'already-open'
+    return
+  }
   if ($running.Count -gt 0) {
     Add-Type -TypeDefinition @'
 using System;
@@ -152,7 +156,7 @@ public static class GravMateRestartManager {
 }
 `;
 
-function runWindowsLifecycleScript(appPath: string | undefined, reopen: boolean): string {
+function runWindowsLifecycleScript(appPath: string | undefined, reopen: boolean | 'open-only'): string {
   if (process.platform !== 'win32') {
     throw new Error('此重启命令目前仅支持 Windows。');
   }
@@ -175,7 +179,7 @@ function runWindowsLifecycleScript(appPath: string | undefined, reopen: boolean)
         ...process.env,
         GRAVMATE_RESTART_TARGET: resolvedExe,
         GRAVMATE_RESTART_MUTEX: `Local\\GravMateRestart-${restartKey}`,
-        GRAVMATE_RESTART_REOPEN: reopen ? '1' : '0',
+        GRAVMATE_RESTART_REOPEN: reopen === 'open-only' ? reopen : reopen ? '1' : '0',
       },
     }).trim();
   } catch (error) {
@@ -193,6 +197,11 @@ export function stopAntigravityOnWindows(appPath?: string): { stopped: boolean }
   const output = runWindowsLifecycleScript(appPath, false);
   if (output !== 'stopped' && output !== 'not-running') throw new Error('未收到 Antigravity 退出确认。');
   return { stopped: output === 'stopped' };
+}
+
+export function reopenAntigravityOnWindows(appPath: string): void {
+  const output = runWindowsLifecycleScript(appPath, 'open-only');
+  if (output !== 'opened' && output !== 'already-open') throw new Error('未收到 Antigravity 启动确认。');
 }
 
 export function restartAntigravityOnWindows(appPath?: string): { restarted: boolean } {

@@ -352,5 +352,6 @@
   "Keeps working in this folder. Nothing is copied.": "このフォルダーで作業を続けます。ファイルはコピーされません。",
   "Keeps working in this folder.": "このフォルダーで作業を続けます。",
   "Nothing is copied.": "ファイルはコピーされません。",
-  "Creates a git worktree of this repository, with a working copy of its own.": "このリポジトリに独立した作業コピーを持つ Git Worktree を作成します。"
+  "Creates a git worktree of this repository, with a working copy of its own.": "このリポジトリに独立した作業コピーを持つ Git Worktree を作成します。",
+  "Refresh plan and quota": "プランとクォータを更新"
 }

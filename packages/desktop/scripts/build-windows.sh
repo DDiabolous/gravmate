@@ -151,11 +151,11 @@ cat > "$pkg_root/README.txt" <<EOF
 GravMate v${version} - Antigravity 伴侣 Windows 版（免安装 Node.js）
 
 使用方法：
-1. 完全退出 Antigravity。
-2. 双击「GravMate.exe」打开原生图形界面管理器，点击「应用插件」即可。
-   - 如 Antigravity 安装在 Program Files 下遇到权限不足，请右键 GravMate.exe 选择「以管理员身份运行」。
+1. 请先保存 Antigravity 中的工作。安装或卸载补丁前会检查写入权限，准备好文件后再退出运行中的 Antigravity。
+2. 双击「GravMate.exe」打开原生图形界面管理器，点击「安装补丁」即可。
+   - 如 Antigravity 安装在 Program Files 下遇到权限不足，可选择「以管理员身份重新启动」，确认 Windows 提示后重试。
    - 如需命令行操作，也可使用 GravMate-CLI.bat（例如：GravMate-CLI.bat apply）。
-3. 点击窗口右上角的 × 后，GravMate 会在系统托盘继续运行。左键点击托盘图标可打开面板，右键菜单提供常用操作和「退出管理器」。
+3. 点击窗口右上角的 × 后，GravMate 会在系统托盘继续运行。点击托盘图标可打开快捷菜单，选择「打开主界面」或「退出 GravMate」。
    - 更新或卸载 GravMate 前，请先通过托盘菜单选择「退出管理器」。
 EOF
 

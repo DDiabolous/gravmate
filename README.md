@@ -141,7 +141,7 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 
 ## 快速开始
 
-以下三种入口任选其一，共用 `~/.gravmate` 下的备份与补丁状态。切换入口前请先停止原来的自动恢复服务，且执行 `apply` / `restore` 前需**完全退出 Antigravity**。
+以下三种入口任选其一，共用 `~/.gravmate` 下的备份与补丁状态。切换入口前请先停止原来的自动恢复服务，使用 CLI 执行 `apply` / `restore` 前需**完全退出 Antigravity**。
 
 | 方式 | 适用平台 | 使用场景 |
 | --- | --- | --- |
@@ -153,9 +153,9 @@ Windows 自动恢复需要当前用户有权写入 Antigravity 安装目录。�
 
 在 [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) 查看已发布的安装包，也可以按[开发与打包](#开发与打包)自行构建。
 
-- **macOS（Apple 芯片 / Intel，macOS 13+）**：打开对应架构的 DMG，将 **GravMate** 拖入「应用程序」，从菜单栏打开管理器，可应用补丁、还原原版、重启 Antigravity、开启更新自动恢复以及一键检查 GravMate 更新。
+- **macOS（Apple 芯片 / Intel，macOS 13+）**：打开对应架构的 DMG，将 **GravMate** 拖入「应用程序」，从菜单栏打开管理器。可在 Antigravity 运行时安装补丁，安装成功后自动重启，安装失败时保持原运行状态。安装和卸载前都会检查写入权限。如需授权，主窗口会收起。请在独立授权弹窗中点击「前往系统设置」，在「隐私与安全 → App 管理」中开启 GravMate。若系统提示，请选择「退出并重新打开」。管理器每 3 秒静默检测一次，60 秒内获得权限会自动继续原操作，超时后可手动重新检测。切换到其他应用时窗口会收起，后台检测和补丁任务会继续。需要授权时，菜单栏会显示橙点，点击「查看授权步骤」即可重新打开弹窗。卸载通过权限检查后才会退出 Antigravity，还原成功后才关闭自动恢复。
   - **首次使用权限说明**：macOS 修改 `/Applications/Antigravity.app` 需要应用管理权限，请在 **系统设置 → 隐私与安全 → App 管理** 中开启 **GravMate** 的开关（使用 npm CLI 时则开启对应终端应用的开关）。
-- **Windows（x64 / ARM64）**：运行 Setup.exe，打开管理器并应用补丁。关闭窗口后，管理器继续驻留系统托盘。点击托盘图标可打开快捷菜单，快速打开主界面、安装补丁、重启应用、切换自动恢复，或退出管理器。
+- **Windows（x64 / ARM64）**：运行 Setup.exe，保存 Antigravity 中的工作后再安装或卸载补丁。管理器会先检查写入权限并准备文件，再退出正在运行的 Antigravity。若提示权限不足，可选择「以管理员身份重新启动」后重试。卸载成功后会关闭自动恢复。关闭窗口后，管理器继续驻留系统托盘。点击托盘图标可打开快捷菜单，快速打开主界面、安装补丁、重启应用、切换自动恢复，或退出管理器。
 - **Linux（x64 / ARM64）**：下载或构建便携包（`.tar.xz`），解压后运行 `./gravmate.sh`。已安装 `zenity` 时显示图形菜单（支持检查更新），否则使用终端菜单。
 
 > 从 CLI 切换过来时，如已启用后台监听，请先执行 `gravmate autostart uninstall`。
@@ -283,7 +283,7 @@ packages/
 # 类型检查、构建、单元测试与同步运行时
 npm run typecheck && npm run build && npm test && npm run sync
 
-# 打包 npm 包到 .tmp/npm-dist/gravmate-1.2.0.tgz
+# 打包 npm 包到 .tmp/npm-dist/gravmate-1.2.1.tgz
 npm run pack:cli
 
 # 分别构建 macOS (arm64 / x64) / Windows / Linux 客户端到 .tmp/desktop-dist/
@@ -303,12 +303,16 @@ npm run build:desktop:all
 npm run build:locales
 ```
 
+**macOS 固定签名**：首次在本机运行 `bash packages/desktop/scripts/setup-macos-signing.sh`，在登录钥匙串创建有效期 10 年的自签名证书。之后普通、调试和发布构建均自动复用该证书签署 GravMate 和内置 Node。未配置证书时仍使用临时签名。可通过 `GRAVMATE_MAC_SIGN_IDENTITY` 显式指定 Developer ID 证书指纹，或设置为 `-` 使用临时签名。
+
+首次切换签名后可能需要在「系统设置 → 隐私与安全 → App 管理」重新允许 GravMate。请保留原证书及私钥，同名新证书无法延续身份。自签名适合本机使用，不能替代公开分发所需的 Developer ID 签名和公证。请勿把私钥放入仓库或安装包。
+
 桌面产物位于 `.tmp/desktop-dist/`，均包含 Node.js 运行时和构建好的补丁。
 
-- macOS（Apple 芯片）：`GravMate-1.2.0-macOS-arm64.dmg`
-- macOS（Intel）：`GravMate-1.2.0-macOS-x64.dmg`
-- Windows：`GravMate-1.2.0-Windows-x64-Setup.exe`
-- Linux：`GravMate-1.2.0-Linux-x64.tar.xz` / `GravMate-1.2.0-Linux-arm64.tar.xz`
+- macOS（Apple 芯片）：`GravMate-1.2.1-macOS-arm64.dmg`
+- macOS（Intel）：`GravMate-1.2.1-macOS-x64.dmg`
+- Windows：`GravMate-1.2.1-Windows-x64-Setup.exe`
+- Linux：`GravMate-1.2.1-Linux-x64.tar.xz` / `GravMate-1.2.1-Linux-arm64.tar.xz`
 
 ## 开源协议
 

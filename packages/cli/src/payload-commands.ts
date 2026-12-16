@@ -7,6 +7,13 @@ import { buildMainProcessPayloadLoaderSnippet } from './payload-loader-ipc.ts';
 
 export type PayloadOperation = 'status' | 'update' | 'rollback';
 
+export interface PayloadProgressEvent {
+  phase: 'checking' | 'found' | 'downloading' | 'applying';
+  version?: string;
+  done?: number;
+  total?: number;
+}
+
 interface PatchResult {
   updated: boolean;
   version?: string;
@@ -24,13 +31,21 @@ interface PatchStatus {
 
 interface PayloadService {
   status(): PatchStatus;
-  update(): Promise<PatchResult>;
+  update(onProgress?: (event: PayloadProgressEvent) => void): Promise<PatchResult>;
   rollback(): Promise<PatchResult>;
 }
 
 export async function runPayloadOperation(operation: 'status', appPath?: string): Promise<PatchStatus>;
-export async function runPayloadOperation(operation: 'update' | 'rollback', appPath?: string): Promise<PatchResult>;
-export async function runPayloadOperation(operation: PayloadOperation, appPath?: string): Promise<PatchResult | PatchStatus> {
+export async function runPayloadOperation(
+  operation: 'update' | 'rollback',
+  appPath?: string,
+  onProgress?: (event: PayloadProgressEvent) => void,
+): Promise<PatchResult>;
+export async function runPayloadOperation(
+  operation: PayloadOperation,
+  appPath?: string,
+  onProgress?: (event: PayloadProgressEvent) => void,
+): Promise<PatchResult | PatchStatus> {
   const target = locateAntigravityApp(appPath);
   const installed = readManifest(target.asarPath);
   if (!installed?.loaderVersion && operation !== 'status') {
@@ -58,7 +73,26 @@ export async function runPayloadOperation(operation: PayloadOperation, appPath?:
   }), scope, { filename: 'gravmate-payload-loader.js' });
   const service = scope.__GRAVMATE_PAYLOAD_SERVICE__;
   if (!service) throw new Error('补丁更新器无法启动。');
+  if (operation === 'update') {
+    return await service.update(onProgress);
+  }
   return await service[operation]();
+}
+
+export function formatPayloadProgress(event: PayloadProgressEvent): string {
+  const shortVer = event.version ? event.version.replace(/^\d{4}\./, '') : '';
+  switch (event.phase) {
+    case 'checking':
+      return '检查更新中…';
+    case 'found':
+      return shortVer ? `发现新补丁 ${shortVer}…` : '发现新补丁…';
+    case 'downloading':
+      return event.total && event.total > 0
+        ? `下载中 (${event.done ?? 0}/${event.total})…`
+        : '准备补丁中…';
+    case 'applying':
+      return '校验并应用中…';
+  }
 }
 
 export function formatPayloadResult(result: PatchResult): string {

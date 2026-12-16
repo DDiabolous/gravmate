@@ -155,7 +155,7 @@ Check [GitHub Releases](https://github.com/DDiabolous/gravmate/releases) for pub
 
 - **macOS (Apple silicon / Intel, macOS 13+)**. Open the DMG for your architecture and drag **GravMate** to Applications. Use the menu bar manager to apply or restore the patch, restart Antigravity, enable automatic re-patching, or check for GravMate updates.
   - **macOS permission note**: Modifying `/Applications/Antigravity.app` requires App Management permission. Enable **GravMate** (or your Terminal app when using the CLI) under **System Settings → Privacy & Security → App Management**.
-- **Windows (x64 / ARM64)**. Run Setup.exe, open the manager, and apply the patch. Closing the window keeps the manager in the system tray. Click the tray icon to open the quick menu to open the main window, install the patch, restart Antigravity, toggle recovery, or quit.
+- **Windows (x64 / ARM64)**. Run Setup.exe and save your work in Antigravity before installing or removing the patch. The manager checks write access and prepares the files before closing Antigravity. If prompted, restart GravMate as administrator and retry. Restoring the original files also turns off automatic recovery. Closing the window keeps the manager in the system tray. Click the tray icon to open the quick menu to open the main window, install the patch, restart Antigravity, toggle recovery, or quit.
 - **Linux (x64 / ARM64)**. Download or build and unpack the portable `.tar.xz` archive, then run `./gravmate.sh`. It opens a graphical menu (with update check) if `zenity` is available, or a terminal menu otherwise.
 
 ### Option 2: npm Package
@@ -279,7 +279,7 @@ packages/
 # Typecheck, build, test, and sync runtime
 npm run typecheck && npm run build && npm test && npm run sync
 
-# Pack npm tarball to .tmp/npm-dist/gravmate-1.2.0.tgz
+# Pack npm tarball to .tmp/npm-dist/gravmate-1.2.1.tgz
 npm run pack:cli
 
 # Build macOS (arm64 / x64) / Windows / Linux standalone clients to .tmp/desktop-dist/
@@ -301,10 +301,10 @@ npm run build:locales
 
 Desktop packages are written to `.tmp/desktop-dist/` and include Node.js and the built patch.
 
-- macOS (Apple silicon): `GravMate-1.2.0-macOS-arm64.dmg`
-- macOS (Intel): `GravMate-1.2.0-macOS-x64.dmg`
-- Windows: `GravMate-1.2.0-Windows-x64-Setup.exe`
-- Linux: `GravMate-1.2.0-Linux-x64.tar.xz` / `GravMate-1.2.0-Linux-arm64.tar.xz`
+- macOS (Apple silicon): `GravMate-1.2.1-macOS-arm64.dmg`
+- macOS (Intel): `GravMate-1.2.1-macOS-x64.dmg`
+- Windows: `GravMate-1.2.1-Windows-x64-Setup.exe`
+- Linux: `GravMate-1.2.1-Linux-x64.tar.xz` / `GravMate-1.2.1-Linux-arm64.tar.xz`
 
 ## License
 

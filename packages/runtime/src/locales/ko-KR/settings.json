@@ -579,5 +579,17 @@
   "Device name": "기기 이름",
   "Scan the code to open this device in Remote Control, or": "코드를 스캔하여 원격 제어에서 이 기기를 열거나",
   "Scan the code to open this device in Remote Control, or copy link.": "코드를 스캔하여 원격 제어에서 이 기기를 열거나 링크를 복사하세요.",
-  "Unlock the power of agent swarms.": "에이전트 스웜의 강력한 기능을 잠금 해제하세요."
+  "Unlock the power of agent swarms.": "에이전트 스웜의 강력한 기능을 잠금 해제하세요.",
+  "Side Panel": "사이드 패널",
+  "Floating chat input": "플로팅 채팅 입력창",
+  "Show a floating input bar at the bottom when the side panel is maximized.": "사이드 패널을 최대화할 때 하단에 플로팅 입력 막대를 표시합니다.",
+  "Mcp Tools": "MCP 도구",
+  "Run commands in sandbox; ask before sensitive operations.": "샌드박스에서 명령을 실행하며 민감한 작업 전에는 확인을 요청합니다.",
+  "Browsing data": "탐색 데이터",
+  "Cookies by Site": "사이트별 쿠키",
+  "Cookies the built-in browser stores for each site. Deleting a site's cookies usually signs you out of it. Other site data (local storage, IndexedDB, cache) is cleared only by Browsing data → Clear.": "내장 브라우저가 각 사이트에 대해 저장하는 쿠키입니다. 사이트의 쿠키를 삭제하면 일반적으로 해당 사이트에서 로그아웃됩니다. 기타 사이트 데이터(로컬 스토리지, IndexedDB, 캐시)는 탐색 데이터 → 지우기를 통해서만 삭제됩니다.",
+  "Choose what to clear from the built-in browser. It can't be undone.": "내장 브라우저에서 삭제할 항목을 선택하세요. 이 작업은 실행 취소할 수 없습니다.",
+  "Visited URLs and autocomplete suggestions.": "방문한 URL 및 자동 완성 추천 항목입니다.",
+  "Cookies and other site data": "쿠키 및 기타 사이트 데이터",
+  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "쿠키, 사이트 스토리지 및 캐시입니다. 내장 브라우저의 모든 사이트에서 로그아웃되고 열려 있는 탭이 새로 고쳐집니다."
 }

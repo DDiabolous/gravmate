@@ -519,14 +519,20 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
     }
 
     let inFlight = null;
-    function checkForUpdate(manual = false) {
+    function checkForUpdate(manual = false, onProgress = null) {
       if (process.env.GRAVMATE_DISABLE_PAYLOAD_UPDATE === '1') return Promise.resolve({ updated: false, reason: 'disabled' });
       if (!CFG.publicKeys.length) return Promise.resolve({ updated: false, reason: 'no-trusted-keys' });
+      const emitProgress = (ev) => {
+        if (typeof onProgress === 'function') {
+          try { onProgress(ev); } catch {}
+        }
+      };
       if (inFlight) return manual
-        ? inFlight.then((result) => result.reason === 'already-seen' ? checkForUpdate(true) : result)
+        ? inFlight.then((result) => result.reason === 'already-seen' ? checkForUpdate(true, onProgress) : result)
         : inFlight;
       inFlight = withUpdateLock(async () => {
         try {
+          emitProgress({ phase: 'checking' });
           state = readJson(statePath()) || state;
           const cacheBuster = '?t=' + Date.now();
           const pointerBuf = await fetchFromRoots('payload-latest/latest.json' + cacheBuster, MAX_MANIFEST_BYTES * 2, MANIFEST_TIMEOUT_MS);
@@ -578,6 +584,7 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
           }
           const incompatible = compatReason(manifest);
           if (incompatible) return fail(incompatible);
+          emitProgress({ phase: 'found', version: manifest.payloadVersion });
 
           const target = pathMod.join(versionsDir(), manifest.payloadVersion);
           if (fsMod.existsSync(target)) {
@@ -586,20 +593,38 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
                 !fsMod.readFileSync(pathMod.join(target, 'manifest.json')).equals(manifestBytes)) {
               return fail('version-already-exists');
             }
+            emitProgress({ phase: 'applying', version: manifest.payloadVersion });
           } else {
             // A manual update can re-enable the same signed release after rollback.
             if (alreadySeen) return fail('release-recorded');
             const stagingDir = pathMod.join(versionsDir(), '.staging-' + process.pid + '-' + Date.now());
             fsMod.mkdirSync(stagingDir, { recursive: true });
             try {
+              const reusable = [];
+              const toFetch = [];
               for (const rel of Object.keys(manifest.files)) {
                 const entry = manifest.files[rel];
-                let data = findReusable(rel, entry);
-                if (!data && entry.optionalAsset === true) continue;
-                if (!data) data = await fetchAsset(tag, rel, entry);
-                if (!data || data.length !== entry.size) throw new Error('download-failed:' + rel);
-                writeAtomic(pathMod.join(stagingDir, ...rel.split('/')), data);
+                const data = findReusable(rel, entry);
+                if (data) {
+                  reusable.push({ rel, data });
+                } else if (entry.optionalAsset !== true) {
+                  toFetch.push({ rel, entry });
+                }
               }
+              const total = toFetch.length;
+              let done = 0;
+              emitProgress({ phase: 'downloading', version: manifest.payloadVersion, done, total });
+              for (const item of reusable) {
+                writeAtomic(pathMod.join(stagingDir, ...item.rel.split('/')), item.data);
+              }
+              for (const item of toFetch) {
+                const data = await fetchAsset(tag, item.rel, item.entry);
+                if (!data || data.length !== item.entry.size) throw new Error('download-failed:' + item.rel);
+                writeAtomic(pathMod.join(stagingDir, ...item.rel.split('/')), data);
+                done += 1;
+                emitProgress({ phase: 'downloading', version: manifest.payloadVersion, done, total });
+              }
+              emitProgress({ phase: 'applying', version: manifest.payloadVersion });
               writeAtomic(pathMod.join(stagingDir, 'manifest.json'), manifestBytes);
               writeAtomic(pathMod.join(stagingDir, 'manifest.json.sig'), sigText);
               if (!loadDir(stagingDir)) throw new Error('verify-failed');
@@ -676,7 +701,11 @@ export function buildMainProcessPayloadLoaderSnippet(options: PayloadLoaderSnipp
     }
 
     if (CFG.standalone) {
-      globalThis.__GRAVMATE_PAYLOAD_SERVICE__ = { update: () => checkForUpdate(true), status: statusSnapshot, rollback };
+      globalThis.__GRAVMATE_PAYLOAD_SERVICE__ = {
+        update: (onProgress) => checkForUpdate(true, onProgress),
+        status: statusSnapshot,
+        rollback,
+      };
       return;
     }
 

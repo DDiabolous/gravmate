@@ -291,5 +291,15 @@
   "Raw": "原始碼",
   "Switch to RTL text direction": "切換為從右到左文字方向",
   "Switch to LTR text direction": "切換為從左到右文字方向",
-  "Switch to default text direction": "切換為預設文字方向"
+  "Switch to default text direction": "切換為預設文字方向",
+  "Error Loading Models": "載入模型出錯",
+  "No Model Selected": "未選擇模型",
+  "Welcome to Antigravity": "歡迎使用 Antigravity",
+  "Use enterprise SSO": "使用企業 SSO",
+  "Use this option if your administrator has provided you with a Google Cloud": "如果你的管理員向你提供了 Google Cloud",
+  "Workforce Identity Federation": "員工身份聯合",
+  "Use this option if your administrator has provided you with a Google Cloud Workforce Identity Federation URL": "如果你的管理員向你提供了 Google Cloud 員工身份聯合 URL，請使用此選項",
+  "Workforce Identity Federation URL": "員工身份聯合 URL",
+  "Sign in with SSO": "使用 SSO 登入",
+  "Having trouble? Let us know": "遇到問題？告訴我們"
 }

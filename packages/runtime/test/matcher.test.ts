@@ -162,6 +162,25 @@ describe('TextMatcher (zh-CN)', () => {
       '⌥↩ 输入框为空时，发送队列中的下一条',
     );
     assert.equal(matcher.translate('Network Permissions'), '网络权限');
+    assert.equal(matcher.translate('Error Loading Models'), '加载模型出错');
+    assert.equal(matcher.translate('No Model Selected'), '未选择模型');
+    assert.equal(matcher.translate('Welcome to Antigravity'), '欢迎使用 Antigravity');
+    assert.equal(matcher.translate('Use enterprise SSO'), '使用企业 SSO');
+    assert.equal(matcher.translate('Workforce Identity Federation URL'), '员工身份联合 URL');
+    assert.equal(matcher.translate('Sign in with SSO'), '使用 SSO 登录');
+    assert.equal(matcher.translate('Having trouble? Let us know'), '遇到问题？告诉我们');
+    assert.equal(matcher.translate('Side Panel'), '辅助面板');
+    assert.equal(matcher.translate('Floating chat input'), '悬浮聊天输入框');
+    assert.equal(matcher.translate('Mcp Tools'), 'MCP 工具');
+    assert.equal(
+      matcher.translate('Run commands in sandbox; ask before sensitive operations.'),
+      '在沙箱中运行命令；敏感操作前需先询问。',
+    );
+    assert.equal(matcher.translate('Browsing data'), '浏览数据');
+    assert.equal(matcher.translate('Cookies by Site'), '按网站管理 Cookie');
+    assert.equal(matcher.translate('4 cookies'), '4 个 Cookie');
+    assert.equal(matcher.translate('1 cookie'), '1 个 Cookie');
+    assert.equal(matcher.translate('Cookies and other site data'), 'Cookie 及其他网站数据');
     assert.equal(matcher.translate('Projects (Archived)'), '项目（已归档）');
     assert.equal(matcher.translate('See all (10)'), '查看全部（10）');
     assert.equal(matcher.translate('Last 7 days'), '最近 7 天');

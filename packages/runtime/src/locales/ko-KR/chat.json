@@ -352,5 +352,6 @@
   "Keeps working in this folder. Nothing is copied.": "이 폴더에서 계속 작업합니다. 아무것도 복사되지 않습니다.",
   "Keeps working in this folder.": "이 폴더에서 계속 작업합니다.",
   "Nothing is copied.": "아무것도 복사되지 않습니다.",
-  "Creates a git worktree of this repository, with a working copy of its own.": "이 저장소의 독립된 작업 사본을 가진 Git Worktree를 만듭니다."
+  "Creates a git worktree of this repository, with a working copy of its own.": "이 저장소의 독립된 작업 사본을 가진 Git Worktree를 만듭니다.",
+  "Refresh plan and quota": "플랜 및 할당량 새로고침"
 }

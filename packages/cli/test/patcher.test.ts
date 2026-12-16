@@ -188,10 +188,17 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
         unpack: '*.node',
       });
 
+      const staged = () => fs.readdirSync(tmpRoot).some(name => name.startsWith('app.asar.') && name.endsWith('.tmp'));
+      let prepared = false;
       const applied = await applyPatch({
         appPath: mockAsar,
         runtimeSourcePath: mockRuntime,
+        beforeReplace() {
+          assert.ok(staged());
+          prepared = true;
+        },
       });
+      assert.ok(prepared && !staged());
       assert.deepEqual(applied.patchedFiles, ['dist/main.js', 'dist/preload.js']);
 
       const patchedJs = extractFile(mockAsar, 'dist/preload.js').toString('utf8');
@@ -209,7 +216,21 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
       assert.equal(statusPatched.hasBackup, true);
       assert.equal(statusPatched.runtimeSynced, true);
 
-      restorePatch({ appPath: mockAsar });
+      let disabled = false;
+      const afterRestore = () => {
+        assert.equal(getStatus({ appPath: mockAsar }).isPatched, false);
+        disabled = true;
+      };
+      assert.throws(() => restorePatch({
+        appPath: mockAsar,
+        beforeReplace() { throw new Error('still running'); },
+        afterRestore,
+      }), /still running/);
+      assert.equal(disabled, false);
+      assert.equal(getStatus({ appPath: mockAsar }).isPatched, true);
+      assert.equal(staged(), false);
+      restorePatch({ appPath: mockAsar, beforeReplace() { assert.ok(staged()); }, afterRestore });
+      assert.ok(disabled);
       const restoredJs = extractFile(mockAsar, 'dist/preload.js').toString('utf8');
       assert.equal(restoredJs, originalPreload);
       assert.equal(extractFile(mockAsar, 'dist/main.js').toString('utf8'), originalMain);

@@ -290,5 +290,15 @@
   "Raw": "ソース",
   "Switch to RTL text direction": "右から左のテキスト方向に切り替え",
   "Switch to LTR text direction": "左から右のテキスト方向に切り替え",
-  "Switch to default text direction": "デフォルトのテキスト方向に切り替え"
+  "Switch to default text direction": "デフォルトのテキスト方向に切り替え",
+  "Error Loading Models": "モデルの読み込みエラー",
+  "No Model Selected": "モデルが選択されていません",
+  "Welcome to Antigravity": "Antigravity へようこそ",
+  "Use enterprise SSO": "エンタープライズ SSO を使用",
+  "Use this option if your administrator has provided you with a Google Cloud": "管理者から提供されている場合はこのオプションを使用してください：Google Cloud",
+  "Workforce Identity Federation": "Workforce Identity 連携",
+  "Use this option if your administrator has provided you with a Google Cloud Workforce Identity Federation URL": "管理者から Google Cloud Workforce Identity 連携 URL が提供されている場合は、このオプションを使用してください",
+  "Workforce Identity Federation URL": "Workforce Identity 連携 URL",
+  "Sign in with SSO": "SSO でログイン",
+  "Having trouble? Let us know": "お困りですか？お知らせください"
 }

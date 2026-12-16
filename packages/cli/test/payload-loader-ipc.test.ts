@@ -496,3 +496,54 @@ test('newer baseline takes precedence over stale cached cloud payload and refuse
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('standalone updater emits checking -> found -> downloading -> applying progress phases', async () => {
+  const { home, key, net } = setup();
+  try {
+    process.env.GRAVMATE_HOME_DIR = home;
+    delete process.env.GRAVMATE_DEV_RUNTIME_PATH;
+    delete process.env.GRAVMATE_DISABLE_PAYLOAD_UPDATE;
+    const update = buildPayload(key.privateKeyPem, '2026.12.15.1815', 400, '/* progress */');
+    publish(net, update, 'payload-v2026.12.15.1815');
+
+    const sandbox: Record<string, unknown> = {
+      require: createRequire(import.meta.url),
+      process,
+      Buffer,
+      URL,
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      fetch: async (url: string) => {
+        const body = net.get(url) ?? net.get(url.split('?')[0]!);
+        if (!body) return { ok: false };
+        return { ok: true, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.length) };
+      },
+    };
+    sandbox.globalThis = sandbox;
+    const snippet = buildMainProcessPayloadLoaderSnippet({
+      standalone: true,
+      publicKeys: [key.publicKeyPem],
+      releaseRoots: [ROOT],
+      clientVersion: '1.2.0',
+    });
+    vm.runInNewContext(snippet, sandbox);
+    const service = sandbox.__GRAVMATE_PAYLOAD_SERVICE__ as {
+      update: (onProgress?: (ev: { phase: string; version?: string; done?: number; total?: number }) => void) => Promise<{ updated: boolean }>;
+    };
+    const events: Array<{ phase: string; version?: string; done?: number; total?: number }> = [];
+    const res = await service.update((ev) => events.push(JSON.parse(JSON.stringify(ev))));
+    assert.equal(res.updated, true);
+    assert.deepEqual(events, [
+      { phase: 'checking' },
+      { phase: 'found', version: '2026.12.15.1815' },
+      { phase: 'downloading', version: '2026.12.15.1815', done: 0, total: 2 },
+      { phase: 'downloading', version: '2026.12.15.1815', done: 1, total: 2 },
+      { phase: 'downloading', version: '2026.12.15.1815', done: 2, total: 2 },
+      { phase: 'applying', version: '2026.12.15.1815' },
+    ]);
+  } finally {
+    delete process.env.GRAVMATE_HOME_DIR;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

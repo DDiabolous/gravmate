@@ -84,12 +84,19 @@ html[data-ha-effort-on] ${MODEL_PANEL_SELECTOR} :is([data-testid="model-selector
   order: 1;
 }
 
-/* Hide native "View Usage" and "Google AI Pro Upgrade" footer blocks while keeping native model & effort submenus intact */
+/* Hide native "View Usage" and "Google AI Pro Upgrade" footer blocks and header quota refresh button while keeping native model & effort submenus intact */
 [role="menu"]:has(${MODEL_PANEL_SELECTOR}) > :not(${MODEL_PANEL_SELECTOR}),
 ${MODEL_PANEL_SELECTOR} > [role="separator"],
 ${MODEL_PANEL_SELECTOR} > div:has([data-testid="model-selector-view-usage"]),
 ${MODEL_PANEL_SELECTOR} [data-testid="model-selector-view-usage"],
-${MODEL_PANEL_SELECTOR} [data-ha-hide-footer="true"] {
+${MODEL_PANEL_SELECTOR} [data-ha-hide-footer="true"],
+${MODEL_PANEL_SELECTOR} > div:not([data-testid="model-selector-scroll-container"]):not(.ha-effort) button:not([role="menuitem"]),
+${MODEL_PANEL_SELECTOR} [data-testid*="refresh" i],
+${MODEL_PANEL_SELECTOR} button[aria-label*="Refresh plan" i],
+${MODEL_PANEL_SELECTOR} button[aria-label*="刷新套餐" i],
+${MODEL_PANEL_SELECTOR} button[aria-label*="重新整理方案" i],
+${MODEL_PANEL_SELECTOR} button[aria-label*="プランとクォータ" i],
+${MODEL_PANEL_SELECTOR} button[aria-label*="플랜 및 할당량" i] {
   display: none !important;
 }
 .${ORCH_ICON_CLASS} {

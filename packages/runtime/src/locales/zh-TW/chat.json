@@ -360,5 +360,6 @@
   "Keeps working in this folder. Nothing is copied.": "繼續在此資料夾中工作，不會複製任何檔案。",
   "Keeps working in this folder.": "繼續在此資料夾中工作。",
   "Nothing is copied.": "不會複製任何檔案。",
-  "Creates a git worktree of this repository, with a working copy of its own.": "為此儲存庫建立一個獨立的 Git Worktree 工作複本。"
+  "Creates a git worktree of this repository, with a working copy of its own.": "為此儲存庫建立一個獨立的 Git Worktree 工作複本。",
+  "Refresh plan and quota": "重新整理方案與配額"
 }
