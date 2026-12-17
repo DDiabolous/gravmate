@@ -944,5 +944,16 @@
     "flags": "i",
     "replace": "쿠키 $1개",
     "description": "Cookie count per site"
+  },
+  {
+    "pattern": "^·\\s*Offline$",
+    "replace": "· 오프라인",
+    "description": "Offline status suffix after device name"
+  },
+  {
+    "pattern": "^(.+?)\\s*·\\s*Offline$",
+    "replace": "$1 · 오프라인",
+    "allowCjk": true,
+    "description": "Device name with Offline status"
   }
 ]

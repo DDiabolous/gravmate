@@ -1282,15 +1282,19 @@ export function buildMainProcessUsageIpcSnippet(): string {
   return `
 /* gravmate:usage-ipc:start */
 ;(function __haInstallUsageIpc__() {
-  const summarizeThroughput = (${summarizeThroughput.toString()});
   if (globalThis.__GRAVMATE_USAGE_IPC_INSTALLED__) return;
   globalThis.__GRAVMATE_USAGE_IPC_INSTALLED__ = true;
   try {
     const electronMod = require('electron');
+    if (!electronMod || !electronMod.ipcMain) return;
+
+    // Keep the reader self-contained: the same source runs in a Node worker
+    // and on older hosts that do not provide worker_threads.
+    function createReaders(require) {
+    const summarizeThroughput = (${summarizeThroughput.toString()});
     const fsMod = require('fs');
     const osMod = require('os');
     const pathMod = require('path');
-    if (!electronMod || !electronMod.ipcMain) return;
 
     let DatabaseSync = null;
     try {
@@ -2026,8 +2030,67 @@ export function buildMainProcessUsageIpcSnippet(): string {
       return { rangeDays: days, conversationCount, totalRequests, uncachedTokens, totalTokens, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, cacheHitRate, avgTps, totalCostUsd, cacheDropCount, models, daily, hourly: hourly || undefined, updatedAt: nowMs };
     }
 
-    electronMod.ipcMain.handle('gravmate:get-session-usage', (_event, conversationId) => readUsage(conversationId));
-    electronMod.ipcMain.handle('gravmate:get-global-usage', (_event, rangeDays) => readGlobalUsage(rangeDays));
+    return { session: readUsage, global: readGlobalUsage };
+    }
+
+    function serve(create) {
+      const { parentPort } = require('node:worker_threads');
+      const readers = create(require);
+      parentPort.on('message', ({ key, kind, arg }) => {
+        let value = null;
+        try { value = readers[kind](arg); } catch (_) {}
+        parentPort.postMessage({ key, value });
+      });
+    }
+
+    // A single lazy worker retains both SQLite caches across polls. No chat
+    // content or renderer input is interpolated into its executable source.
+    let worker = null;
+    let fallback = null;
+    const pending = new Map();
+    function useFallback() {
+      if (fallback) return;
+      fallback = createReaders(require);
+      if (worker) worker.terminate();
+      worker = null;
+      for (const { kind, arg, resolve } of pending.values()) {
+        try { resolve(fallback[kind](arg)); } catch (_) { resolve(null); }
+      }
+      pending.clear();
+    }
+    function request(kind, arg) {
+      if (!worker && !fallback) {
+        try {
+          const { Worker } = require('node:worker_threads');
+          worker = new Worker('(' + serve.toString() + ')(' + createReaders.toString() + ')', {
+            eval: true, execArgv: [], name: 'gravmate-usage'
+          });
+          worker.on('message', ({ key, value }) => {
+            const job = pending.get(key);
+            if (!job) return;
+            pending.delete(key);
+            job.resolve(value);
+            if (!pending.size) worker.unref();
+          });
+          worker.once('error', useFallback);
+          worker.once('exit', useFallback);
+        } catch (_) { useFallback(); }
+      }
+      if (fallback) return fallback[kind](arg);
+      const key = kind + ':' + arg;
+      const existing = pending.get(key);
+      if (existing) return existing.promise;
+      let resolve;
+      const promise = new Promise(done => { resolve = done; });
+      pending.set(key, { kind, arg, resolve, promise });
+      worker.ref();
+      worker.postMessage({ key, kind, arg });
+      return promise;
+    }
+    electronMod.ipcMain.handle('gravmate:get-session-usage', (_event, conversationId) =>
+      typeof conversationId === 'string' ? request('session', conversationId) : null);
+    electronMod.ipcMain.handle('gravmate:get-global-usage', (_event, rangeDays) =>
+      request('global', Number(rangeDays)));
   } catch (_) {}
 })();
 /* gravmate:usage-ipc:end */

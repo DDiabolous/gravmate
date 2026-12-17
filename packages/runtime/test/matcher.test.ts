@@ -181,6 +181,13 @@ describe('TextMatcher (zh-CN)', () => {
     assert.equal(matcher.translate('4 cookies'), '4 个 Cookie');
     assert.equal(matcher.translate('1 cookie'), '1 个 Cookie');
     assert.equal(matcher.translate('Cookies and other site data'), 'Cookie 及其他网站数据');
+    assert.equal(matcher.translate('mxzx-noble-signal · Offline'), 'mxzx-noble-signal · 离线');
+    assert.equal(matcher.translate('· Offline'), '· 离线');
+    assert.equal(matcher.translate('Offline'), '离线');
+    assert.equal(
+      matcher.translate('Its projects appear when it reconnects.'),
+      '重新连接后将显示其项目。',
+    );
     assert.equal(matcher.translate('Projects (Archived)'), '项目（已归档）');
     assert.equal(matcher.translate('See all (10)'), '查看全部（10）');
     assert.equal(matcher.translate('Last 7 days'), '最近 7 天');

@@ -634,7 +634,6 @@ export class EffortSlider {
       s.setProperty('letter-spacing', row.letterSpacing);
       s.setProperty('color', row.color);
     }
-    this.sparks.syncColor();
   }
 
   update(config: RuntimeConfig, state: EffortSliderState, onCommit: (index: number) => void) {

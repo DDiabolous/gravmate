@@ -282,5 +282,8 @@
   "Recent Files": "최근 파일",
   "Open in Remote Control": "원격 제어에서 열기",
   "Continue your work from another device with Remote Control. Scan the QR code or open the link below.": "원격 제어를 사용하여 다른 기기에서 작업을 계속하세요. QR 코드를 스캔하거나 아래 링크를 여세요.",
-  "Inspect element to comment": "요소를 검사하여 댓글 달기"
+  "Inspect element to comment": "요소를 검사하여 댓글 달기",
+  "Offline": "오프라인",
+  "Online": "온라인",
+  "Its projects appear when it reconnects.": "다시 연결되면 프로젝트가 표시됩니다."
 }

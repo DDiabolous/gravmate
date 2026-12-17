@@ -15,7 +15,7 @@
   "breakdown.Plugins": "插件",
   "breakdown.Rules": "规则",
   "breakdown.MCP": "MCP",
-  "speed.title": "本轮响应速度",
+  "speed.title": "本轮输出速度",
   "speed.stream": "输出均速",
   "speed.latestOutput": "累计输出",
   "speed.sessionAvg": "响应均速",

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
+import { Worker, type WorkerOptions } from 'node:worker_threads';
 import {
   buildMainProcessUsageIpcSnippet,
   decodeGenerationMetadataBlob,
@@ -100,7 +101,7 @@ function buildGenMetadataBlob(opts: {
 }
 
 describe('Local SQLite conversation usage reader & main-process IPC', () => {
-  it('decodes CortexStepGeneratorMetadata blobs and aggregates turns from SQLite DB', () => {
+  it('decodes CortexStepGeneratorMetadata blobs and aggregates turns from SQLite DB', async () => {
     const req = createRequire(import.meta.url);
     const { DatabaseSync } = req('node:sqlite') as {
       DatabaseSync: new (p: string) => {
@@ -205,10 +206,30 @@ describe('Local SQLite conversation usage reader & main-process IPC', () => {
       assert.equal(usage.turnSummaries[1]?.avgTps, 130);
       assert.equal(usage.turnSummaries[1]?.cacheDropped, false);
 
-      // Sanity check generated main-process IPC snippet is valid JS
-      const snippet = buildMainProcessUsageIpcSnippet();
-      assert.ok(snippet.includes('gravmate:get-session-usage'));
-      new Function(snippet);
+      // Run the generated IPC against the same fixture, without changing the host's database path.
+      const handlers = new Map<string, (event: null, arg: string | number) => Promise<unknown>>();
+      let workerCount = 0;
+      class UsageWorker extends Worker {
+        constructor(source: string, options: WorkerOptions) {
+          super(source, { ...options, env: { ...process.env, ANTIGRAVITY_APP_DATA_DIR: tmpDir } });
+          workerCount++;
+        }
+      }
+      const install = new Function('require', 'globalThis', buildMainProcessUsageIpcSnippet());
+      install((name: string) => {
+        if (name === 'electron') return { ipcMain: { handle: handlers.set.bind(handlers) } };
+        if (name === 'node:worker_threads') return { Worker: UsageWorker };
+        throw new Error('SQLite reads should stay off the main thread');
+      }, {});
+      const session = handlers.get('gravmate:get-session-usage')!;
+      const first = session(null, convId);
+      assert.ok(first instanceof Promise);
+      assert.equal(session(null, convId), first);
+      const globalUsage = handlers.get('gravmate:get-global-usage')!(null, 7);
+      assert.deepEqual(await first, usage);
+      assert.equal((await globalUsage as { totalRequests: number }).totalRequests, 2);
+      assert.equal(await session(null, '../invalid'), null);
+      assert.equal(workerCount, 1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

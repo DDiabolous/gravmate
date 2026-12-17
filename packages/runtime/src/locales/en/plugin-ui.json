@@ -15,7 +15,7 @@
   "breakdown.Plugins": "Plugins",
   "breakdown.Rules": "Rules",
   "breakdown.MCP": "MCP",
-  "speed.title": "Turn response speed",
+  "speed.title": "Turn output speed",
   "speed.stream": "Session output avg",
   "speed.latestOutput": "Session total output",
   "speed.sessionAvg": "Session response avg",

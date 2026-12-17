@@ -173,6 +173,33 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.calls),[
     'Opus-Low','Opus-High','Opus-Medium','Neon-Medium','Neon-XHigh','Solo-Low','native:other',
   ]);
+  // Close before the sizing frame and deliver failed snapshots from old opens
+  // after the final mount. Only the live menu should handle the next click.
+  await page.evaluate(async () => {
+    const exec = window.__GRAVMATE_EXEC_MAIN_WORLD__;
+    const pending = [];
+    window.__GRAVMATE_EXEC_MAIN_WORLD__ = code => code.includes('.getSnapshot(')
+      ? new Promise(resolve => pending.push(resolve)) : exec(code);
+    const menu = document.querySelector('[role=menu]');
+    for (let i = 0; i < 10; i++) {
+      menu.append(window.originalPanel);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      window.originalPanel.remove();
+      await Promise.resolve();
+    }
+    window.__GRAVMATE_EXEC_MAIN_WORLD__ = exec;
+    menu.append(window.originalPanel);
+    await Promise.resolve();
+    if (pending.length !== 10) throw Error('missing bridge requests');
+    pending.reverse().forEach(resolve => resolve(null));
+  });
+  await page.waitForSelector('[data-ha-menu-sized] .ha-effort', {timeout:2000});
+  assert.equal(await range.count(), 1);
+  const beforeRapidSelection = await page.evaluate(() => window.calls.length);
+  await page.click('#opus');
+  assert.deepEqual(await page.evaluate(n => window.calls.slice(n), beforeRapidSelection), ['Opus-Low']);
+  await page.click('#solo');
+  await detachPanel();
   // Reopen without a native effort hint. The previous choice should survive.
   await page.evaluate(async () => {
     window.originalPanel.querySelector('#neon span:nth-child(2)').remove();
@@ -281,6 +308,63 @@ try {
   await page.click('#other');
   assert.equal(await range.isDisabled(),false);
   assert.equal(await range.inputValue(),'3');
+  // A previous menu pick (Neon High) must not mask Carbon Medium in Settings.
+  await detachPanel();
+  await page.evaluate(() => {
+    const panel = window.originalPanel;
+    const owner = panel.__reactFiber$fixture.return.memoizedProps;
+    owner.selectedModel = owner.modelOptions.find(m => m.modelId === 'orchestrator');
+    owner.orchestratorPick.model = 3;
+    const provider = panel.querySelector('#other').__reactFiber$fixture.return;
+    const ctx = provider.memoizedProps.value;
+    ctx.orchestratorPick = owner.orchestratorPick;
+    ctx.orchestratorPlanners.push(...['Low','Medium','High'].map((level,i) => ({
+      modelId:'carbon-'+level, label:'Gemini 4 Carbon ('+level+')', value:10+i,
+    })));
+    const prefs = window.prefs = {orchestratorModel:11, orchestratorExecutorModel:99};
+    const listeners = new Set();
+    window.prefWrites = [];
+    window.changePref = value => {
+      prefs.orchestratorModel = value;
+      for (const notify of listeners) notify();
+    };
+    const settings = {
+      getPrefValue(key) { return prefs[key]; },
+      async setPrefValue(key, value) {
+        window.prefWrites.push([key,value]);
+        await new Promise(resolve => setTimeout(resolve, value === 10 ? 60 : 5));
+        window.changePref(value);
+      },
+    };
+    provider.return = {tag:10,memoizedProps:{value:{
+      getState:() => settings, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    }}};
+    document.querySelector('[role=menu]').append(panel);
+  });
+  await page.waitForSelector('.ha-effort[data-selected="carbon-Medium"]',{timeout:2000});
+  assert.equal(await page.getByTestId('model-selector-orchestrator-model').getAttribute('data-ha-orch-label'), 'Gemini 4 Carbon');
+  assert.equal(await range.inputValue(),'1');
+  assert.equal(await page.evaluate(() => window.calls.at(-1)), 'planner:0');
+  assert.deepEqual(await page.evaluate(() => window.prefWrites), []);
+  await range.press('Home');
+  await range.press('End');
+  await page.waitForFunction(() => window.prefs.orchestratorModel === 12, null, {timeout:2000});
+  assert.deepEqual(await page.evaluate(() => window.prefWrites), [['orchestratorModel',10],['orchestratorModel',12]]);
+  assert.equal(await page.evaluate(() => window.prefs.orchestratorExecutorModel), 99);
+  await page.evaluate(() => window.changePref(2));
+  await page.waitForSelector('.ha-effort[data-selected="Neon-Medium"]',{timeout:2000});
+  assert.equal(await range.inputValue(),'1');
+  await detachPanel();
+  await page.evaluate(async () => {
+    window.changePref(10);
+    document.querySelector('[role=menu]').append(window.originalPanel);
+    await Promise.resolve();
+    if (window.originalPanel.querySelector('.ha-effort[data-selected="Neon-Medium"]')) {
+      throw Error('stale planner rendered after a settings change');
+    }
+  });
+  await page.waitForSelector('.ha-effort[data-selected="carbon-Low"]',{timeout:2000});
+  assert.equal(await range.inputValue(),'0');
   // Flat multi-Orchestrator rows ("协调智能体（Neon）") also move to bottom and keep the menu open on click.
   await page.evaluate(() => {
     const flat = { label: 'Orchestrator (Neon)', modelId: 'orch-neon' };

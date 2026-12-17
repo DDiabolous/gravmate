@@ -52,6 +52,99 @@ const COMPOSER_SELECTOR =
   '[aria-label="Message input"][contenteditable="true"], [aria-label="Message input"] [contenteditable="true"], textarea[aria-label="Message input"], [data-testid="message-input"][contenteditable="true"], [data-testid="message-input"] [contenteditable="true"], textarea[data-testid="message-input"]';
 const STOP_LABEL_RE = /stop|cancel|停止|取消|중지/i;
 const OVERLAY_STYLE_ID = 'ha-account-switch-overlay-style';
+const AUX_SIDEBAR_TOGGLE_SELECTOR = '[data-testid="toggle-aux-sidebar"]';
+const RESTORE_AUX_CLOSED_KEY = 'ha_switch_restore_aux_closed';
+const RESTORE_AUX_TTL_MS = 45_000;
+
+function getAuxSidebarToggle(): HTMLButtonElement | null {
+  if (typeof document === 'undefined') return null;
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(AUX_SIDEBAR_TOGGLE_SELECTOR)) {
+    if (isVisibleWorkspaceElement(btn)) return btn;
+  }
+  return null;
+}
+
+function isAuxSidebarOpen(btn: HTMLButtonElement | null = getAuxSidebarToggle()): boolean | null {
+  if (!btn || !btn.isConnected) return null;
+  const pressed = btn.getAttribute('aria-pressed');
+  if (pressed === 'true') return true;
+  if (pressed === 'false') return false;
+  const expanded = btn.getAttribute('aria-expanded');
+  if (expanded === 'true') return true;
+  if (expanded === 'false') return false;
+  const dataState = btn.getAttribute('data-state');
+  if (dataState === 'open' || dataState === 'on') return true;
+  if (dataState === 'closed' || dataState === 'off') return false;
+
+  const rect = btn.getBoundingClientRect();
+  if (rect.width <= 0 || typeof window === 'undefined') return null;
+  // When the right aux pane is visible, the toggle sits at the left of that pane (~>=180px from window right edge).
+  return window.innerWidth - rect.right >= 180;
+}
+
+function markRestoreAuxClosed(shouldClose: boolean): void {
+  try {
+    if (shouldClose) sessionStorage.setItem(RESTORE_AUX_CLOSED_KEY, String(Date.now()));
+    else sessionStorage.removeItem(RESTORE_AUX_CLOSED_KEY);
+  } catch {
+    // Ignore storage failures in restricted contexts.
+  }
+}
+
+function hasPendingRestoreAuxClosed(): boolean {
+  try {
+    const raw = sessionStorage.getItem(RESTORE_AUX_CLOSED_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    if (!Number.isFinite(ts) || Date.now() - ts > RESTORE_AUX_TTL_MS) {
+      sessionStorage.removeItem(RESTORE_AUX_CLOSED_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let closingAuxPromise: Promise<boolean> | null = null;
+
+async function closeAuxSidebarOnce(): Promise<boolean> {
+  if (closingAuxPromise) return closingAuxPromise;
+  closingAuxPromise = (async () => {
+    const btn = getAuxSidebarToggle();
+    if (!btn || btn.disabled || isAuxSidebarOpen(btn) !== true) return false;
+    btn.click();
+    await new Promise<void>((resolve) => setTimeout(resolve, 180));
+    if (isAuxSidebarOpen() === false) {
+      markRestoreAuxClosed(false);
+      return true;
+    }
+    return false;
+  })().finally(() => {
+    closingAuxPromise = null;
+  });
+  return closingAuxPromise;
+}
+
+async function restoreAuxSidebarIfNeeded(watchMs = 2400): Promise<void> {
+  if (!hasPendingRestoreAuxClosed()) return;
+  const deadline = Date.now() + watchMs;
+  let clicked = false;
+  while (Date.now() <= deadline && hasPendingRestoreAuxClosed()) {
+    const btn = getAuxSidebarToggle();
+    const open = isAuxSidebarOpen(btn);
+    if (open === true && !clicked && btn && !btn.disabled) {
+      clicked = true;
+      if (await closeAuxSidebarOnce()) return;
+    } else if (clicked && open === false) {
+      markRestoreAuxClosed(false);
+      return;
+    }
+    if (Date.now() >= deadline) break;
+    await new Promise<void>((resolve) => setTimeout(resolve, 200));
+  }
+  markRestoreAuxClosed(false);
+}
 function showSwitchOverlay(target?: ManagedAccountMeta, tint?: string): void {
   if (typeof document === 'undefined' || !document.body) return;
   if (!document.getElementById(OVERLAY_STYLE_ID)) {
@@ -121,6 +214,10 @@ export async function resumeAccountSwitchOverlay(): Promise<void> {
       const ready = shellReady && snapshot?.serviceReady === true &&
         snapshot.user?.email.trim().toLowerCase() === pending.email;
       if (ready && stable) {
+        if (hasPendingRestoreAuxClosed()) {
+          const closed = await closeAuxSidebarOnce();
+          if (!closed) void restoreAuxSidebarIfNeeded(1800);
+        }
         await invoke('gravmate:accounts-switch-overlay-ready', pending);
         return;
       }
@@ -441,6 +538,8 @@ class AccountManagerController {
     const target = this.cachedIndex.accounts.find((a) => a.id === accountId);
     const prevRoute = location.pathname;
     const prevDraft = readDraft(getComposer());
+    const auxWasClosed = isAuxSidebarOpen() === false;
+    markRestoreAuxClosed(auxWasClosed);
 
     this.switching = true;
     this.switchingAccountId = accountId;
@@ -469,6 +568,7 @@ class AccountManagerController {
       };
       if (res?.index) this.cachedIndex = res.index;
       if (!res?.ok) {
+        markRestoreAuxClosed(false);
         return { ok: false, busy: res?.busy, error: res?.error || 'Hot switch failed' };
       }
 
@@ -517,10 +617,21 @@ class AccountManagerController {
         }
       }
 
+      if (hasPendingRestoreAuxClosed()) {
+        const closed = await closeAuxSidebarOnce();
+        if (!closed && !nativeOverlay) {
+          void restoreAuxSidebarIfNeeded(2400);
+        }
+      }
+
       this.emitChange({ switchedAccount: res.account ?? target });
-      if (nativeOverlay) void resumeAccountSwitchOverlay();
+      if (nativeOverlay) {
+        void resumeAccountSwitchOverlay();
+        void restoreAuxSidebarIfNeeded(2400);
+      }
       return { ok: true, account: res.account ?? target };
     } catch (err) {
+      markRestoreAuxClosed(false);
       return { ok: false, error: String(err) };
     } finally {
       this.switching = false;

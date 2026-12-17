@@ -1,3 +1,4 @@
+import { SETTINGS_DIALOG_SELECTOR, touchesDialog } from './settings-dialog.ts';
 import { getLocaleBundle } from '../locales/index.ts';
 import { formatPluginText, resolvePluginLocale, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
@@ -27,7 +28,6 @@ const QUOTA_HEADINGS = [
 ];
 const QUOTA_SECTION_SELECTOR = '[data-testid="models-quota-section"]';
 const MODELS_CONTENT_HEADINGS = ['Plan', 'Model Credits'];
-const SETTINGS_DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [aria-modal="true"]';
 const PAGE_BOUNDARY_SELECTOR = '[role="tabpanel"], [role="menu"], [role="tooltip"], [popover], [data-state][data-side]';
 const TEXT_SELECTOR = 'h1, h2, h3, h4, [role="heading"], p, div, span';
 const LAYOUT_ATTR = 'data-ha-usage-layout';
@@ -579,7 +579,9 @@ export class SettingsUsageInjector {
 
   public start(): void {
     this.ensureStyle();
-    this.observer = new MutationObserver(() => this.scheduleSync());
+    this.observer = new MutationObserver(records => {
+      if (records.some(touchesDialog)) this.scheduleSync();
+    });
     this.observeBody();
     document.addEventListener('click', this.handleUnifiedRefreshClick, { passive: true, capture: true });
     this.scheduleSync();
@@ -604,7 +606,8 @@ export class SettingsUsageInjector {
       childList: true,
       subtree: true,
       characterData: true,
-      attributeFilter: ['hidden', 'aria-hidden', 'open'],
+      attributeOldValue: true,
+      attributeFilter: ['hidden', 'aria-hidden', 'open', 'role', 'aria-modal'],
     });
   }
 

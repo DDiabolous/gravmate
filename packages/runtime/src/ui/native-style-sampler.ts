@@ -315,8 +315,9 @@ interface NativeMenuSpacing {
   itemPadding: string;
 }
 
-function readMenuSpacing(): NativeMenuSpacing | null {
-  for (const panel of document.querySelectorAll<HTMLElement>(SPACING_SOURCE_SELECTOR)) {
+function readMenuSpacing(panels: Iterable<HTMLElement>): NativeMenuSpacing | null {
+  for (const panel of panels) {
+    if (!panel.isConnected) continue;
     if (isHaElement(panel) || !panel.checkVisibility({ visibilityProperty: true })) continue;
     const isModelMenu = panel.matches(MODEL_MENU_PANEL_SELECTOR);
     const surface = isModelMenu ? panel.closest<HTMLElement>('[role="menu"]') : panel;
@@ -410,26 +411,29 @@ class NativeStyleSampler {
   }
 
   private observeMenuSpacing(): void {
-    let scheduled = false;
-    const schedule = () => {
-      if (scheduled) return;
-      scheduled = true;
-      requestAnimationFrame(() => {
-        scheduled = false;
-        const spacing = readMenuSpacing();
+    const pending = new Set<HTMLElement>();
+    const schedule = (panel: HTMLElement) => {
+      if (pending.size === 0) requestAnimationFrame(() => {
+        const spacing = readMenuSpacing(pending);
+        pending.clear();
         if (spacing) this.sampledMenuSpacing[this.getCurrentScheme()] = spacing;
       });
+      pending.add(panel);
     };
-    const observer = new MutationObserver((records) => {
-      const changed = records.some(({ target, addedNodes }) => addedNodes.length > 0 && (
-        (target instanceof Element && Boolean(target.closest(SPACING_SOURCE_SELECTOR))) ||
-        Array.from(addedNodes).some((node) => node instanceof Element &&
-          (node.matches(SPACING_SOURCE_SELECTOR) || node.querySelector(SPACING_SOURCE_SELECTOR)))
-      ));
-      if (changed) schedule();
+    const observer = new MutationObserver(records => {
+      for (const { target, addedNodes } of records) {
+        if (!addedNodes.length) continue;
+        const panel = target instanceof Element && target.closest<HTMLElement>(SPACING_SOURCE_SELECTOR);
+        if (panel) { schedule(panel); continue; }
+        for (const node of addedNodes) {
+          if (!(node instanceof HTMLElement)) continue;
+          if (node.matches(SPACING_SOURCE_SELECTOR)) schedule(node);
+          else node.querySelectorAll<HTMLElement>(SPACING_SOURCE_SELECTOR).forEach(schedule);
+        }
+      }
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    schedule();
+    document.querySelectorAll<HTMLElement>(SPACING_SOURCE_SELECTOR).forEach(schedule);
   }
 
   private observeContextPopover(): void {

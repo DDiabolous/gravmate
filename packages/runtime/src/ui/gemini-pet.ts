@@ -1,3 +1,4 @@
+import { composerEditors } from './composer-elements.ts';
 import { getGeminiPetAssets } from '../assets/gemini-asset-reader.ts';
 import { formatPluginText, PLUGIN_UI_LOCALES, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
@@ -1243,9 +1244,7 @@ export class GeminiPetCompanion {
   }
 
   private findComposerContainer(): HTMLElement | null {
-    const editors = document.querySelectorAll<HTMLElement>(
-      '[contenteditable="true"][role="textbox"], [contenteditable="true"], textarea',
-    );
+    const editors = composerEditors();
     let bestEditor: HTMLElement | null = null;
     let bestBottom = -1;
     for (const el of editors) {
@@ -1705,9 +1704,7 @@ export class GeminiPetCompanion {
     maxX: number;
     edgeOpacity: number;
   } | null {
-    const card = document.querySelector<HTMLElement>(
-      '#ha-settings-appearance-section [data-ha-pet-perch="true"]',
-    );
+    const card = document.getElementById('ha-settings-appearance-section')?.querySelector<HTMLElement>('[data-ha-pet-perch="true"]');
     if (!card || !card.isConnected) return null;
     if (typeof card.checkVisibility === 'function' && !card.checkVisibility({ visibilityProperty: true })) {
       return null;

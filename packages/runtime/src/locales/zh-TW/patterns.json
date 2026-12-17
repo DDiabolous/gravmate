@@ -972,5 +972,16 @@
     "flags": "i",
     "replace": "$1 個 Cookie",
     "description": "Cookie count per site"
+  },
+  {
+    "pattern": "^·\\s*Offline$",
+    "replace": "· 離線",
+    "description": "Offline status suffix after device name"
+  },
+  {
+    "pattern": "^(.+?)\\s*·\\s*Offline$",
+    "replace": "$1 · 離線",
+    "allowCjk": true,
+    "description": "Device name with Offline status"
   }
 ]

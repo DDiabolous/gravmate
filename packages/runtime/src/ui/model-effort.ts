@@ -72,10 +72,11 @@ export const effortCss = `
 [data-ha-orchestrator] > span:last-child:not(:first-child).shrink-0 { display:none!important }
 [data-ha-orchestrator] > :nth-last-child(2):not(:first-child) { display:inline-flex!important }
 [data-ha-orchestrator] [data-testid="model-selector-orchestrator-model"][data-ha-orch-label] {
-  display:inline-flex!important; align-items:center; font-size:0!important; line-height:0!important;
+  display:inline-flex!important; align-items:center; overflow:visible!important; flex-shrink:0!important; white-space:nowrap!important; font-size:0!important; line-height:0!important;
 }
 [data-ha-orchestrator] [data-testid="model-selector-orchestrator-model"][data-ha-orch-label]::after {
   content:attr(data-ha-orch-label);
+  white-space:nowrap;
   font-size:var(--ha-orch-fs, 12px);
   line-height:var(--ha-orch-lh, 16px);
 }
@@ -120,18 +121,26 @@ ${sliderCss}`;
 // Last good snapshot: lets the next open render the final layout on its very first frame.
 let cachedSnapshot: MainWorldSnapshot | null = null;
 
-const EFFORT_WORDS = Array.from(new Set([
-  'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'maximum', '极高', '超高', '超高い',
-  ...Object.values(PLUGIN_UI_LOCALES).flatMap(dict =>
-    ['minimal', 'low', 'medium', 'high', 'max'].map(k => dict['effort.' + k]).filter(Boolean) as string[],
-  ),
-])).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const effortTokens = new Map<Variant['effort'], Set<string>>();
+for (const level of ['minimal', 'low', 'medium', 'high', 'max'] as const) {
+  const tokens = new Set<string>([level]);
+  for (const dict of Object.values(PLUGIN_UI_LOCALES)) {
+    const label = dict['effort.' + level];
+    if (label) tokens.add(label.toLowerCase());
+  }
+  if (level === 'max') {
+    for (const alias of ['xhigh', 'maximum', '极高', '超高', '超高い']) tokens.add(alias);
+  }
+  effortTokens.set(level, tokens);
+}
+const EFFORT_WORDS = Array.from(effortTokens.values()).flatMap(tokens => [...tokens])
+  .sort((a, b) => b.length - a.length)
+  .map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 const TRAILING_EFFORT_RE = new RegExp(`(?:\\s*\\((?:${EFFORT_WORDS})\\)|\\s+(?:${EFFORT_WORDS}))$`, 'i');
 
 function matchesEffort(text: string, v: Variant) {
   const token = text.trim().replace(/^\((.*)\)$/, '$1').toLowerCase();
-  return token === v.effort || (v.effort === 'max' && /^(xhigh|maximum|极高|超高|超高い)$/.test(token))
-    || Object.values(PLUGIN_UI_LOCALES).some(dict => dict['effort.' + v.effort]?.toLowerCase() === token);
+  return effortTokens.get(v.effort)?.has(token) ?? false;
 }
 
 export class ModelEffort {
@@ -144,20 +153,62 @@ export class ModelEffort {
   private themed = false;
   private locale = '';
   private failed = false;
+  private sizingFrame = 0;
+  private lastWidth?: { key: string; width: number };
   private revision = 0;
   private planners?: MainWorldSnapshot['planners'];
+  private optimisticPlannerId = '';
+
+  constructor() {
+    window.addEventListener('gravmate:planner-preference', () => {
+      // A closed menu cannot refresh yet. Do not paint the previous planner
+      // or allow a slider commit against the old family when it reopens.
+      if (!this.panel?.isConnected && cachedSnapshot?.planners) cachedSnapshot = null;
+    });
+  }
+
+  private matchTriggerEffort(f: Family): Variant | undefined {
+    if (!this.planners?.active) return undefined;
+    const text = (document.querySelector<HTMLElement>('[data-testid="model-selector-trigger"]')?.textContent || '').trim();
+    if (!text) return undefined;
+    const m = TRAILING_EFFORT_RE.exec(text);
+    return m ? f.variants.find(v => matchesEffort(m[0], v)) : undefined;
+  }
 
   private plannerChoice(f: Family) {
     const saved = read('planner.' + f.familyKey);
-    return f.variants.find(v => v.modelId === this.planners?.selected)
+    if (this.planners?.followsSettings) return f.variants.find(v => v.modelId === this.planners?.selected);
+    return (this.optimisticPlannerId ? f.variants.find(v => v.modelId === this.optimisticPlannerId) : undefined)
+      ?? this.matchTriggerEffort(f)
+      ?? f.variants.find(v => v.modelId === this.planners?.selected)
       ?? f.variants.find(v => v.modelId === saved)
       ?? f.variants.find(v => v.effort === 'medium') ?? f.variants[0]!;
   }
 
-  private currentPlanner() {
+  private currentPlanner(panel?: HTMLElement | null) {
     const planners = this.planners;
-    return planners?.families.find(f => f.variants.some(v => v.modelId === planners.selected))
-      ?? planners?.families[0];
+    if (!planners) return undefined;
+    if (planners.followsSettings) return planners.families.find(f => f.variants.some(v => v.modelId === planners.selected));
+    const orchText = panel?.querySelector<HTMLElement>('[data-testid="model-selector-orchestrator-model"]')?.textContent;
+    const triggerText = planners.active
+      ? document.querySelector<HTMLElement>('[data-testid="model-selector-trigger"]')?.textContent
+      : undefined;
+    for (const raw of [orchText, triggerText]) {
+      const clean = (raw || '').trim().replace(TRAILING_EFFORT_RE, '').trim().toLowerCase();
+      if (!clean) continue;
+      const exact = planners.families.find(f => f.familyKey === clean);
+      if (exact) return exact;
+      // Match longest familyKey contained in trigger/row text (e.g. "协调智能体 Gemini 4 Carbon")
+      let best: Family | undefined;
+      for (const f of planners.families) {
+        if (clean.includes(f.familyKey) && (!best || f.familyKey.length > best.familyKey.length)) {
+          best = f;
+        }
+      }
+      if (best) return best;
+    }
+    return planners.families.find(f => f.variants.some(v => v.modelId === planners.selected))
+      ?? planners.families[0];
   }
 
   /** Native element whose typography the injected UI should mirror. */
@@ -167,25 +218,32 @@ export class ModelEffort {
       ?? row ?? panel.querySelector<HTMLElement>('[role="menuitem"]') ?? panel;
   }
 
-  private hideOrchestratorEffort(row: HTMLElement) {
+  private hideOrchestratorEffort(row: HTMLElement, panel?: HTMLElement | null) {
     const variants = this.planners?.families.flatMap(f => f.variants) ?? [];
     for (const el of row.querySelectorAll('span,div')) {
       el.toggleAttribute('data-ha-effort-hide', !el.childElementCount && variants.some(v => matchesEffort(el.textContent || '', v)));
     }
     const modelEl = row.querySelector<HTMLElement>('[data-testid="model-selector-orchestrator-model"]');
     if (!modelEl) return;
-    const planner = this.currentPlanner();
-    const cleanLabel = planner?.variants[0]?.label.slice(0, planner.familyKey.length).trim()
-      || (modelEl.textContent || '').trim().replace(TRAILING_EFFORT_RE, '').trim();
-    if (!modelEl.hasAttribute('data-ha-orch-label')) {
+    const domClean = (modelEl.textContent || '').trim().replace(TRAILING_EFFORT_RE, '').trim();
+    const planner = this.currentPlanner(panel);
+    const plannerLabel = planner?.variants[0]?.label.slice(0, planner.familyKey.length).trim() || '';
+    const cleanLabel = this.planners?.followsSettings && plannerLabel ? plannerLabel : domClean || plannerLabel;
+    const prevLabel = modelEl.getAttribute('data-ha-orch-label');
+    if (!prevLabel) {
       const cs = getComputedStyle(modelEl);
       modelEl.style.setProperty('--ha-orch-fs', cs.fontSize);
       modelEl.style.setProperty('--ha-orch-lh', cs.lineHeight);
     }
-    if (cleanLabel) modelEl.setAttribute('data-ha-orch-label', cleanLabel);
+    if (cleanLabel && prevLabel !== cleanLabel) {
+      modelEl.setAttribute('data-ha-orch-label', cleanLabel);
+      if (prevLabel) panel?.removeAttribute('data-ha-menu-sized');
+    }
   }
 
   private clear() {
+    if (this.sizingFrame) cancelAnimationFrame(this.sizingFrame);
+    this.sizingFrame = 0;
     this.panel?.querySelectorAll<HTMLElement>('[data-ha-orch-label]').forEach(el => {
       el.removeAttribute('data-ha-orch-label');
       el.style.removeProperty('--ha-orch-fs');
@@ -195,6 +253,7 @@ export class ModelEffort {
     this.panel?.style.removeProperty('--ha-menu-width');
     this.panel?.querySelector(plannerRow)?.removeAttribute('data-ha-orchestrator');
     this.planners = undefined;
+    this.optimisticPlannerId = '';
     this.flatModels = [];
     this.panel?.querySelectorAll('[data-ha-family],[data-ha-effort-hide],[data-ha-selected],[data-ha-orch-item],[data-ha-orch-model]').forEach(el => {
       el.removeAttribute('data-ha-family');
@@ -208,9 +267,9 @@ export class ModelEffort {
     this.themed = false;
   }
 
-  sync(panel: HTMLElement | null, config: RuntimeConfig, deferSizing = false) {
+  sync(panel: HTMLElement | null, config: RuntimeConfig) {
     if (panel === this.panel && this.locale === config.locale) {
-      if (panel && !this.failed && this.families.length) this.render(panel, config, deferSizing);
+      if (panel && !this.failed && this.families.length) this.render(panel, config);
       return;
     }
     this.controller.abort();
@@ -223,7 +282,7 @@ export class ModelEffort {
     this.controller = new AbortController();
     const { signal } = this.controller;
     let listening = false;
-    const hydrate = (snapshot: MainWorldSnapshot | null, defer = false): boolean => {
+    const hydrate = (snapshot: MainWorldSnapshot | null): boolean => {
       if (!snapshot?.canSelectModel || signal.aborted || !panel.isConnected) return false;
       this.planners = snapshot.planners;
       this.families = snapshot.modelFamilies.filter(f => f.variants.every(v => v.modelId));
@@ -233,7 +292,7 @@ export class ModelEffort {
         ?? variants.find(v => v.label === snapshot.selectedModelLabel)?.modelId
         ?? this.flatModels.find(m => m.modelId === snapshot.selectedModelId)?.modelId
         ?? this.flatModels.find(m => m.label === snapshot.selectedModelLabel)?.modelId ?? '';
-      this.render(panel, config, defer);
+      this.render(panel, config);
       if (!listening) {
         listening = true;
         this.listen(panel, config, signal);
@@ -241,17 +300,28 @@ export class ModelEffort {
       return true;
     };
     // Paint the final layout immediately from the previous snapshot, then refresh quietly.
-    if (!hydrate(cachedSnapshot, deferSizing)) {
+    if (!hydrate(cachedSnapshot)) {
       // Reserve the real track and badge before the first asynchronous bridge reply.
       const slider = this.slider = new EffortSlider();
       slider.el.setAttribute('aria-busy', 'true');
       panel.append(slider.el);
       slider.update(config, { labels: [], index: 0, disabled: true }, () => {});
     }
-    const revision = this.revision;
-    void fetchMainWorldSnapshot(false, false).then(snapshot => {
+    let latestRequest = 0;
+    const refresh = async () => {
+      const request = ++latestRequest;
+      const revision = this.revision;
+      const previous = cachedSnapshot;
+      const snapshot = await fetchMainWorldSnapshot(false, false, true);
       // A user choice made meanwhile is fresher than this snapshot.
-      if (signal.aborted || revision !== this.revision) return;
+      if (signal.aborted || revision !== this.revision || request !== latestRequest) return;
+      // Families are derived from rawModels. Keep the mounted rows and slider
+      // when the fresh bridge reply confirms the optimistic render.
+      if (previous && snapshot?.canSelectModel &&
+          previous.selectedModelId === snapshot.selectedModelId &&
+          previous.selectedModelLabel === snapshot.selectedModelLabel &&
+          JSON.stringify(previous.rawModels) === JSON.stringify(snapshot.rawModels) &&
+          JSON.stringify(previous.planners) === JSON.stringify(snapshot.planners)) return;
       if (snapshot?.canSelectModel) cachedSnapshot = snapshot;
       if (!hydrate(snapshot)) {
         cachedSnapshot = null;
@@ -260,7 +330,9 @@ export class ModelEffort {
         this.controller.abort();
         this.clear();
       }
-    });
+    };
+    window.addEventListener('gravmate:planner-preference', refresh, { signal });
+    void refresh();
   }
 
   private listen(panel: HTMLElement, config: RuntimeConfig, signal: AbortSignal) {
@@ -351,6 +423,7 @@ export class ModelEffort {
   }
 
   private choosePlannerEffort(v: Variant, panel: HTMLElement, config: RuntimeConfig) {
+    this.optimisticPlannerId = v.modelId;
     if (this.planners) {
       if (this.planners.active && this.planners.selected === v.modelId) return;
       this.planners.selected = v.modelId;
@@ -365,7 +438,9 @@ export class ModelEffort {
     }
     this.render(panel, config);
     void applyMainWorldModelById(v.modelId, true).then(result => {
-      if (signal.aborted || revision !== this.revision) return;
+      if (revision !== this.revision) return;
+      if (!result.ok) cachedSnapshot = null;
+      if (signal.aborted) return;
       if (!result.ok) {
         this.failed = true;
         this.controller.abort();
@@ -378,6 +453,7 @@ export class ModelEffort {
   }
 
   private choose(v: Variant, panel: HTMLElement, config: RuntimeConfig) {
+    this.optimisticPlannerId = '';
     if (this.planners) this.planners.active = false;
     const revision = ++this.revision;
     const { signal } = this.controller;
@@ -474,7 +550,7 @@ export class ModelEffort {
     return Math.min(maxNeeded, maxCap);
   }
 
-  private render(panel: HTMLElement, config: RuntimeConfig, deferSizing = false) {
+  private render(panel: HTMLElement, config: RuntimeConfig) {
     let active: Family | undefined;
     const planning = Boolean(this.planners?.active);
     for (const row of panel.querySelectorAll<HTMLElement>(rows)) {
@@ -525,28 +601,40 @@ export class ModelEffort {
     if (this.planners && row) {
       row.setAttribute('data-ha-orchestrator', '');
       row.toggleAttribute('data-ha-selected', planning);
-      this.hideOrchestratorEffort(row);
+      this.hideOrchestratorEffort(row, panel);
     } else if (row) {
       row.removeAttribute('data-ha-orchestrator');
       row.removeAttribute('data-ha-selected');
     }
-    if (!deferSizing && !panel.hasAttribute('data-ha-menu-sized') && panel.offsetWidth && panel.offsetHeight) {
-      panel.style.setProperty('--ha-menu-width', this.computeMenuWidth(panel) + 'px');
-      panel.setAttribute('data-ha-menu-sized', '');
-    }
     this.renderSlider(panel, config, active);
+    if (this.sizingFrame || panel.hasAttribute('data-ha-menu-sized')) return;
+    // Batch geometry reads after row writes. Closing the menu cancels this work.
+    this.sizingFrame = requestAnimationFrame(() => {
+      this.sizingFrame = 0;
+      if (!panel.isConnected || !panel.offsetWidth || !panel.offsetHeight) return;
+      const items = panel.querySelectorAll<HTMLElement>('[role="menuitem"]');
+      if (!items.length) return;
+      const style = getComputedStyle(this.rowSample(panel));
+      const key = JSON.stringify([
+        config.locale, window.innerWidth, window.devicePixelRatio, panel.offsetWidth,
+        style.font, style.letterSpacing, getComputedStyle(items[0]!).padding,
+        Array.from(items, item => item.textContent),
+      ]);
+      if (this.lastWidth?.key !== key) this.lastWidth = { key, width: this.computeMenuWidth(panel) };
+      panel.style.setProperty('--ha-menu-width', this.lastWidth.width + 'px');
+      panel.setAttribute('data-ha-menu-sized', '');
+    });
   }
 
   private renderSlider(panel: HTMLElement, config: RuntimeConfig, active?: Family) {
     const planning = Boolean(this.planners?.active);
-    const targetFamily = planning ? this.currentPlanner() : active;
+    const targetFamily = planning ? this.currentPlanner(panel) : active;
     const choice = targetFamily && (planning ? this.plannerChoice(targetFamily)
       : targetFamily.variants.find(v => v.modelId === this.selected));
     const supported = Boolean(targetFamily && choice && targetFamily.variants.length >= 2);
     // One reusable slider: models without effort levels show a greyed state, so the menu height never jumps.
     const slider = this.slider ??= new EffortSlider();
     slider.el.removeAttribute('aria-busy');
-    if (slider.el.parentElement !== panel) panel.append(slider.el);
     if (!this.themed) {
       const row = panel.querySelector<HTMLElement>(plannerRow);
       const header = panel.querySelector<HTMLElement>('[data-testid="model-selector-header"]');
@@ -566,5 +654,6 @@ export class ModelEffort {
     });
     slider.el.dataset.planner = String(planning);
     slider.el.dataset.selected = choice?.modelId ?? '';
+    if (slider.el.parentElement !== panel) panel.append(slider.el);
   }
 }

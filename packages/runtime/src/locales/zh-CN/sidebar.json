@@ -289,5 +289,8 @@
   "Recent Files": "最近文件",
   "Open in Remote Control": "在远程控制中打开",
   "Continue your work from another device with Remote Control. Scan the QR code or open the link below.": "使用远程控制在其他设备上继续你的工作。扫描二维码或打开下方链接。",
-  "Inspect element to comment": "检查元素以添加评论"
+  "Inspect element to comment": "检查元素以添加评论",
+  "Offline": "离线",
+  "Online": "在线",
+  "Its projects appear when it reconnects.": "重新连接后将显示其项目。"
 }

@@ -121,14 +121,50 @@ function findNativeDropdown(config: RuntimeConfig, card: HTMLElement): NativeDro
   return null;
 }
 
+const labelSelector = 'div, span, p, label';
+
+// Both settings injectors look for the same labels, including in versions
+// without a dialog wrapper. Only search existing chat history once per locale.
+const themeCandidates = new Set<HTMLElement>();
+let labelObserver: MutationObserver | undefined;
+let labelBundle: ReturnType<typeof getLocaleBundle> | undefined;
+
+function themeLabelsFor(config: RuntimeConfig) {
+  const bundle = getLocaleBundle(config.locale);
+  if (labelObserver && labelBundle === bundle) return themeCandidates;
+  labelObserver?.disconnect();
+  labelBundle = bundle;
+  themeCandidates.clear();
+  const labels = withLocaleAnchors(config, THEME_LABELS);
+  const check = (el: HTMLElement) => {
+    if (!el.childElementCount && labels.has(el.textContent?.trim() ?? '')) themeCandidates.add(el);
+    else themeCandidates.delete(el);
+  };
+  const scan = (root: Element) => {
+    for (const el of root.querySelectorAll<HTMLElement>(labelSelector)) check(el);
+  };
+  scan(document.body);
+  labelObserver = new MutationObserver(records => {
+    for (const el of themeCandidates) if (!el.isConnected) themeCandidates.delete(el);
+    for (const record of records) {
+      const target = record.type === 'characterData' ? record.target.parentElement : record.target;
+      if (target instanceof HTMLElement && target.matches(labelSelector)) check(target);
+      for (const node of record.addedNodes) {
+        if (!(node instanceof Element) || !node.isConnected) continue;
+        if (node instanceof HTMLElement && node.matches(labelSelector)) check(node);
+        if (node.childElementCount) scan(node);
+      }
+    }
+  });
+  labelObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+  return themeCandidates;
+}
+
 export function findAppearanceGroupCard(config: RuntimeConfig): AppearanceCardTarget | null {
-  const themeLabels = withLocaleAnchors(config, THEME_LABELS);
   const contrastLabels = withLocaleAnchors(config, CONTRAST_LABELS);
   const appearanceTitles = withLocaleAnchors(config, ['Appearance', '外观']);
-  const labelSelector = 'div, span, p, label';
 
-  for (const label of document.querySelectorAll<HTMLElement>(labelSelector)) {
-    if (label.childElementCount || !themeLabels.has(label.textContent?.trim() ?? '')) continue;
+  for (const label of themeLabelsFor(config)) {
     if (!label.checkVisibility({ visibilityProperty: true })) continue;
 
     for (let row = label; row.parentElement && row.parentElement !== document.body; row = row.parentElement) {

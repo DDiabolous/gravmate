@@ -1,3 +1,4 @@
+import { SETTINGS_DIALOG_SELECTOR, touchesDialog } from './settings-dialog.ts';
 import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
 import {
@@ -417,11 +418,15 @@ export class SettingsAccountsInjector {
   private observeBody(): void {
     if (!document.body) return;
     if (!this.observer) {
-      this.observer = new MutationObserver(() => this.scheduleSync());
+      this.observer = new MutationObserver(records => {
+        if (records.some(touchesDialog)) this.scheduleSync();
+      });
     }
     this.observer.observe(document.body, {
       childList: true,
       subtree: true,
+      attributeOldValue: true,
+      attributeFilter: ['open', 'role', 'aria-modal'],
     });
   }
 
@@ -470,7 +475,7 @@ export class SettingsAccountsInjector {
     signOutBtn: HTMLButtonElement;
   } | null {
     const dialogs = Array.from(
-      document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [aria-modal="true"]'),
+      document.querySelectorAll<HTMLElement>(SETTINGS_DIALOG_SELECTOR),
     ).filter((d) => !d.closest('[data-ha-ignore]') && !d.hasAttribute('data-ha-ignore'));
 
     const isBorderedCard = (el: HTMLElement): boolean => {

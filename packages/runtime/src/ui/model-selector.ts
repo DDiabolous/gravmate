@@ -1,3 +1,4 @@
+import { syncMainWorldPlannerTrigger } from '../bridge/main-world.ts';
 import { ModelEffort, effortCss, effortEnabled, EFFORT_EVENT, EFFORT_KEY } from './model-effort.ts';
 import type { RuntimeConfig } from '../types.ts';
 import { EVENT_PLAN_SCRAPED } from './sidebar-footer.ts';
@@ -7,7 +8,7 @@ const MODEL_PANEL_SELECTOR = '[data-testid="model-selector-panel"]';
 const MODEL_TRIGGER_SELECTOR = '[data-testid="model-selector-trigger"]';
 const ORCH_ICON_CLASS = 'ha-orchestrator-icon';
 const SYNC_DEBOUNCE_MS = 16;
-const RELEVANT_SELECTOR = '[data-testid^="model-selector"],[role="menu"]';
+const RELEVANT_SELECTOR = `${MODEL_PANEL_SELECTOR},${MODEL_TRIGGER_SELECTOR}`;
 const FLAG = 'data-ha-effort-on';
 
 const ORCHESTRATOR_RE = /\bOrchestrator\b|协调智能体|協調智能體|オーケストレーター|오케스트레이터/i;
@@ -152,14 +153,14 @@ export class ModelSelectorEnhancer {
     this.observer = new MutationObserver(records => {
       if (!records.some(r => this.relevant(r))) return;
       // Mount before the browser paints the native menu; defer geometry width-lock until layout settles.
-      if (document.querySelector(MODEL_PANEL_SELECTOR) !== this.mountedPanel) {
+      const panel = this.mountedPanel?.isConnected ? this.mountedPanel : this.addedPanel(records);
+      if (panel !== this.mountedPanel) {
         if (this.syncTimer !== null) clearTimeout(this.syncTimer);
         this.syncTimer = null;
-        this.runSafely(() => this.syncDom(true));
-        if (this.mountedPanel) this.scheduleSync();
+        this.runSafely(() => this.syncDom(panel));
       } else if (this.mountedPanel?.isConnected && records.some(r => this.mountedPanel!.contains(r.target))) {
         // Re-sync in-panel React updates (e.g., Orchestrator row re-render) before paint.
-        this.runSafely(() => this.syncDom());
+        this.runSafely(() => this.syncDom(panel));
       } else this.scheduleSync();
     });
     this.runSafely(() => this.syncDom());
@@ -175,12 +176,31 @@ export class ModelSelectorEnhancer {
     document.documentElement.toggleAttribute(FLAG, effortEnabled());
   }
 
+  private addedPanel(records: MutationRecord[]): HTMLElement | null {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (!(node instanceof HTMLElement) || !node.isConnected) continue;
+        if (node.matches(MODEL_PANEL_SELECTOR)) return node;
+        const panel = node.querySelector<HTMLElement>(MODEL_PANEL_SELECTOR);
+        if (panel) return panel;
+      }
+    }
+    return null;
+  }
+
   private relevant(record: MutationRecord): boolean {
+    // A portal added to body must not cause a search through all existing chats.
+    if (record.target instanceof Element) {
+      if (record.target.closest('.ha-effort,.ha-orchestrator-icon')) return false;
+      if (record.target.closest(RELEVANT_SELECTOR)) return true;
+      // Plan text may arrive in a sibling of the panel.
+      const menu = this.mountedPanel?.closest('[role="menu"]');
+      if (menu?.contains(record.target)) return true;
+    }
     const hit = (n: Node) => n instanceof Element
-      && (n.matches(RELEVANT_SELECTOR) || !!n.closest(RELEVANT_SELECTOR) || !!n.querySelector(RELEVANT_SELECTOR));
-    if (hit(record.target)) return true;
+      && (n.matches(RELEVANT_SELECTOR) || !!n.querySelector(RELEVANT_SELECTOR));
     for (const n of record.addedNodes) if (hit(n)) return true;
-    for (const n of record.removedNodes) if (n instanceof Element && (n.matches(RELEVANT_SELECTOR) || n.querySelector(RELEVANT_SELECTOR))) return true;
+    for (const n of record.removedNodes) if (hit(n)) return true;
     return false;
   }
 
@@ -291,8 +311,17 @@ export class ModelSelectorEnhancer {
     }
   }
 
+  private trigger: HTMLElement | null = null;
+  private plannerTrigger: HTMLElement | null = null;
+
   private syncTriggerOrchestratorIcon(): void {
-    const trigger = document.querySelector<HTMLElement>(MODEL_TRIGGER_SELECTOR);
+    if (!this.trigger?.isConnected) this.trigger = document.querySelector<HTMLElement>(MODEL_TRIGGER_SELECTOR);
+    const trigger = this.trigger;
+    const active = trigger && effortEnabled() && ORCHESTRATOR_RE.test(trigger.textContent ?? '') ? trigger : null;
+    if (active !== this.plannerTrigger) {
+      this.plannerTrigger = active;
+      if (active) void syncMainWorldPlannerTrigger();
+    }
     if (!trigger) return;
     const text = trigger.textContent ?? '';
     const existing = trigger.querySelector<HTMLElement>(`.${ORCH_ICON_CLASS}`);
@@ -309,9 +338,8 @@ export class ModelSelectorEnhancer {
     trigger.insertBefore(this.createOrchestratorIcon(), trigger.firstChild);
   }
 
-  private syncDom(deferSizing = false): void {
+  private syncDom(modelPanel = document.querySelector<HTMLElement>(MODEL_PANEL_SELECTOR)): void {
     this.syncTriggerOrchestratorIcon();
-    const modelPanel = document.querySelector<HTMLElement>(MODEL_PANEL_SELECTOR);
     this.mountedPanel = modelPanel;
     const enabled = !!modelPanel && effortEnabled();
     modelPanel?.toggleAttribute('data-ha-effort-enabled', enabled);
@@ -337,7 +365,7 @@ export class ModelSelectorEnhancer {
       }
     }
 
-    this.effort.sync(enabled ? modelPanel : null, this.config, deferSizing);
+    this.effort.sync(enabled ? modelPanel : null, this.config);
 
     const menu = modelPanel.closest<HTMLElement>('[role="menu"]');
     if (menu) {

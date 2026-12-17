@@ -436,6 +436,19 @@ function getIpcInvoke(): IpcInvokeFn | null {
   return typeof fn === 'function' ? (fn as IpcInvokeFn) : null;
 }
 
+// Menu portals can be inserted under body or inside a positioning wrapper.
+// They cannot change the conversation's usage or the mapping of reply badges.
+const TRANSIENT_UI = '[role="menu"], [role="tooltip"], [role="dialog"], dialog, [data-ha-ignore="true"], [data-testid="model-selector-panel"]';
+
+function isTransientMutation(record: MutationRecord): boolean {
+  const target = record.target instanceof Element ? record.target : record.target.parentElement;
+  if (target?.closest(TRANSIENT_UI)) return true;
+  if (record.type !== 'childList') return false;
+  const transient = (node: Node) => node instanceof Element &&
+    (node.matches(TRANSIENT_UI) || !!node.querySelector('[role="menu"], [role="tooltip"], [role="dialog"], dialog'));
+  return Array.from(record.addedNodes).every(transient) && Array.from(record.removedNodes).every(transient);
+}
+
 export class ComposerContextIndicator {
   private config: RuntimeConfig;
   private observer: MutationObserver | null = null;
@@ -453,6 +466,10 @@ export class ComposerContextIndicator {
   private popoverContent: PopoverContent | null = null;
   private popoverPinned = false;
   private turnSummaryByEl = new WeakMap<HTMLElement, TurnTokenSummary>();
+  private triggers: NodeListOf<HTMLElement> | null = null;
+  private replyLayoutDirty = true;
+  private replyConversation = '';
+  private completedTurns: TurnTokenSummary[] = [];
   private footerTurnPin = new WeakMap<HTMLElement, { convId: string; startStepIndex: number }>();
 
   constructor(initialConfig: RuntimeConfig) {
@@ -469,8 +486,24 @@ export class ComposerContextIndicator {
     document.addEventListener('pointerdown', this.handleDocumentPointerDown, true);
     document.addEventListener('keydown', this.handleDocumentKeyDown, true);
 
-    this.observer = new MutationObserver(() => {
-      this.scheduleSync();
+    this.observer = new MutationObserver(records => {
+      if (records.every(isTransientMutation)) return;
+      if (!this.replyLayoutDirty && records.some(record => this.affectsReplyLayout(record))) {
+        this.replyLayoutDirty = true;
+      }
+      // Streaming text changes usage, but does not move the toolbar or old replies.
+      if (records.some(record => {
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && (node.matches(MODEL_TRIGGER_SELECTOR) || node.querySelector(MODEL_TRIGGER_SELECTOR))) return true;
+        }
+        return false;
+      }) || (this.triggers && Array.from(this.triggers).some(trigger => !trigger.isConnected))) {
+        this.triggers = null;
+      }
+      if (this.replyLayoutDirty || !this.triggers ||
+          records.some(r => r.target instanceof Element && r.target.closest(MODEL_TRIGGER_SELECTOR))) {
+        this.scheduleSync();
+      }
       this.scheduleRefresh(350);
     });
     this.observeBody();
@@ -487,6 +520,7 @@ export class ComposerContextIndicator {
 
   public syncConfig(config: RuntimeConfig): void {
     this.config = { ...config };
+    this.replyLayoutDirty = true;
     this.scheduleSync();
     if (this.popoverEl && this.popoverContent) {
       this.renderPopoverBody(this.popoverEl, this.popoverContent);
@@ -925,7 +959,7 @@ export class ComposerContextIndicator {
       titleEl.textContent = this.t('speed.title');
       const valEl = document.createElement('span');
       valEl.className = 'ha-pop-pct';
-      valEl.textContent = `${(speed.responseTps ?? speed.latestTps).toFixed(1)} tok/s`;
+      valEl.textContent = `${speed.latestTps.toFixed(1)} tok/s`;
       header.append(titleEl, valEl);
 
       const rows = document.createElement('div');
@@ -1250,10 +1284,10 @@ export class ComposerContextIndicator {
         speedEl.style.display = 'none';
       } else {
         speedEl.style.display = 'inline-flex';
-        const tps = speed.responseTps ?? speed.latestTps;
+        const tps = speed.latestTps;
         const displayTps = tps >= 100 ? Math.round(tps) : Number(tps.toFixed(1));
         const text = `${displayTps} tok/s`;
-        speedEl.setAttribute('aria-label', `${this.t(speed.responseTps === undefined ? 'speed.stream' : 'speed.title')} ${text}`);
+        speedEl.setAttribute('aria-label', `${this.t('speed.title')} ${text}`);
         const speedText = speedEl.querySelector<HTMLSpanElement>('.ha-speed-text');
         if (speedText && speedText.textContent !== text) {
           speedText.textContent = text;
@@ -1268,6 +1302,19 @@ export class ComposerContextIndicator {
         }
       }
     }
+  }
+
+  private affectsReplyLayout(record: MutationRecord): boolean {
+    const target = record.target instanceof Element ? record.target : record.target.parentElement;
+    for (let el = target; el; el = el.parentElement) {
+      if (el instanceof HTMLElement && this.footerTurnPin.has(el)) return true;
+    }
+    if (record.type !== 'childList') return false;
+    const selector = `${FEEDBACK_GOOD_SELECTOR},.${REPLY_BADGE_CLASS}`;
+    const containsFooter = (n: Node) => n instanceof Element && (n.matches(selector) || !!n.querySelector(selector));
+    for (const node of record.addedNodes) if (containsFooter(node)) return true;
+    for (const node of record.removedNodes) if (containsFooter(node)) return true;
+    return false;
   }
 
   private findReplyFooters(): HTMLElement[] {
@@ -1302,9 +1349,12 @@ export class ComposerContextIndicator {
     }
 
     // Deduplicate any nested ancestor/descendant containers so each reply has at most one footer
-    return candidates.filter(
-      (el) => !candidates.some((other) => other !== el && other.contains(el)),
-    );
+    return candidates.filter(el => {
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (seen.has(parent)) return false;
+      }
+      return true;
+    });
   }
 
   private findTimestampChild(footer: HTMLElement): HTMLElement | null {
@@ -1341,7 +1391,8 @@ export class ComposerContextIndicator {
       summary.ttftMs !== null && summary.ttftMs > 0
         ? `${baseText} · TTFT ${formatDurationMs(summary.ttftMs)}`
         : baseText;
-    el.setAttribute('aria-label', `${this.t('turn.title')} ${text}`);
+    const label = `${this.t('turn.title')} ${text}`;
+    if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
     if (el.textContent !== text) {
       el.textContent = text;
     }
@@ -1353,89 +1404,91 @@ export class ComposerContextIndicator {
   }
 
   private syncReplyFooters(payload: SessionUsagePayload | null): void {
-    const footers = this.findReplyFooters();
     const summaries = payload?.turnSummaries ?? [];
+    const convId = payload?.conversationId ?? '';
+    const completedSummaries = summaries.filter(s => s.llmCalls > 0);
+    if (!payload?.fullyIdle && summaries.at(-1)?.llmCalls) completedSummaries.pop();
+
+    // IPC returns new objects even when only the active stream changed.
+    // Compare completed turns before measuring or rewriting any historical DOM.
+    if (!this.replyLayoutDirty && this.replyConversation === convId &&
+        completedSummaries.length === this.completedTurns.length &&
+        completedSummaries.every((turn, i) => {
+          const previous = this.completedTurns[i]!;
+          if (turn === previous) return true;
+          const keys = Object.keys(turn) as (keyof TurnTokenSummary)[];
+          return keys.length === Object.keys(previous).length && keys.every(key => turn[key] === previous[key]);
+        })) return;
+    const footers = completedSummaries.length ? this.findReplyFooters() : [];
     const validBadges = new Set<HTMLElement>();
 
-    if (footers.length > 0 && summaries.length > 0) {
-      const convId = payload?.conversationId ?? '';
-      // Only turns that actually produced at least one model call have a reply footer.
-      // While the newest turn is actively streaming, its footer is not mounted yet.
-      const nonEmptySummaries = summaries.filter((s) => s.llmCalls > 0);
-      const lastRaw = summaries[summaries.length - 1];
-      const streamingLastHasCalls = Boolean(!payload?.fullyIdle && lastRaw && lastRaw.llmCalls > 0);
-      const completedSummaries = streamingLastHasCalls
-        ? nonEmptySummaries.slice(0, -1)
-        : nonEmptySummaries;
+    if (footers.length > 0) {
+      const indexByStep = new Map<number, number>();
+      for (let idx = 0; idx < completedSummaries.length; idx++) {
+        indexByStep.set(completedSummaries[idx]!.startStepIndex, idx);
+      }
 
-      if (completedSummaries.length > 0) {
-        const indexByStep = new Map<number, number>();
-        for (let idx = 0; idx < completedSummaries.length; idx++) {
-          indexByStep.set(completedSummaries[idx]!.startStepIndex, idx);
+      // Reuse an already-pinned footer as anchor so virtualized scrolling or a newly started
+      // streaming turn never shifts/swaps badges on already-finished messages.
+      let anchorFooterIdx = -1;
+      let anchorSummaryIdx = -1;
+      for (let i = footers.length - 1; i >= 0; i--) {
+        const pin = this.footerTurnPin.get(footers[i]!);
+        if (!pin || pin.convId !== convId) continue;
+        const mappedIdx = indexByStep.get(pin.startStepIndex);
+        if (mappedIdx !== undefined) {
+          anchorFooterIdx = i;
+          anchorSummaryIdx = mappedIdx;
+          break;
         }
+      }
 
-        // Reuse an already-pinned footer as anchor so virtualized scrolling or a newly started
-        // streaming turn never shifts/swaps badges on already-finished messages.
-        let anchorFooterIdx = -1;
-        let anchorSummaryIdx = -1;
-        for (let i = footers.length - 1; i >= 0; i--) {
-          const pin = this.footerTurnPin.get(footers[i]!);
-          if (!pin || pin.convId !== convId) continue;
-          const mappedIdx = indexByStep.get(pin.startStepIndex);
-          if (mappedIdx !== undefined) {
-            anchorFooterIdx = i;
-            anchorSummaryIdx = mappedIdx;
-            break;
+      const baseOffset =
+        anchorFooterIdx >= 0
+          ? anchorSummaryIdx - anchorFooterIdx
+          : Math.max(0, completedSummaries.length - footers.length);
+
+      for (let i = 0; i < footers.length; i++) {
+        const footer = footers[i]!;
+        const pin = this.footerTurnPin.get(footer);
+        let summary: TurnTokenSummary | undefined;
+        if (pin && pin.convId === convId) {
+          const pinnedIdx = indexByStep.get(pin.startStepIndex);
+          if (pinnedIdx !== undefined) {
+            summary = completedSummaries[pinnedIdx];
           }
         }
-
-        const baseOffset =
-          anchorFooterIdx >= 0
-            ? anchorSummaryIdx - anchorFooterIdx
-            : Math.max(0, completedSummaries.length - footers.length);
-
-        for (let i = 0; i < footers.length; i++) {
-          const footer = footers[i]!;
-          const pin = this.footerTurnPin.get(footer);
-          let summary: TurnTokenSummary | undefined;
-          if (pin && pin.convId === convId) {
-            const pinnedIdx = indexByStep.get(pin.startStepIndex);
-            if (pinnedIdx !== undefined) {
-              summary = completedSummaries[pinnedIdx];
+        if (!summary) {
+          const candidateIdx = baseOffset + i;
+          if (candidateIdx >= 0 && candidateIdx < completedSummaries.length) {
+            summary = completedSummaries[candidateIdx];
+            if (summary) {
+              this.footerTurnPin.set(footer, { convId, startStepIndex: summary.startStepIndex });
             }
           }
-          if (!summary) {
-            const candidateIdx = baseOffset + i;
-            if (candidateIdx >= 0 && candidateIdx < completedSummaries.length) {
-              summary = completedSummaries[candidateIdx];
-              if (summary) {
-                this.footerTurnPin.set(footer, { convId, startStepIndex: summary.startStepIndex });
-              }
-            }
-          }
-          if (!summary) continue;
-
-          let badge =
-            footer.querySelector<HTMLButtonElement>(`:scope > .${REPLY_BADGE_CLASS}`) ??
-            footer.querySelector<HTMLButtonElement>(`.${REPLY_BADGE_CLASS}`);
-
-          if (!badge) {
-            badge = this.createReplyBadge();
-          }
-
-          const timestampEl = this.findTimestampChild(footer);
-          if (timestampEl) {
-            if (badge.parentElement !== footer || badge.nextElementSibling !== timestampEl) {
-              timestampEl.insertAdjacentElement('beforebegin', badge);
-            }
-          } else if (badge.parentElement !== footer) {
-            footer.appendChild(badge);
-          }
-
-          badge.style.display = 'inline-flex';
-          this.updateReplyBadge(badge, summary);
-          validBadges.add(badge);
         }
+        if (!summary) continue;
+
+        let badge =
+          footer.querySelector<HTMLButtonElement>(`:scope > .${REPLY_BADGE_CLASS}`) ??
+          footer.querySelector<HTMLButtonElement>(`.${REPLY_BADGE_CLASS}`);
+
+        if (!badge) {
+          badge = this.createReplyBadge();
+        }
+
+        const timestampEl = this.findTimestampChild(footer);
+        if (timestampEl) {
+          if (badge.parentElement !== footer || badge.nextElementSibling !== timestampEl) {
+            timestampEl.insertAdjacentElement('beforebegin', badge);
+          }
+        } else if (badge.parentElement !== footer) {
+          footer.appendChild(badge);
+        }
+
+        badge.style.display = 'inline-flex';
+        this.updateReplyBadge(badge, summary);
+        validBadges.add(badge);
       }
     }
 
@@ -1445,6 +1498,9 @@ export class ComposerContextIndicator {
         el.remove();
       }
     }
+    this.replyLayoutDirty = false;
+    this.replyConversation = convId;
+    this.completedTurns = completedSummaries;
   }
 
   private syncDom(): void {
@@ -1453,7 +1509,7 @@ export class ComposerContextIndicator {
     const speed = payload?.speed ?? null;
     const hasComposerMetrics = Boolean(usage || speed);
 
-    const triggers = document.querySelectorAll<HTMLElement>(MODEL_TRIGGER_SELECTOR);
+    const triggers = this.triggers ??= document.querySelectorAll<HTMLElement>(MODEL_TRIGGER_SELECTOR);
     for (const trigger of triggers) {
       const target = this.findHorizontalToolbarSlot(trigger);
       if (!target) continue;

@@ -15,7 +15,7 @@
   "breakdown.Plugins": "プラグイン",
   "breakdown.Rules": "ルール",
   "breakdown.MCP": "MCP",
-  "speed.title": "このターンの応答速度",
+  "speed.title": "このターンの出力速度",
   "speed.stream": "会話の平均出力速度",
   "speed.latestOutput": "会話の累計出力",
   "speed.sessionAvg": "会話の平均応答速度",

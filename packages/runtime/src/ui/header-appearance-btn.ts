@@ -79,7 +79,16 @@ export class HeaderAppearanceButton {
     this.scheduleSync();
 
     if (typeof MutationObserver === 'function') {
-      this.observer = new MutationObserver(() => {
+      this.observer = new MutationObserver(records => {
+        // Reposition only when the toolbar changes or a new pane brings its own actions.
+        const group = this.buttonEl?.parentElement;
+        if (group?.isConnected && !records.some(record => {
+          if (group.contains(record.target)) return true;
+          for (const node of record.addedNodes) {
+            if (node instanceof Element && (node.matches(TITLEBAR_ACTION_SELECTOR) || node.querySelector(TITLEBAR_ACTION_SELECTOR))) return true;
+          }
+          return false;
+        })) return;
         this.scheduleSync();
       });
       this.observer.observe(document.body, { childList: true, subtree: true });

@@ -40,7 +40,7 @@ export interface MainWorldSnapshot {
   selectedModelLabel: string;
   selectedModelId: string;
   canSelectModel?: boolean;
-  planners?: { families: MainWorldModelFamily[]; selected: string; active: boolean };
+  planners?: { families: MainWorldModelFamily[]; selected: string; active: boolean; followsSettings?: boolean };
   modelFamilies: MainWorldModelFamily[];
   rawModels?: Array<{ label: string; modelId: string }>;
 }
@@ -144,7 +144,7 @@ export function groupClientModelsIntoFamilies(
 
 const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
 (() => {
-  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 12) {
+  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 14) {
     return true;
   }
 
@@ -158,7 +158,14 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   function getFiber(el) {
     if (!el || typeof el !== 'object') return null;
     const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
-    return key ? el[key] : null;
+    const fiber = key ? el[key] : null;
+    // React keeps the original host fiber on the DOM node across commits.
+    if (fiber?.alternate) {
+      let root = fiber;
+      while (root.return) root = root.return;
+      if (root.stateNode?.current === root.alternate && root.alternate) return fiber.alternate;
+    }
+    return fiber;
   }
 
   function getProviders(el) {
@@ -171,9 +178,18 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     return out;
   }
 
+  // Cache only the host element. Always resolve current React state from it.
+  let triggerRef;
+  function modelTrigger() {
+    if (!triggerRef?.isConnected || !triggerRef.matches('[data-testid="model-selector-trigger"]')) {
+      triggerRef = document.querySelector('[data-testid="model-selector-trigger"]');
+    }
+    return triggerRef;
+  }
+
   function getPageSource() {
     return (
-      document.querySelector('[data-testid="model-selector-trigger"]') ||
+      modelTrigger() ||
       document.querySelector('[aria-label="Message input"]') ||
       document.querySelector('[data-testid="settings-button"]') ||
       document.querySelector('a[href="/customizations"]') ||
@@ -355,7 +371,8 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     return quotaInflight;
   }
 
-  async function getSnapshot(forceQuota, includeQuota) {
+  async function getSnapshot(forceQuota, includeQuota, syncPlanner) {
+    if (syncPlanner) await plannerWrites;
     const { store, service, quotaService, quotaServiceMode, cascadeCtx } = getContextObjects();
     if (!store && !service && !quotaService) {
       return { ready: false, user: null, quotaGroups: cachedGroups, selectedModelLabel: '', selectedModelId: '', rawModels: [] };
@@ -392,6 +409,8 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       includeQuota && user && user.email
         ? await refreshQuota(quotaService, quotaServiceMode, Boolean(forceQuota), user.email.toLowerCase(), store)
         : [];
+    const panel = document.querySelector('[data-testid="model-selector-panel"]');
+    const owner = panel && modelSetter(panel);
     return {
       ready: true,
       serviceReady: Boolean(quotaService || service),
@@ -399,17 +418,17 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       quotaGroups,
       selectedModelLabel,
       selectedModelId,
-      canSelectModel: Boolean(document.querySelector('[data-testid="model-selector-panel"]') && modelSetter()),
-      planners: plannerSnapshot(),
+      canSelectModel: Boolean(owner),
+      planners: owner ? plannerSnapshot(syncPlanner, panel, owner) : null,
       rawModels,
     };
   }
 
-  function modelSetter() {
+  function modelSetter(panel = document.querySelector('[data-testid="model-selector-panel"]')) {
     // The provider wraps the owner's setter with setIsOpen(false). Both
     // receive the same setIsOpen and modelOptions. Use only the outer owner.
-    for (const id of ['model-selector-panel', 'model-selector-trigger']) {
-      const startFiber = getFiber(document.querySelector('[data-testid="' + id + '"]'));
+    for (const fromPanel of [true, false]) {
+      const startFiber = getFiber(fromPanel ? panel : modelTrigger());
       let provider;
       for (let node = startFiber, d = 0; node && d < 64; node = node.return, d++) {
         const props = node.memoizedProps;
@@ -428,12 +447,12 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
     return null;
   }
 
-  function plannerContext() {
-    const row = document.querySelector('[data-testid="model-selector-orchestrator"]');
+  function plannerContext(panel = document.querySelector('[data-testid="model-selector-panel"]'), owner = modelSetter(panel)) {
+    const row = panel?.querySelector('[data-testid="model-selector-orchestrator"]');
     if (!row || row.matches(':disabled,[aria-disabled=true],[data-disabled]')) return null;
-    const owner = modelSetter();
     if (!owner || typeof owner.orchestratorPick?.select !== 'function') return null;
-    const ctx = getProviders(row).find(v => Array.isArray(v?.orchestratorPlanners));
+    const providers = getProviders(row);
+    const ctx = providers.find(v => Array.isArray(v?.orchestratorPlanners));
     if (!ctx) return null;
     // Use the actual option passed to the native orchestrator row, not a planner as the chat model.
     for (let node = getFiber(row); node; node = node.return) {
@@ -442,29 +461,104 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       const option = owner.modelOptions.find(m => m.modelId === model.modelId && !m.disabled);
       if (!option) continue;
       const planners = ctx.orchestratorPlanners.filter(m => m && !m.disabled && m.modelId && m.label && m.value != null);
-      return {owner, option, planners, ctx};
+      return {owner, option, planners, ctx, settings: plannerSettings(providers, planners)};
     }
     return null;
   }
 
-  function plannerSnapshot() {
-    const data = plannerContext();
+  // Antigravity stores the planner (including effort) as a model enum.
+  // A nonzero conversation pick masks subsequent changes to that preference.
+  const plannerKey = 'orchestratorModel';
+  function plannerSettings(providers, planners) {
+    for (const provider of providers) {
+      if (typeof provider?.getState !== 'function') continue;
+      try {
+        const state = provider.getState();
+        if (typeof state?.getPrefValue !== 'function' || typeof state.setPrefValue !== 'function') continue;
+        const value = state.getPrefValue(plannerKey);
+        const model = planners.find(m => m.value === value);
+        if (model || value === 0) return {provider, state, model, value};
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  let watchedSettings;
+  let stopWatching;
+  function watchPlannerSettings(settings) {
+    const provider = settings?.provider;
+    if (provider === watchedSettings) return;
+    if (typeof stopWatching === 'function') stopWatching();
+    watchedSettings = provider;
+    stopWatching = undefined;
+    if (typeof provider?.subscribe !== 'function') return;
+    let last = settings.value;
+    stopWatching = provider.subscribe(() => {
+      const next = provider.getState()?.getPrefValue?.(plannerKey);
+      if (next === last) return;
+      last = next;
+      window.dispatchEvent(new Event('gravmate:planner-preference'));
+    });
+  }
+
+  function followPlannerSettings(pick, planners, settings) {
+    if (!settings || typeof pick?.select !== 'function') return;
+    if (pick.model === 'default' || planners.some(m => m.value === pick.model)) pick.select(0);
+  }
+
+  function syncPlannerTrigger() {
+    const trigger = modelTrigger();
+    const providers = getProviders(trigger);
+    const ctx = providers.find(v => v?.orchestratorPlanners?.length && v.orchestratorPick);
+    if (!ctx || ctx.locked || !ctx.orchestratorPick.model) return;
+    followPlannerSettings(ctx.orchestratorPick, ctx.orchestratorPlanners,
+      plannerSettings(providers, ctx.orchestratorPlanners));
+  }
+
+  function plannerSnapshot(syncPlanner, panel, setter) {
+    const data = plannerContext(panel, setter);
     if (!data) return null;
-    const {owner, option, planners, ctx} = data;
-    const current = planners.find(m => m.value === owner.orchestratorPick.model) || ctx.orchestratorDefaultPlanner;
+    const {owner, option, planners, ctx, settings} = data;
+    if (syncPlanner) {
+      watchPlannerSettings(settings);
+      followPlannerSettings(owner.orchestratorPick, planners, settings);
+    }
+    const picked = owner.orchestratorPick?.model
+      ?? owner.orchestratorPick?.selectedModel
+      ?? owner.orchestratorPick?.value
+      ?? ctx.orchestratorPlanner
+      ?? ctx.selectedOrchestratorPlanner
+      ?? ctx.orchestratorModel;
+    const pickedId = picked && typeof picked === 'object' ? (picked.value ?? picked.modelId ?? picked.model) : picked;
+    const current = planners.find(m =>
+      m.value === pickedId ||
+      m.modelId === pickedId ||
+      (pickedId != null && (String(m.value) === String(pickedId) || String(m.modelId) === String(pickedId)))
+    ) || ctx.orchestratorDefaultPlanner;
     return {
       models: planners.map(m => ({modelId:m.modelId, label:m.label})),
-      selected: current?.modelId || '',
+      selected: (settings ? settings.model ?? ctx.orchestratorDefaultPlanner : current)?.modelId || '',
+      followsSettings: !!settings?.model,
       active: owner.selectedModel?.modelId === option.modelId,
     };
   }
 
-  function selectPlanner(id) {
+  let plannerWrites = Promise.resolve();
+  async function selectPlanner(id) {
     const data = plannerContext();
     if (!data) return {ok:false};
     if (id) {
       const planner = data.planners.find(m => m.modelId === id);
       if (!planner) return {ok:false};
+      if (data.settings) {
+        // Serialize rapid slider commits. Never update the executor preference or
+        // reselect an old chat model when an asynchronous write finishes.
+        const write = plannerWrites.then(() => data.settings.state.setPrefValue(plannerKey, planner.value));
+        plannerWrites = write.catch(() => {});
+        followPlannerSettings(data.owner.orchestratorPick, data.planners, data.settings);
+        await write;
+        return {ok:true};
+      }
       data.owner.orchestratorPick.select(planner.value);
     }
     data.owner.setSelectedModel(data.option);
@@ -516,10 +610,11 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   }
 
   window.__haMainWorldBridge = {
-    version: 12,
+    version: 14,
     getSnapshot,
     selectModelById,
     selectPlanner,
+    syncPlannerTrigger,
     invalidateQuotaCache,
     navigateRoute,
   };
@@ -544,12 +639,12 @@ async function ensureMainWorldBridge(): Promise<ExecMainWorldFn | null> {
   return ready ? exec : null;
 }
 
-export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = true): Promise<MainWorldSnapshot | null> {
+export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = true, syncPlanner = false): Promise<MainWorldSnapshot | null> {
   const exec = await ensureMainWorldBridge();
   if (!exec) return null;
   try {
     const raw = (await exec(
-      `window.__haMainWorldBridge ? window.__haMainWorldBridge.getSnapshot(${Boolean(forceQuota)}, ${Boolean(includeQuota)}) : null`,
+      `window.__haMainWorldBridge ? window.__haMainWorldBridge.getSnapshot(${Boolean(forceQuota)}, ${Boolean(includeQuota)}, ${Boolean(syncPlanner)}) : null`,
     )) as {
       ready?: boolean;
       serviceReady?: boolean;
@@ -558,7 +653,7 @@ export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = 
       selectedModelLabel?: string;
       selectedModelId?: string;
       canSelectModel?: boolean;
-      planners?: { models: Array<{ label: string; modelId: string }>; selected: string; active: boolean };
+      planners?: { models: Array<{ label: string; modelId: string }>; selected: string; active: boolean; followsSettings?: boolean };
       rawModels?: Array<{ label: string; modelId: string }>;
     } | null;
 
@@ -575,12 +670,23 @@ export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = 
         families: groupClientModelsIntoFamilies(raw.planners.models),
         selected: raw.planners.selected,
         active: raw.planners.active,
+        followsSettings: raw.planners.followsSettings,
       } : undefined,
       modelFamilies: groupClientModelsIntoFamilies(raw.rawModels ?? []),
       rawModels: Array.isArray(raw.rawModels) ? raw.rawModels : [],
     };
   } catch {
     return null;
+  }
+}
+
+export async function syncMainWorldPlannerTrigger(): Promise<void> {
+  const exec = await ensureMainWorldBridge();
+  if (!exec) return;
+  try {
+    await exec('window.__haMainWorldBridge?.syncPlannerTrigger()');
+  } catch {
+    // Older hosts may not expose planner preferences.
   }
 }
 

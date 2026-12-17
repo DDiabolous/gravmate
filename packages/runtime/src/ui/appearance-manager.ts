@@ -1,3 +1,4 @@
+import { composerEditors } from './composer-elements.ts';
 import { BACKDROP_ID, THEME_BACKDROP_GRADIENTS } from './appearance-backdrop.ts';
 import { findFloatingComposer, FLOATING_COMPOSER_PRESENCE_SELECTOR } from './floating-composer.ts';
 import { hasCenterLoadingIndicator, hasVisibleWorkspaceEditor, isVisibleWorkspaceElement } from './workspace-readiness.ts';
@@ -1713,7 +1714,7 @@ export class AppearanceManager {
   private themedComposerEl: HTMLElement | null = null;
   private themedSendBtnEl: HTMLButtonElement | null = null;
   private composerRafId: number | null = null;
-  private seasonalPillRafId: number | null = null;
+
   private composerBurstUntil = 0;
   private lastComposerDecoKey = '';
   private composerDecoEl: HTMLDivElement | null = null;
@@ -2683,7 +2684,7 @@ export class AppearanceManager {
   }
 
   private findComposerContainer(): HTMLElement | null {
-    const editors = document.querySelectorAll<HTMLElement>('[contenteditable="true"], textarea');
+    const editors = composerEditors();
     let bestEditor: HTMLElement | null = null;
     let bestScore = -1;
     for (const el of editors) {
@@ -2943,22 +2944,10 @@ export class AppearanceManager {
     }
   }
 
-  private scheduleSeasonalPillHide(): void {
-    if (this.seasonalPillRafId !== null) return;
-    const run = () => {
-      this.seasonalPillRafId = null;
-      this.hideSeasonalSnowToggle();
-    };
-    if (typeof requestAnimationFrame === 'function') {
-      this.seasonalPillRafId = requestAnimationFrame(run);
-    } else {
-      run();
-    }
-  }
-
-  private hideSeasonalSnowToggle(): void {
-    if (typeof document === 'undefined' || !document.body) return;
-    const candidates = document.querySelectorAll<HTMLElement>('button, [role="button"]');
+  private hideSeasonalSnowToggle(root: Element): void {
+    const selector = 'button, [role="button"]';
+    const candidates = Array.from(root.querySelectorAll<HTMLElement>(selector));
+    if (root instanceof HTMLElement && root.matches(selector)) candidates.push(root);
     for (const el of candidates) {
       if (el.getAttribute('data-ha-hide-seasonal-pill') === '1') continue;
       const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
@@ -2982,11 +2971,18 @@ export class AppearanceManager {
     if (typeof document === 'undefined' || !document.body) return;
     const onBurst = () => {
       this.startComposerDecoBurst(480);
-      this.scheduleSeasonalPillHide();
     };
     const onImmediate = () => this.scheduleComposerDecoSync();
     this.composerObserver?.disconnect();
     this.composerObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type !== 'childList') continue;
+        const button = record.target instanceof Element && record.target.closest('button, [role="button"]');
+        if (button) this.hideSeasonalSnowToggle(button);
+        else for (const node of record.addedNodes) {
+          if (node instanceof Element && node.isConnected) this.hideSeasonalSnowToggle(node);
+        }
+      }
       if (records.some(({ type, target }) =>
         type === 'childList' || (target instanceof Element && target.matches(FLOATING_COMPOSER_PRESENCE_SELECTOR))
       )) {
@@ -3014,7 +3010,7 @@ export class AppearanceManager {
       { passive: true },
     );
     this.scheduleComposerDecoSync();
-    this.scheduleSeasonalPillHide();
+    this.hideSeasonalSnowToggle(document.body);
   }
 
   private applyToDom(): void {

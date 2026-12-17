@@ -650,8 +650,19 @@ export class SidebarFooterInjector {
     window.addEventListener(EVENT_PLAN_SCRAPED, this.handleExternalPlan as EventListener);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    this.observer = new MutationObserver(() => {
-      this.scheduleSync();
+    this.observer = new MutationObserver(records => {
+      const footer = document.getElementById(FOOTER_ID);
+      const anchors = `${NATIVE_SETTINGS_SELECTOR},[data-testid^="conversation-row-"]`;
+      const changed = (node: Node) => node instanceof Element &&
+        (node.matches(anchors) || !!node.querySelector(anchors));
+      for (const record of records) {
+        if (record.target === footer?.parentElement ||
+            Array.from(record.addedNodes).some(changed) ||
+            Array.from(record.removedNodes).some(node => (node instanceof Element && node.id === FOOTER_ID) || changed(node))) {
+          this.scheduleSync();
+          break;
+        }
+      }
     });
     this.observeBody();
 

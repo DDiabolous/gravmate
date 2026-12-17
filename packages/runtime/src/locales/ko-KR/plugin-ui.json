@@ -15,7 +15,7 @@
   "breakdown.Plugins": "플러그인",
   "breakdown.Rules": "규칙",
   "breakdown.MCP": "MCP",
-  "speed.title": "이번 턴 응답 속도",
+  "speed.title": "이번 턴 출력 속도",
   "speed.stream": "대화 평균 출력 속도",
   "speed.latestOutput": "대화 누적 출력",
   "speed.sessionAvg": "대화 평균 응답 속도",
