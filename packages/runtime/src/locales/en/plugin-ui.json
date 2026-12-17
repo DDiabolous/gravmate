@@ -292,11 +292,17 @@
   "accounts.confirm.cancel": "Cancel",
   "accounts.confirm.switch.title": "Switch Account",
   "accounts.confirm.switch.message": "Switch to {email}?",
+  "accounts.confirm.switch.native": "Choose the account above in your browser. GravMate will start sign-in without first signing you out.",
   "accounts.confirm.switch.detail": "Your current conversation and context will be preserved without restarting Antigravity.",
   "accounts.confirm.signOut.title": "Sign Out",
   "accounts.confirm.signOut.message": "Are you sure you want to sign out?",
   "accounts.confirm.signOut.detail": "You will be signed out of {email}.",
   "accounts.confirm.delete.title": "Remove Account",
   "accounts.confirm.delete.message": "Remove {email}?",
-  "accounts.confirm.delete.detail": "This removes the saved credentials from GravMate. You can sign in again anytime."
+  "accounts.confirm.delete.detail": "This removes the saved credentials from GravMate. You can sign in again anytime.",
+  "accounts.confirm.ok": "OK",
+  "accounts.confirm.switchFailed.title": "Account Switch Failed",
+  "payloadUpdate.bubble": "New {version} is ready — click to restart ✨",
+  "payloadUpdate.bubble.named": "{name}, {version} is ready — click to restart ✨",
+  "payloadUpdate.restarting": "Restarting, be right back~ ✦"
 }

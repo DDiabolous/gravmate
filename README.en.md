@@ -279,7 +279,7 @@ packages/
 # Typecheck, build, test, and sync runtime
 npm run typecheck && npm run build && npm test && npm run sync
 
-# Pack npm tarball to .tmp/npm-dist/gravmate-1.2.1.tgz
+# Pack npm tarball to .tmp/npm-dist/gravmate-1.2.2.tgz
 npm run pack:cli
 
 # Build macOS (arm64 / x64) / Windows / Linux standalone clients to .tmp/desktop-dist/
@@ -301,10 +301,10 @@ npm run build:locales
 
 Desktop packages are written to `.tmp/desktop-dist/` and include Node.js and the built patch.
 
-- macOS (Apple silicon): `GravMate-1.2.1-macOS-arm64.dmg`
-- macOS (Intel): `GravMate-1.2.1-macOS-x64.dmg`
-- Windows: `GravMate-1.2.1-Windows-x64-Setup.exe`
-- Linux: `GravMate-1.2.1-Linux-x64.tar.xz` / `GravMate-1.2.1-Linux-arm64.tar.xz`
+- macOS (Apple silicon): `GravMate-1.2.2-macOS-arm64.dmg`
+- macOS (Intel): `GravMate-1.2.2-macOS-x64.dmg`
+- Windows: `GravMate-1.2.2-Windows-x64-Setup.exe`
+- Linux: `GravMate-1.2.2-Linux-x64.tar.xz` / `GravMate-1.2.2-Linux-arm64.tar.xz`
 
 ## License
 

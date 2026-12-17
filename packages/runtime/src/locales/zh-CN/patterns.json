@@ -297,6 +297,9 @@
   {
     "pattern": "^Your plan: (.+)$",
     "replace": "你的方案：$1",
+    "translateCaptures": [
+      1
+    ],
     "description": "Current subscription plan"
   },
   {
@@ -983,5 +986,25 @@
     "replace": "$1 · 离线",
     "allowCjk": true,
     "description": "Device name with Offline status"
+  },
+  {
+    "pattern": "^([\\s\\S]+?):\\s+context deadline exceeded$",
+    "replace": "$1：请求超时",
+    "description": "Go context deadline exceeded error"
+  },
+  {
+    "pattern": "^([\\s\\S]+?):\\s+dial tcp\\s+([^\\s:]+:\\d+):\\s+connectex:\\s+A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond\\.?$",
+    "replace": "$1：连接 $2 超时（目标主机未响应）",
+    "description": "Windows Winsock TCP connection timeout error"
+  },
+  {
+    "pattern": "^Upgrade to Antigravity\\s+(.+)$",
+    "replace": "升级到 Antigravity $1",
+    "description": "Upgrade to Antigravity version title"
+  },
+  {
+    "pattern": "^Antigravity is now available to Google Workspace accounts\\.\\s+Upgrade to\\s+(.+?)\\s+today to get all of the capabilities!$",
+    "replace": "Antigravity 现已向 Google Workspace 账号开放。立即升级到 $1 以体验全部功能！",
+    "description": "Upgrade to Antigravity Workspace notice"
   }
 ]

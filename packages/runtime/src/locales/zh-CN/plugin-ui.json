@@ -292,11 +292,17 @@
   "accounts.confirm.cancel": "取消",
   "accounts.confirm.switch.title": "切换账号",
   "accounts.confirm.switch.message": "确定要切换至 {email} 吗？",
+  "accounts.confirm.switch.native": "将在浏览器中重新登录，请选择上面的账号。插件不会先退出当前账号。",
   "accounts.confirm.switch.detail": "无需重启应用，当前会话与上下文将自动保留。",
   "accounts.confirm.signOut.title": "退出登录",
   "accounts.confirm.signOut.message": "确定要退出登录吗？",
   "accounts.confirm.signOut.detail": "将退出当前登录的账号 {email}。",
   "accounts.confirm.delete.title": "删除账号",
   "accounts.confirm.delete.message": "确定要删除账号 {email} 吗？",
-  "accounts.confirm.delete.detail": "仅从已保存列表中移除本地凭据，之后可随时重新登录添加。"
+  "accounts.confirm.delete.detail": "仅从已保存列表中移除本地凭据，之后可随时重新登录添加。",
+  "accounts.confirm.ok": "好",
+  "accounts.confirm.switchFailed.title": "切换账号失败",
+  "payloadUpdate.bubble": "新版本 {version} 来啦，点我重启 ✨",
+  "payloadUpdate.bubble.named": "{name}，新版本 {version} 来啦，点我重启 ✨",
+  "payloadUpdate.restarting": "好哒，马上重启回来~ ✦"
 }

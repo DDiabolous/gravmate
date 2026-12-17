@@ -516,6 +516,7 @@ export class GeminiPetCompanion {
   private manualBubbleText = '';
   private forcedBubbleUntil = 0;
   private forcedBubbleText = '';
+  private forcedBubbleOnClick: (() => void) | null = null;
   private perchedOnSettings = false;
   private settingsPerchDetectedAt = 0;
   private settingsEnterStartAt = 0;
@@ -607,6 +608,7 @@ export class GeminiPetCompanion {
       const now = Date.now();
       this.forcedBubbleText = notice.text;
       this.forcedBubbleUntil = now + notice.durationMs;
+      this.forcedBubbleOnClick = notice.onClick ?? null;
       this.lastInteractionAt = now;
       if (notice.wave !== false && !this.wasAgentBusy && !this.isDragging) {
         this.setState('wave');
@@ -817,6 +819,19 @@ export class GeminiPetCompanion {
 
     const bubble = document.createElement('div');
     bubble.className = 'ha-pet-bubble';
+    bubble.addEventListener('pointerdown', (e) => {
+      if (this.forcedBubbleOnClick && Date.now() < this.forcedBubbleUntil) {
+        e.stopPropagation();
+      }
+    });
+    bubble.addEventListener('click', (e) => {
+      if (this.forcedBubbleOnClick && Date.now() < this.forcedBubbleUntil) {
+        e.stopPropagation();
+        const fn = this.forcedBubbleOnClick;
+        this.forcedBubbleOnClick = null;
+        fn();
+      }
+    });
     const bubbleText = document.createElement('span');
     bubbleText.className = 'ha-pet-bubble-text';
     bubble.appendChild(bubbleText);
@@ -1758,6 +1773,9 @@ export class GeminiPetCompanion {
 
   private updateBubble(): void {
     if (!this.bubbleEl) return;
+    if (Date.now() >= this.forcedBubbleUntil) {
+      this.forcedBubbleOnClick = null;
+    }
     const textTarget = (this.bubbleEl.firstElementChild as HTMLElement | null) ?? this.bubbleEl;
     const text = this.getActiveBubbleText(Date.now());
     if (text) {

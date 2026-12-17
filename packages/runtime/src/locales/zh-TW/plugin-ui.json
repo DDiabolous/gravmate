@@ -292,11 +292,17 @@
   "accounts.confirm.cancel": "取消",
   "accounts.confirm.switch.title": "切換帳號",
   "accounts.confirm.switch.message": "確定要切換至 {email} 嗎？",
+  "accounts.confirm.switch.native": "將在瀏覽器中重新登入，請選擇上方帳戶。外掛不會先登出目前帳戶。",
   "accounts.confirm.switch.detail": "無需重啟應用，目前對話與上下文將自動保留。",
   "accounts.confirm.signOut.title": "退出登錄",
   "accounts.confirm.signOut.message": "確定要退出登錄嗎？",
   "accounts.confirm.signOut.detail": "將登出目前使用的帳號 {email}。",
   "accounts.confirm.delete.title": "刪除帳號",
   "accounts.confirm.delete.message": "確定要刪除帳號 {email} 嗎？",
-  "accounts.confirm.delete.detail": "僅從已儲存清單中移除本機憑證，之後可隨時重新登入新增。"
+  "accounts.confirm.delete.detail": "僅從已儲存清單中移除本機憑證，之後可隨時重新登入新增。",
+  "accounts.confirm.ok": "好",
+  "accounts.confirm.switchFailed.title": "切換帳號失敗",
+  "payloadUpdate.bubble": "新版本 {version} 來啦，點我重啟 ✨",
+  "payloadUpdate.bubble.named": "{name}，新版本 {version} 來啦，點我重啟 ✨",
+  "payloadUpdate.restarting": "好噠，馬上重啟回來~ ✦"
 }

@@ -292,11 +292,17 @@
   "accounts.confirm.cancel": "キャンセル",
   "accounts.confirm.switch.title": "アカウントを切り替え",
   "accounts.confirm.switch.message": "{email} に切り替えますか？",
+  "accounts.confirm.switch.native": "ブラウザで上記のアカウントを選択してください。現在のアカウントからログアウトせずにログインを開始します。",
   "accounts.confirm.switch.detail": "アプリを再起動せず、現在の会話とコンテキストは保持されます。",
   "accounts.confirm.signOut.title": "サインアウト",
   "accounts.confirm.signOut.message": "サインアウトしてもよろしいですか？",
   "accounts.confirm.signOut.detail": "現在のアカウント {email} からサインアウトします。",
   "accounts.confirm.delete.title": "アカウントを削除",
   "accounts.confirm.delete.message": "{email} を削除しますか？",
-  "accounts.confirm.delete.detail": "保存済みのローカル認証情報のみ削除されます。いつでも再ログインできます。"
+  "accounts.confirm.delete.detail": "保存済みのローカル認証情報のみ削除されます。いつでも再ログインできます。",
+  "accounts.confirm.ok": "OK",
+  "accounts.confirm.switchFailed.title": "アカウントの切り替えに失敗",
+  "payloadUpdate.bubble": "新バージョン {version} 到着！クリックで再起動 ✨",
+  "payloadUpdate.bubble.named": "{name}、{version} が届いたよ！クリックで再起動 ✨",
+  "payloadUpdate.restarting": "了解、すぐ再起動するね〜 ✦"
 }

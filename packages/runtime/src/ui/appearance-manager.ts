@@ -1706,7 +1706,9 @@ export class AppearanceManager {
   private installedPets: InstalledPetMeta[] = [];
   private petBundleCache = new Map<string, PetBundlePayload>();
   private listeners = new Set<(prefs: AppearancePreferences) => void>();
-  private petNoticeListeners = new Set<(notice: { text: string; durationMs: number; wave?: boolean }) => void>();
+  private petNoticeListeners = new Set<
+    (notice: { text: string; durationMs: number; wave?: boolean; onClick?: () => void }) => void
+  >();
   private schemeObserver: MutationObserver | null = null;
   private composerObserver: MutationObserver | null = null;
   private composerResizeObserver: ResizeObserver | null = null;
@@ -1998,7 +2000,7 @@ export class AppearanceManager {
   }
 
   onPetNotification(
-    listener: (notice: { text: string; durationMs: number; wave?: boolean }) => void,
+    listener: (notice: { text: string; durationMs: number; wave?: boolean; onClick?: () => void }) => void,
   ): () => void {
     this.petNoticeListeners.add(listener);
     return () => {
@@ -2006,11 +2008,11 @@ export class AppearanceManager {
     };
   }
 
-  announcePetNotification(text: string, durationMs = 3600, wave = true): void {
+  announcePetNotification(text: string, durationMs = 3600, wave = true, onClick?: () => void): void {
     const trimmed = text.trim();
     if (!trimmed) return;
     for (const listener of this.petNoticeListeners) {
-      listener({ text: trimmed, durationMs, wave });
+      listener({ text: trimmed, durationMs, wave, onClick });
     }
   }
 

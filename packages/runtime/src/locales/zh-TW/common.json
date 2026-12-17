@@ -301,5 +301,7 @@
   "Use this option if your administrator has provided you with a Google Cloud Workforce Identity Federation URL": "如果你的管理員向你提供了 Google Cloud 員工身份聯合 URL，請使用此選項",
   "Workforce Identity Federation URL": "員工身份聯合 URL",
   "Sign in with SSO": "使用 SSO 登入",
-  "Having trouble? Let us know": "遇到問題？告訴我們"
+  "Having trouble? Let us know": "遇到問題？告訴我們",
+  "Available on paid plans. Not included with your current plan.": "僅限付費方案可用。目前方案未包含。",
+  "Paid plan": "付費方案"
 }

@@ -247,6 +247,85 @@ export function buildAntigravityKeyringPayload(params: {
   return JSON.stringify(base);
 }
 
+/**
+ * Patches an existing `gemini:antigravity-unified` credential blob in-place,
+ * preserving all unknown client-owned metadata fields while updating OAuth
+ * tokens and email. Returns `null` if the input cannot be parsed as a unified
+ * credential object with a `token` sub-object.
+ */
+export function patchUnifiedCredentialBlob(
+  raw: string,
+  params: {
+    accessToken: string;
+    refreshToken: string;
+    expiryTimestamp: number;
+    email: string;
+    idToken?: string;
+    forMacKeychain?: boolean;
+    forWinCredMan?: boolean;
+  },
+): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const encoded = trimmed.startsWith('go-keyring-base64:');
+  let jsonText = trimmed;
+  if (encoded) {
+    try {
+      jsonText = Buffer.from(trimmed.slice('go-keyring-base64:'.length).trim(), 'base64').toString('utf8');
+    } catch {
+      return null;
+    }
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const root = parsed as Record<string, unknown>;
+  if (!root.token || typeof root.token !== 'object' || Array.isArray(root.token)) return null;
+  const token = root.token as Record<string, unknown>;
+
+  const secs =
+    params.expiryTimestamp > 10_000_000_000
+      ? Math.floor(params.expiryTimestamp / 1000)
+      : Math.floor(params.expiryTimestamp || Date.now() / 1000 + 3500);
+  const iso = new Date(secs * 1000).toISOString().replace(/\.(\d{3})Z$/, '.$1000Z');
+
+  token.access_token = params.accessToken || '';
+  token.token_type = 'Bearer';
+  token.refresh_token = params.refreshToken;
+  token.expiry = iso;
+  token.expires_in = 3599;
+  root.id_token_email = params.email;
+  if (params.idToken) {
+    root.id_token = params.idToken;
+  } else {
+    delete root.id_token;
+  }
+
+  let json = JSON.stringify(root);
+  if (
+    params.forMacKeychain &&
+    root.id_token !== undefined &&
+    Buffer.from(json, 'utf8').toString('base64').length > 3600
+  ) {
+    delete root.id_token;
+    json = JSON.stringify(root);
+  }
+  if (params.forWinCredMan && Buffer.byteLength(json) > 2560) {
+    if (root.id_token !== undefined) {
+      delete root.id_token;
+      json = JSON.stringify(root);
+    }
+    if (Buffer.byteLength(json) > 2560) {
+      throw new Error('credential-too-large');
+    }
+  }
+  return encoded ? 'go-keyring-base64:' + Buffer.from(json, 'utf8').toString('base64') : json;
+}
+
 export function installAccountSwitchIpc(source: string): string {
   return source.replace(ACCOUNT_SWITCH_BLOCK, '') + buildMainProcessAccountIpcSnippet();
 }
@@ -284,6 +363,12 @@ export function buildMainProcessAccountIpcSnippet(): string {
       'https://www.googleapis.com/auth/userinfo.profile',
       'https://www.googleapis.com/auth/cclog',
       'https://www.googleapis.com/auth/experimentsandconfigs',
+      'openid',
+    ].join(' ');
+    const OAUTH_UNIFIED_SCOPES = [
+      'https://www.googleapis.com/auth/flexible-api',
+      'https://www.googleapis.com/auth/userinfo.email',
+      'https://www.googleapis.com/auth/userinfo.profile',
       'openid',
     ].join(' ');
     const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -431,7 +516,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
       if (/plus/i.test(s)) return 'Plus';
       if (/enterprise/i.test(s)) return 'Enterprise';
       if (/business/i.test(s)) return 'Business';
-      if (/free|standard/i.test(s)) return '';
+      if (/free|standard|starter/i.test(s)) return '';
       return s;
     }
 
@@ -496,25 +581,118 @@ export function buildMainProcessAccountIpcSnippet(): string {
       return JSON.stringify(base);
     }
 
-    function readSystemKeyring() {
+    function patchUnifiedCredential(raw, secret, email, opts) {
+      const trimmed = String(raw || '').trim();
+      if (!trimmed) return null;
+      const encoded = trimmed.startsWith('go-keyring-base64:');
+      let jsonText = trimmed;
+      if (encoded) {
+        try {
+          jsonText = Buffer.from(trimmed.slice('go-keyring-base64:'.length).trim(), 'base64').toString('utf8');
+        } catch (_) {
+          return null;
+        }
+      }
+      let root;
+      try {
+        root = JSON.parse(jsonText);
+      } catch (_) {
+        return null;
+      }
+      if (!root || typeof root !== 'object' || Array.isArray(root)) return null;
+      const token = root.token;
+      if (!token || typeof token !== 'object' || Array.isArray(token)) return null;
+
+      const secs =
+        secret.expiryTimestamp > 10000000000
+          ? Math.floor(secret.expiryTimestamp / 1000)
+          : Math.floor(secret.expiryTimestamp || Date.now() / 1000 + 3500);
+      const iso = new Date(secs * 1000).toISOString().replace(/\.(\d{3})Z$/, '.$1000Z');
+
+      token.access_token = secret.accessToken || '';
+      token.token_type = 'Bearer';
+      token.refresh_token = secret.refreshToken;
+      token.expiry = iso;
+      token.expires_in = 3599;
+      root.id_token_email = email;
+      if (secret.idToken) {
+        root.id_token = secret.idToken;
+      } else {
+        delete root.id_token;
+      }
+
+      let json = JSON.stringify(root);
+      if (
+        opts && opts.forMacKeychain &&
+        root.id_token !== undefined &&
+        Buffer.from(json, 'utf8').toString('base64').length > 3600
+      ) {
+        delete root.id_token;
+        json = JSON.stringify(root);
+      }
+      if (opts && opts.forWinCredMan && Buffer.byteLength(json) > 2560) {
+        if (root.id_token !== undefined) {
+          delete root.id_token;
+          json = JSON.stringify(root);
+          switchLog('credential-compact');
+        }
+        if (Buffer.byteLength(json) > 2560) throw new Error('credential-too-large');
+      }
+      return encoded ? 'go-keyring-base64:' + Buffer.from(json, 'utf8').toString('base64') : json;
+    }
+
+    function hasUnifiedSessionMarkers() {
+      try {
+        if (fs.existsSync(path.join(os.homedir(), '.gemini', 'antigravity-unified-session'))) {
+          return true;
+        }
+      } catch (_) {}
+      try {
+        if (app && typeof app.getPath === 'function') {
+          const userData = app.getPath('userData');
+          const candidates = [
+            path.join(userData, 'credential-user-scope'),
+            path.join(path.dirname(userData), 'Antigravity', 'credential-user-scope'),
+          ];
+          for (const p of candidates) {
+            if (fs.existsSync(p)) return true;
+          }
+        }
+      } catch (_) {}
+      try {
+        if (process.platform === 'darwin') {
+          if (fs.existsSync(path.join(os.homedir(), 'Library', 'Application Support', 'Antigravity', 'credential-user-scope'))) {
+            return true;
+          }
+        } else if (process.platform === 'win32' && process.env.APPDATA) {
+          if (fs.existsSync(path.join(process.env.APPDATA, 'Antigravity', 'credential-user-scope'))) {
+            return true;
+          }
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function readRawSystemKeyring(accountName) {
       try {
         if (process.platform === 'darwin') {
           const out = childProcess.execFileSync(
             '/usr/bin/security',
-            ['find-generic-password', '-s', 'gemini', '-a', 'antigravity', '-w'],
+            ['find-generic-password', '-s', 'gemini', '-a', accountName, '-w'],
             { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] },
           );
-          return parseCredentialBlob(out);
+          return String(out || '').trim() || null;
         }
         if (process.platform === 'linux') {
           const out = childProcess.execFileSync(
             'secret-tool',
-            ['lookup', 'service', 'gemini', 'username', 'antigravity'],
+            ['lookup', 'service', 'gemini', 'username', accountName],
             { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] },
           );
-          return parseCredentialBlob(out);
+          return String(out || '').trim() || null;
         }
         if (process.platform === 'win32') {
+          const targetName = 'gemini:' + accountName;
           const ps = [
             'Add-Type -TypeDefinition @"',
             'using System; using System.Runtime.InteropServices; using System.Text;',
@@ -531,16 +709,105 @@ export function buildMainProcessAccountIpcSnippet(): string {
             '}',
             '"@',
             '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-            '[GmCred]::Read("gemini:antigravity")',
+            '[GmCred]::Read("' + targetName + '")',
           ].join('\n');
           const out = childProcess.execFileSync(
             'powershell.exe',
-            ['-NoProfile', '-NonInteractive', '-Command', '-'],
-            { input: ps, encoding: 'utf8', timeout: 6000, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
+            ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],
+            { encoding: 'utf8', timeout: 6000, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
           );
-          return parseCredentialBlob(out);
+          return String(out || '').trim() || null;
         }
       } catch (_) {}
+      return null;
+    }
+
+    function writeRawSystemKeyring(accountName, rawValue) {
+      if (process.platform === 'darwin') {
+        const cleaned = String(rawValue || '').replace(/[\r\n]/g, '');
+        const encodedArg = /[\s"'\\]/.test(cleaned)
+          ? '"' + cleaned.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
+          : cleaned;
+        const cmdLine = 'add-generic-password -U -s gemini -a ' + accountName + ' -w ' + encodedArg + '\n';
+        const res = childProcess.spawnSync('/usr/bin/security', ['-i'], {
+          input: cmdLine,
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        if (res.status !== 0) {
+          throw new Error('credential-write');
+        }
+        return;
+      }
+
+      if (process.platform === 'win32') {
+        const targetName = 'gemini:' + accountName;
+        const b64 = Buffer.from(String(rawValue || ''), 'utf8').toString('base64');
+        const ps = [
+          'Add-Type -TypeDefinition @"',
+          'using System; using System.Runtime.InteropServices;',
+          'public class GmCredW {',
+          '  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]',
+          '  public struct CREDENTIAL { public uint Flags; public uint Type; public string TargetName; public string Comment; public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten; public uint CredentialBlobSize; public IntPtr CredentialBlob; public uint Persist; public uint AttributeCount; public IntPtr Attributes; public string TargetAlias; public string UserName; }',
+          '  [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool CredWrite(ref CREDENTIAL cred, uint flags);',
+          '  public static void Write(string target, string user, string b64) {',
+          '    byte[] bytes = Convert.FromBase64String(b64);',
+          '    IntPtr p = Marshal.AllocHGlobal(bytes.Length);',
+          '    try {',
+          '      Marshal.Copy(bytes, 0, p, bytes.Length);',
+          '      var c = new CREDENTIAL { Type = 1, TargetName = target, UserName = user, CredentialBlobSize = (uint)bytes.Length, CredentialBlob = p, Persist = 2 };',
+          '      if (!CredWrite(ref c, 0)) throw new Exception("CredWrite failed: " + Marshal.GetLastWin32Error());',
+          '    } finally { Marshal.FreeHGlobal(p); }',
+          '  }',
+          '}',
+          '"@',
+          '[GmCredW]::Write("' + targetName + '", "' + accountName + '", [Console]::In.ReadToEnd().Trim())',
+          'Write-Output "written"',
+        ].join('\n');
+        // Send only the static script on the command line. Keep account data on stdin.
+        const script = "$ErrorActionPreference = 'Stop'\n" + ps;
+        const res = childProcess.spawnSync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+          { input: b64, encoding: 'utf8', timeout: 8000, windowsHide: true },
+        );
+        if (res.status !== 0 || res.stdout?.trim() !== 'written') {
+          const code = /CredWrite failed: (\d{1,10})/.exec(res.stderr || '')?.[1];
+          throw new Error('credential-write' + (code ? '-win32-' + code : res.error?.code === 'ETIMEDOUT' ? '-timeout' : ''));
+        }
+        return;
+      }
+
+      if (process.platform === 'linux') {
+        const label = "Password for '" + accountName + "' on 'gemini'";
+        const r1 = childProcess.spawnSync(
+          'secret-tool',
+          ['store', '--collection=/org/freedesktop/secrets/collection/login', '--label=' + label, 'service', 'gemini', 'username', accountName],
+          { input: String(rawValue || ''), encoding: 'utf8', timeout: 6000 },
+        );
+        const r2 = childProcess.spawnSync(
+          'secret-tool',
+          ['store', '--label=gemini', 'service', 'gemini', 'username', accountName],
+          { input: String(rawValue || ''), encoding: 'utf8', timeout: 6000 },
+        );
+        if (r1.status !== 0 && r2.status !== 0) {
+          throw new Error('Linux secret-tool write failed: ' + (r1.stderr || r2.stderr || 'unknown'));
+        }
+      }
+    }
+
+    function readSystemKeyring() {
+      const preferUnified = isUnifiedVersion || hasUnifiedSessionMarkers();
+      const order = preferUnified ? ['antigravity-unified', 'antigravity'] : ['antigravity', 'antigravity-unified'];
+      for (const accountName of order) {
+        const raw = readRawSystemKeyring(accountName);
+        if (!raw) continue;
+        const parsed = parseCredentialBlob(raw);
+        if (parsed) {
+          parsed.fromUnified = accountName === 'antigravity-unified';
+          return parsed;
+        }
+      }
       return null;
     }
 
@@ -561,81 +828,62 @@ export function buildMainProcessAccountIpcSnippet(): string {
       return null;
     }
 
+    function syncUnifiedKeyring(secret, email) {
+      const unifiedRequired = isUnifiedVersion && hasUnifiedSessionMarkers();
+      const oldRaw = readRawSystemKeyring('antigravity-unified');
+      if (!oldRaw) {
+        if (unifiedRequired) throw new Error('credential-unified-missing');
+        return false;
+      }
+      const updatedRaw = patchUnifiedCredential(oldRaw, secret, email, {
+        forMacKeychain: process.platform === 'darwin',
+        forWinCredMan: process.platform === 'win32',
+      });
+      if (!updatedRaw) {
+        if (unifiedRequired) throw new Error('credential-unified-format');
+        return false;
+      }
+      writeRawSystemKeyring('antigravity-unified', updatedRaw);
+      const checkRaw = readRawSystemKeyring('antigravity-unified');
+      const check = checkRaw ? parseCredentialBlob(checkRaw) : null;
+      if (!check) throw new Error('credential-readback');
+      if (check.refreshToken !== secret.refreshToken) throw new Error('credential-mismatch');
+      switchLog('unified-keyring-verified');
+      return true;
+    }
+
     function writeSystemKeyring(secret, email) {
       if (process.platform === 'darwin') {
         const json = buildKeyringPayload(secret, email, true);
         const value = 'go-keyring-base64:' + Buffer.from(json, 'utf8').toString('base64');
-        // Delete existing item first (avoid -U deadlock on empty ChangeACL)
-        try {
-          childProcess.execFileSync(
-            '/usr/bin/security',
-            ['delete-generic-password', '-s', 'gemini', '-a', 'antigravity'],
-            { timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] },
-          );
-        } catch (_) {}
-        const cmdLine = 'add-generic-password -s gemini -a antigravity -w ' + value + ' -A\n';
-        const res = childProcess.spawnSync('/usr/bin/security', ['-i'], {
-          input: cmdLine,
-          encoding: 'utf8',
-          timeout: 5000,
-        });
-        if (res.status !== 0) {
-          throw new Error('macOS Keychain write failed: ' + (res.stderr || res.error || 'unknown'));
-        }
+        // Update in place. Never delete the existing item before a successful write.
+        writeRawSystemKeyring('antigravity', value);
+        const checkRaw = readRawSystemKeyring('antigravity');
+        const check = checkRaw ? parseCredentialBlob(checkRaw) : null;
+        if (!check) throw new Error('credential-readback');
+        if (check.refreshToken !== secret.refreshToken) throw new Error('credential-mismatch');
         return;
       }
 
       if (process.platform === 'win32') {
-        const json = buildKeyringPayload(secret, email, false);
-        const b64 = Buffer.from(json, 'utf8').toString('base64');
-        const ps = [
-          'Add-Type -TypeDefinition @"',
-          'using System; using System.Runtime.InteropServices;',
-          'public class GmCredW {',
-          '  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]',
-          '  public struct CREDENTIAL { public uint Flags; public uint Type; public string TargetName; public string Comment; public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten; public uint CredentialBlobSize; public IntPtr CredentialBlob; public uint Persist; public uint AttributeCount; public IntPtr Attributes; public string TargetAlias; public string UserName; }',
-          '  [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool CredWrite(ref CREDENTIAL cred, uint flags);',
-          '  [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool CredDelete(string target, uint type, uint flags);',
-          '  public static void Write(string target, string user, string b64) {',
-          '    byte[] bytes = Convert.FromBase64String(b64);',
-          '    IntPtr p = Marshal.AllocHGlobal(bytes.Length);',
-          '    try {',
-          '      Marshal.Copy(bytes, 0, p, bytes.Length);',
-          '      CredDelete(target, 1, 0);',
-          '      var c = new CREDENTIAL { Type = 1, TargetName = target, UserName = user, CredentialBlobSize = (uint)bytes.Length, CredentialBlob = p, Persist = 2 };',
-          '      if (!CredWrite(ref c, 0)) throw new Exception("CredWrite failed: " + Marshal.GetLastWin32Error());',
-          '    } finally { Marshal.FreeHGlobal(p); }',
-          '  }',
-          '}',
-          '"@',
-          '[GmCredW]::Write("gemini:antigravity", "antigravity", "' + b64 + '")',
-        ].join('\n');
-        const res = childProcess.spawnSync(
-          'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-Command', '-'],
-          { input: ps, encoding: 'utf8', timeout: 8000, windowsHide: true },
-        );
-        if (res.status !== 0) {
-          throw new Error('Windows Credential Manager write failed: ' + (res.stderr || res.error || 'unknown'));
+        let json = buildKeyringPayload(secret, email, false);
+        // CRED_MAX_CREDENTIAL_BLOB_SIZE is measured in bytes, before transport encoding.
+        if (Buffer.byteLength(json) > 2560 && secret.idToken) {
+          json = buildKeyringPayload({ ...secret, idToken: undefined }, email, false);
+          switchLog('credential-compact');
         }
+        if (Buffer.byteLength(json) > 2560) throw new Error('credential-too-large');
+        writeRawSystemKeyring('antigravity', json);
+        const checkRaw = readRawSystemKeyring('antigravity');
+        const check = checkRaw ? parseCredentialBlob(checkRaw) : null;
+        if (!check) throw new Error('credential-readback');
+        if (check.refreshToken !== secret.refreshToken) throw new Error('credential-mismatch');
         return;
       }
 
       if (process.platform === 'linux') {
         const json = buildKeyringPayload(secret, email, false);
-        const r1 = childProcess.spawnSync(
-          'secret-tool',
-          ['store', '--collection=/org/freedesktop/secrets/collection/login', "--label=Password for 'antigravity' on 'gemini'", 'service', 'gemini', 'username', 'antigravity'],
-          { input: json, encoding: 'utf8', timeout: 6000 },
-        );
-        const r2 = childProcess.spawnSync(
-          'secret-tool',
-          ['store', '--label=gemini', 'service', 'gemini', 'username', 'antigravity'],
-          { input: json, encoding: 'utf8', timeout: 6000 },
-        );
-        if (r1.status !== 0 && r2.status !== 0) {
-          throw new Error('Linux secret-tool write failed: ' + (r1.stderr || r2.stderr || 'unknown'));
-        }
+        writeRawSystemKeyring('antigravity', json);
       }
     }
 
@@ -701,11 +949,15 @@ export function buildMainProcessAccountIpcSnippet(): string {
     }
 
     function applyCredentials(secret, email, isGcpTos) {
+      const unifiedSynced = syncUnifiedKeyring(secret, email);
       syncOnboardingStorage(email, Boolean(isGcpTos));
       let keyringErr = null;
       try {
         writeSystemKeyring(secret, email);
+        switchLog('keyring-verified');
       } catch (err) {
+        if (verifiedSwitch && !unifiedSynced) throw err;
+        switchLog('keyring-warning');
         keyringErr = err;
       }
       writeFallbackFiles(secret, email);
@@ -728,7 +980,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
               '-NoProfile',
               '-NonInteractive',
               '-Command',
-              'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)|$($_.ParentProcessId)|$($_.Name)|$($_.CommandLine)" }',
+              'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name -ErrorAction Stop | ForEach-Object { "$($_.ProcessId)|$($_.ParentProcessId)|$($_.Name)" }',
             ],
             { encoding: 'utf8', timeout: 6000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
           );
@@ -784,9 +1036,10 @@ export function buildMainProcessAccountIpcSnippet(): string {
     function killPid(pid) {
       try {
         if (process.platform === 'win32') {
-          childProcess.spawnSync('taskkill', ['/F', '/PID', String(pid)], { timeout: 4000, windowsHide: true });
+          return childProcess.spawnSync('taskkill', ['/F', '/PID', String(pid)], { timeout: 4000, windowsHide: true }).status === 0;
         } else {
           process.kill(pid, 'SIGKILL');
+          return true;
         }
       } catch (_) {}
     }
@@ -833,7 +1086,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
           const originalFs = require('original-fs');
           if (originalFs.existsSync(asarPath)) {
             const asarText = originalFs.readFileSync(asarPath).toString('latin1');
-            const idBlockRe = /clientId:\s*["']([0-9]{10,15}-[a-z0-9]{20,40}\.apps\.googleusercontent\.com)["'][\s\S]{0,160}scopes:/g;
+            const idBlockRe = /clientId:\s*["']([0-9]{10,15}-[a-z0-9]{20,40}\.apps\.googleusercontent\.com)["'][\s\S]{0,160}(?:scopes|scopeSets):/g;
             let enterpriseId = '';
             let gcpId = '';
             for (const m of asarText.matchAll(idBlockRe)) {
@@ -1359,6 +1612,68 @@ export function buildMainProcessAccountIpcSnippet(): string {
 
     // --- IPC Handlers ---
 
+    // 2.40+ unified sessions require an existing readable antigravity-unified entry; otherwise fall back to native RE_SIGN_IN.
+    const [appMajor, appMinor] = String(app?.getVersion?.() || '').split('.').map(Number);
+    const isUnifiedVersion = appMajor > 2 || (appMajor === 2 && appMinor >= 40);
+    function requiresNativeLogin() {
+      if (!isUnifiedVersion || !hasUnifiedSessionMarkers()) return false;
+      const raw = readRawSystemKeyring('antigravity-unified');
+      return !(raw && parseCredentialBlob(raw));
+    }
+    ipcMain.handle('gravmate:accounts-native-login', event => trusted(event) && requiresNativeLogin());
+    let requestedNativeAccount = null;
+    ipcMain.handle('gravmate:accounts-native-start', (event, id) => {
+      if (!trusted(event) || !isUnifiedVersion || !readIndex().accounts.some(a => a.id === id)) return false;
+      requestedNativeAccount = { id, until: Date.now() + 300000 };
+      switchLog('native-login-requested');
+      return true;
+    });
+    ipcMain.handle('gravmate:accounts-native-unconfirmed', (event, id) => {
+      if (!trusted(event) || !requestedNativeAccount || requestedNativeAccount.id !== id) return false;
+      requestedNativeAccount = null;
+      switchLog('native-target-unconfirmed');
+      return true;
+    });
+    ipcMain.handle('gravmate:accounts-native-current', (event, email) => {
+      if (!trusted(event) || !isUnifiedVersion || typeof email !== 'string' || !email) return null;
+      const index = readIndex();
+      const current = index.accounts.find(a => a.email.toLowerCase() === email.toLowerCase());
+      const id = current?.id ?? null;
+      if (index.currentAccountId !== id) {
+        if (current) current.lastUsedAt = Date.now();
+        index.currentAccountId = id;
+        writeIndex(index);
+      }
+      if (current) {
+        try {
+          const rawUnified = readRawSystemKeyring('antigravity-unified');
+          const parsed = rawUnified ? parseCredentialBlob(rawUnified) : null;
+          if (parsed && parsed.refreshToken && (!parsed.email || parsed.email.toLowerCase() === email.toLowerCase())) {
+            const prevSecret = loadSecret(current.id) || {};
+            saveSecret(current.id, Object.assign({}, prevSecret, {
+              accessToken: parsed.accessToken || prevSecret.accessToken || '',
+              refreshToken: parsed.refreshToken,
+              expiryTimestamp: parsed.expiryTimestamp || prevSecret.expiryTimestamp || 0,
+              idToken: parsed.idToken || prevSecret.idToken,
+              oauthClientKey: 'antigravity_gcp',
+            }));
+            if (current.oauthClientKey !== 'antigravity_gcp') {
+              current.oauthClientKey = 'antigravity_gcp';
+              writeIndex(index);
+            }
+            switchLog('native-secret-upgraded');
+          }
+        } catch (_) {}
+      }
+      if (requestedNativeAccount && Date.now() < requestedNativeAccount.until) {
+        switchLog(id === requestedNativeAccount.id ? 'native-target-confirmed' : 'native-other-account');
+      } else {
+        switchLog(current ? 'native-identity-confirmed' : 'native-identity-unmanaged');
+      }
+      requestedNativeAccount = null;
+      return index;
+    });
+
     ipcMain.handle('gravmate:accounts-list', (event) => {
       if (!trusted(event)) return { currentAccountId: null, accounts: [] };
       return readIndex();
@@ -1367,6 +1682,9 @@ export function buildMainProcessAccountIpcSnippet(): string {
     ipcMain.handle('gravmate:accounts-import-current', async (event, liveProfile) => {
       if (!trusted(event)) return { ok: false, error: 'Untrusted origin' };
       try {
+        const generation = switchGeneration;
+        const blocked = () => accountSwitchInProgress || pendingSwitch || generation !== switchGeneration;
+        if (blocked()) return { ok: false, busy: true };
         const cred = readSystemKeyring() || readFallbackFileCredentials();
         if (!cred || !cred.refreshToken) {
           return { ok: false, error: 'No active local credentials found' };
@@ -1376,7 +1694,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
           refreshToken: cred.refreshToken,
           expiryTimestamp: cred.expiryTimestamp,
           idToken: cred.idToken,
-          oauthClientKey: 'antigravity_enterprise',
+          oauthClientKey: cred.fromUnified ? 'antigravity_gcp' : 'antigravity_enterprise',
         };
         let email = (liveProfile && typeof liveProfile.email === 'string' && liveProfile.email.trim()) || cred.email || '';
         let name = (liveProfile && typeof liveProfile.name === 'string' && liveProfile.name.trim()) || '';
@@ -1389,18 +1707,26 @@ export function buildMainProcessAccountIpcSnippet(): string {
             secret = await ensureFreshSecret(null, secret);
           } catch (_) {}
         }
-        if ((!email || !avatarUrl) && secret.accessToken) {
-          try {
-            const info = await fetchUserInfo(secret.accessToken);
-            if (!email && info.email) email = info.email;
-            if (!name && info.name) name = info.name;
-            if (!avatarUrl && info.avatarUrl) avatarUrl = info.avatarUrl;
-          } catch (_) {}
+        // A profile snapshot can still belong to the previous renderer session.
+        if (blocked()) return { ok: false, busy: true };
+        if (email && cred.email && email.toLowerCase() !== cred.email.toLowerCase()) {
+          switchLog('import-profile-mismatch');
+          return { ok: false, error: 'Account identity mismatch' };
         }
-        if (!email) {
-          return { ok: false, error: 'Could not determine account email' };
+        const info = await fetchUserInfo(secret.accessToken);
+        if (blocked()) return { ok: false, busy: true };
+        if (!info.email || (email && info.email.toLowerCase() !== email.toLowerCase())) {
+          switchLog('import-identity-mismatch');
+          return { ok: false, error: 'Account identity mismatch' };
         }
-        const meta = upsertManagedAccount({ email, name, avatarUrl, plan, planId }, secret, true);
+        email = info.email;
+        name = name || info.name;
+        avatarUrl = avatarUrl || info.avatarUrl;
+        const meta = upsertManagedAccount(
+          { email, name, avatarUrl, plan, planId, oauthClientKey: secret.oauthClientKey },
+          secret,
+          true,
+        );
         return { ok: true, account: meta, index: readIndex() };
       } catch (err) {
         return { ok: false, error: String(err && err.message ? err.message : err) };
@@ -1410,7 +1736,13 @@ export function buildMainProcessAccountIpcSnippet(): string {
     ipcMain.handle('gravmate:accounts-oauth-start', async (event, options) => {
       if (!trusted(event)) return { ok: false, error: 'Untrusted origin' };
       cancelActiveOAuth();
-      const clientInfo = getClientConfig(options && options.clientKey);
+      const requestedKey = options && options.clientKey;
+      const useUnifiedOAuth =
+        isUnifiedVersion &&
+        (!requestedKey || requestedKey === 'antigravity_enterprise' || requestedKey === 'antigravity_unified');
+      const clientInfo = getClientConfig(useUnifiedOAuth ? 'antigravity_gcp' : requestedKey);
+      const oauthIsGcpTos = useUnifiedOAuth ? false : clientInfo.cfg.isGcpTos;
+      const oauthScope = useUnifiedOAuth ? OAUTH_UNIFIED_SCOPES : OAUTH_SCOPES;
       if (!clientInfo.cfg || !clientInfo.cfg.clientId) {
         return {
           ok: false,
@@ -1477,7 +1809,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
               expiryTimestamp: Math.floor(Date.now() / 1000) + (Number(tokenData.expires_in) || 3599),
               idToken: typeof tokenData.id_token === 'string' ? tokenData.id_token : undefined,
               oauthClientKey: clientInfo.key,
-              isGcpTos: clientInfo.cfg.isGcpTos,
+              isGcpTos: oauthIsGcpTos,
             };
 
             const info = await fetchUserInfo(secret.accessToken);
@@ -1491,7 +1823,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
                 planId: pq.planId,
                 projectId: pq.projectId,
                 oauthClientKey: clientInfo.key,
-                isGcpTos: clientInfo.cfg.isGcpTos,
+                isGcpTos: oauthIsGcpTos,
                 quota: pq.groups.length > 0 ? { groups: pq.groups, updatedAt: Date.now() } : null,
               },
               Object.assign({}, secret, { projectId: pq.projectId || undefined }),
@@ -1522,7 +1854,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
               client_id: clientInfo.cfg.clientId,
               redirect_uri: redirectUri,
               response_type: 'code',
-              scope: OAUTH_SCOPES,
+              scope: oauthScope,
               access_type: 'offline',
               prompt: 'consent select_account',
               state,
@@ -1722,12 +2054,81 @@ export function buildMainProcessAccountIpcSnippet(): string {
     });
 
     ${buildAccountSwitchOverlaySnippet()}
+    const windowsSwitch = process.platform === 'win32';
+    const verifiedSwitch = windowsSwitch || process.platform === 'darwin';
+    let switchGeneration = 0;
+    function switchLog(stage) {
+      if (!verifiedSwitch) return;
+      try {
+        const file = path.join(getVaultDir(), 'switch.log');
+        if (fs.existsSync(file) && fs.statSync(file).size > 262144) fs.renameSync(file, file + '.1');
+        fs.appendFileSync(file, new Date().toISOString() + ' ' + stage + '\n', { mode: 0o600 });
+      } catch (_) { console.warn('[gravmate:accounts]', stage); }
+    }
+    let pendingSwitch = null;
+    // Reload can arrive before the supervisor's new PID is observed.
+    ipcMain.handle('gravmate:accounts-switch-resume', async (event) => {
+      if (!trusted(event)) return null;
+      const generation = switchGeneration;
+      while (accountSwitchInProgress && generation === switchGeneration) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      const p = pendingSwitch;
+      if (!p || generation !== switchGeneration || !ownsSwitch(event, p)) return null;
+      p.resumed = true;
+      return { ticket: p.ticket, email: p.email };
+    });
+    function failPendingSwitch(p) {
+      const visible = p.overlay && activeSwitchOverlay === p.overlay;
+      finishSwitchOverlay(p.overlay, false);
+      if (p.resumed && visible && p.owner && !p.owner.isDestroyed()) {
+        const message = typeof p.failureMessage === 'string' ? p.failureMessage.slice(0, 200) : 'Could not confirm the account switch.';
+        if (p.owner.webContents && typeof p.owner.webContents.send === 'function' && !p.owner.webContents.isDestroyed?.()) {
+          try { p.owner.webContents.send('gravmate:accounts-switch-error', { message }); } catch (_) {}
+        } else {
+          void dialogMod?.showMessageBox?.(p.owner, { type: 'warning', message }).catch(() => {});
+        }
+      }
+    }
+    function ownsSwitch(event, p) {
+      return p.sender === event.sender || (p.owner && switchOwner(event.sender) === p.owner);
+    }
+    ipcMain.handle('gravmate:accounts-switch-result', (event, ticket, email) => {
+      const pending = pendingSwitch;
+      if (!trusted(event) || !pending || !ownsSwitch(event, pending) || pending.ticket !== ticket) return { ok: false };
+      pendingSwitch = null;
+      clearTimeout(pending.timer);
+      try {
+        const index = readIndex();
+        const acc = index.accounts.find(a => a.id === pending.id);
+        if (acc && typeof email === 'string' && email && email.toLowerCase() === acc.email.toLowerCase()) {
+          acc.lastUsedAt = Date.now();
+          index.currentAccountId = acc.id;
+          writeIndex(index);
+          switchLog('identity-confirmed');
+          return { ok: true, index };
+        }
+        switchLog(email ? 'identity-mismatch' : 'identity-unavailable');
+        const persisted = readSystemKeyring();
+        const expected = loadSecret(pending.id);
+        switchLog(!persisted ? 'post-restart-unreadable' :
+          persisted.refreshToken === expected?.refreshToken ? 'post-restart-match' : 'post-restart-changed');
+        if (!email && isUnifiedVersion && hasUnifiedSessionMarkers() && persisted && expected && persisted.refreshToken === expected.refreshToken) {
+          switchLog('legacy-token-reauth-needed');
+          finishSwitchOverlay(pending.overlay, false);
+          return { ok: false, needsReauth: true, error: 'Account switch not confirmed' };
+        }
+      } catch (_) { switchLog('index-update-failed'); }
+      failPendingSwitch(pending);
+      return { ok: false, error: 'Account switch not confirmed' };
+    });
     let accountSwitchInProgress = false;
     ipcMain.handle('gravmate:accounts-hot-switch', async (event, accountId, options) => {
       if (!trusted(event) || typeof accountId !== 'string') {
         return { ok: false, error: 'Invalid request' };
       }
-      if (accountSwitchInProgress || activeSwitchOverlay) return { ok: false, busy: true };
+      if (requiresNativeLogin()) return { ok: false, error: 'Native sign-in required' };
+      if (accountSwitchInProgress || pendingSwitch || activeSwitchOverlay) return { ok: false, busy: true };
       const index = readIndex();
       const acc = index.accounts.find((a) => a.id === accountId);
       if (!acc) return { ok: false, error: 'Account not found' };
@@ -1737,6 +2138,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
         return { ok: false, error: 'Stored credentials missing for ' + acc.email };
       }
 
+      switchGeneration++;
       accountSwitchInProgress = true;
       let overlay = null;
       try {
@@ -1745,28 +2147,50 @@ export function buildMainProcessAccountIpcSnippet(): string {
         } catch (_) {
           finishSwitchOverlay(activeSwitchOverlay, false);
         }
-        // 1. Pre-refresh access_token if expiring within 15m
-        const freshSecret = await ensureFreshSecret(acc.id, rawSecret);
-
-        // 2. Write credentials + fallback files + onboarding flags BEFORE killing language_server
+        switchLog('refresh-start');
+        const freshSecret = await ensureFreshSecret(null, rawSecret);
+        if (verifiedSwitch) {
+          const info = await fetchUserInfo(freshSecret.accessToken).catch(() => null);
+          if (!info?.email) throw new Error('identity-unavailable');
+          if (info.email.toLowerCase() !== acc.email.toLowerCase()) throw new Error('identity-mismatch');
+        }
+        if (freshSecret !== rawSecret) saveSecret(acc.id, freshSecret);
+        const before = verifiedSwitch ? listDescendantLanguageServerPids() : [];
+        if (verifiedSwitch && !before.length) throw new Error('server-not-found');
+        switchLog('credentials-start');
         applyCredentials(freshSecret, acc.email, acc.isGcpTos);
-
-        // 3. Locate & kill ONLY descendant language_server subprocesses of this Antigravity instance
-        const lsPids = listDescendantLanguageServerPids();
-        for (const pid of lsPids) killPid(pid);
-
-        // 4. Post-kill credential re-assert (crush exit-hook writeback race)
-        if (lsPids.length > 0) {
-          try { applyCredentials(freshSecret, acc.email, acc.isGcpTos); } catch (_) {}
+        switchLog('credentials-verified');
+        const lsPids = verifiedSwitch ? before : listDescendantLanguageServerPids();
+        for (const pid of lsPids) {
+          const killed = killPid(pid);
+          if (verifiedSwitch && !killed) throw new Error('server-stop-failed');
+        }
+        if (lsPids.length > 0 && !verifiedSwitch) {
+          switchLog('post-stop-reapply');
+          try { applyCredentials(freshSecret, acc.email, acc.isGcpTos); }
+          catch (_) { switchLog('post-stop-reapply-failed'); }
+        }
+        switchLog('server-restarting');
+        const respawned = lsPids.length > 0 && await waitForLanguageServerRespawn(lsPids, 15000);
+        if (verifiedSwitch) {
+          if (!respawned) throw new Error('server-restart-timeout');
+          switchLog('awaiting-identity');
+          const ticket = crypto.randomBytes(16).toString('hex');
+          const timer = setTimeout(() => {
+            if (pendingSwitch?.ticket !== ticket) return;
+            const pending = pendingSwitch;
+            pendingSwitch = null;
+            switchLog('identity-timeout');
+            failPendingSwitch(pending);
+          }, 20000);
+          pendingSwitch = { ticket, timer, email: acc.email.toLowerCase(),
+            failureMessage: typeof options?.failureMessage === 'string' ? options.failureMessage.slice(0, 200) : 'Account switch not confirmed',
+            owner: switchOwner(event.sender), sender: event.sender, id: acc.id, overlay };
+          finishSwitchOverlay(overlay, true);
+          return { ok: true, hotSwitched: true, respawned, account: acc, ticket };
         }
 
-        // 5. Wait for Electron supervisor to respawn language_server (~1.5-2s)
-        let respawned = false;
-        if (lsPids.length > 0) {
-          respawned = await waitForLanguageServerRespawn(lsPids, 15000);
-        }
-
-        // 6. Update vault state
+        switchLog(!lsPids.length ? 'server-not-found' : respawned ? 'server-respawned' : 'server-restart-timeout');
         acc.lastUsedAt = Date.now();
         index.currentAccountId = acc.id;
         writeIndex(index);
@@ -1781,6 +2205,11 @@ export function buildMainProcessAccountIpcSnippet(): string {
         };
       } catch (err) {
         finishSwitchOverlay(overlay || activeSwitchOverlay, false);
+        if (verifiedSwitch) {
+          const reason = /^(identity-(unavailable|mismatch)|credential-(unified-(missing|format)|write(-win32-\d+|-timeout)?|readback|mismatch|too-large)|server-(not-found|stop-failed|restart-timeout))$/.test(err?.message) ? err.message : 'switch-failed';
+          switchLog(reason);
+          return { ok: false, error: reason };
+        }
         return { ok: false, error: String(err && err.message ? err.message : err) };
       } finally {
         accountSwitchInProgress = false;

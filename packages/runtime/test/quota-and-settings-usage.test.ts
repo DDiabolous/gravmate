@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import vm from 'node:vm';
-import { fetchMainWorldSnapshot } from '../src/bridge/main-world.ts';
+import { fetchMainWorldSnapshot, nativeAccount } from '../src/bridge/main-world.ts';
 import { SettingsUsageInjector } from '../src/ui/settings-usage.ts';
 
 describe('main-world quota bridge (Antigravity 2.39+)', () => {
   it('resolves core.cloudCodeService.retrieveUserQuotaSummary past forkConversation provider and passes boolean forceRefresh', async () => {
     const calls: unknown[] = [];
+    let backend = 'old@example.com';
+    const authCalls: string[] = [];
     const fiberChain = {
       tag: 10,
       memoizedProps: {
         // AgentService provider sits closer to the leaf and only exposes forkConversation
         value: {
           forkConversation: () => Promise.resolve({}),
+          getUserStatus: async (opts: { forceRefresh: boolean }) => {
+            assert.equal(opts.forceRefresh, true);
+            return { userStatus: { email: backend } };
+          },
         },
       },
       return: {
@@ -21,6 +27,16 @@ describe('main-world quota bridge (Antigravity 2.39+)', () => {
           // AgentManagerServicesContextProvider exposes core.cloudCodeService
           value: {
             core: {
+              authService: {
+                supportsUnifiedLogin: true,
+                loginWithRedirect: async (options: { unified: boolean }) => {
+                  assert.equal(options.unified, true);
+                  authCalls.push('redirect');
+                },
+                checkCurrentAuthStatus: async () => authCalls.push('refresh'),
+                logout: async () => authCalls.push('logout'),
+                showLoginFlow: async () => authCalls.push('open'),
+              },
               cloudCodeService: {
                 retrieveUserQuotaSummary: async (forceRefresh: unknown) => {
                   calls.push(forceRefresh);
@@ -123,6 +139,14 @@ describe('main-world quota bridge (Antigravity 2.39+)', () => {
       const forced = await fetchMainWorldSnapshot(true, true);
       assert.ok(forced);
       assert.deepEqual(calls, [false, true]);
+      assert.equal(await nativeAccount('identity'), null);
+      backend = 'Alice@example.com';
+      assert.equal(await nativeAccount('identity'), 'alice@example.com');
+      assert.deepEqual(authCalls, []);
+      assert.equal(await nativeAccount('refresh'), 'alice@example.com');
+      assert.deepEqual(authCalls, ['refresh']);
+      assert.equal(await nativeAccount('login'), 'alice@example.com');
+      assert.deepEqual(authCalls, ['refresh', 'redirect', 'refresh']);
     } finally {
       if (prevExec === undefined) {
         delete (globalThis as Record<string, unknown>).__GRAVMATE_EXEC_MAIN_WORLD__;

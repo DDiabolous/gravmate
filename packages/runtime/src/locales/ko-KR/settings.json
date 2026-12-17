@@ -591,5 +591,20 @@
   "Choose what to clear from the built-in browser. It can't be undone.": "내장 브라우저에서 삭제할 항목을 선택하세요. 이 작업은 실행 취소할 수 없습니다.",
   "Visited URLs and autocomplete suggestions.": "방문한 URL 및 자동 완성 추천 항목입니다.",
   "Cookies and other site data": "쿠키 및 기타 사이트 데이터",
-  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "쿠키, 사이트 스토리지 및 캐시입니다. 내장 브라우저의 모든 사이트에서 로그아웃되고 열려 있는 탭이 새로 고쳐집니다."
+  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "쿠키, 사이트 스토리지 및 캐시입니다. 내장 브라우저의 모든 사이트에서 로그아웃되고 열려 있는 탭이 새로 고쳐집니다.",
+  "Antigravity Starter Quota": "Antigravity 스타터 할당량",
+  "Free users and Google AI Plus users receive the minimum base limits on Antigravity. You can upgrade to Google AI Pro or above to receive higher rate limits.": "무료 사용자 및 Google AI Plus 사용자에게는 Antigravity의 최소 기본 한도가 적용됩니다. 더 높은 속도 제한을 받으려면 Google AI Pro 이상으로 업그레이드하세요.",
+  "Your plans": "내 요금제",
+  "Account verification is required for your personal Antigravity plan. Verify your account to continue. Alternatively, select another available plan, or try signing in with a different personal Google account.": "개인 Antigravity 요금제를 사용하려면 계정 인증이 필요합니다. 계속하려면 계정을 인증하거나, 다른 사용 가능한 요금제를 선택하거나, 다른 개인 Google 계정으로 로그인해 보세요.",
+  "Verify": "인증",
+  "Try again": "다시 시도",
+  "Other plan options": "기타 요금제 옵션",
+  "I have a Gemini Enterprise plan or a Google Cloud project": "Gemini Enterprise 요금제 또는 Google Cloud 프로젝트가 있습니다",
+  "Gemini Enterprise": "Gemini Enterprise",
+  "Use a Gemini Enterprise license purchased on your own Google Cloud project.": "자신의 Google Cloud 프로젝트에서 구매한 Gemini Enterprise 라이선스를 사용합니다.",
+  "Gemini platform API": "Gemini 플랫폼 API",
+  "Pay only for the tokens you use, billed through Gemini platform API.": "사용한 토큰에 대해서만 Gemini 플랫폼 API를 통해 요금이 청구됩니다.",
+  "Provide Google Cloud Project": "Google Cloud 프로젝트 입력",
+  "Your Antigravity use will be associated with provided project.": "Antigravity 사용 내역이 입력한 프로젝트와 연결됩니다.",
+  "Limited usage at no cost": "무료로 제한된 사용량 제공"
 }

@@ -181,8 +181,13 @@ export function buildAccountSwitchOverlaySnippet(): string {
         const ownerEntry = state.windows.get(owner);
         for (const window of state.windows.keys()) closeSwitchOverlayEntry(state, window, false);
         if (ownerEntry && !ownerEntry.ready && !owner.isDestroyed()) {
+          if (typeof legacy112 !== 'undefined' && legacy112) switchLog('legacy-identity-unconfirmed');
           const message = typeof options.failureMessage === 'string' ? options.failureMessage.slice(0, 200) : 'Could not confirm the account switch.';
-          void electronMod.dialog?.showMessageBox?.(owner, { type: 'warning', message }).catch(() => {});
+          if (owner.webContents && typeof owner.webContents.send === 'function' && !owner.webContents.isDestroyed?.()) {
+            try { owner.webContents.send('gravmate:accounts-switch-error', { message }); } catch (_) {}
+          } else {
+            void electronMod.dialog?.showMessageBox?.(owner, { type: 'warning', message }).catch(() => {});
+          }
         }
       }, 30000);
       return state;
@@ -204,6 +209,7 @@ export function buildAccountSwitchOverlaySnippet(): string {
       const owner = switchOwner(event.sender);
       const entry = state?.windows.get(owner);
       if (!entry || data?.id !== state.id || data.email !== state.email) return false;
+      if (typeof legacy112 !== 'undefined' && legacy112) switchLog('legacy-identity-confirmed');
       entry.ready = true;
       if (state.applied) closeSwitchOverlayEntry(state, owner, true);
       return true;

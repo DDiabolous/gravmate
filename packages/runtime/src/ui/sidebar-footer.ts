@@ -395,8 +395,8 @@ html[data-ha-color-scheme="dark"] #${FOOTER_ID} .ha-sb-quota-num-pct[data-level=
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 9px;
-  border-radius: 8px;
+  padding: 8px 9px;
+  border-radius: 10px;
   min-width: 0;
   flex: 1;
   text-align: left;
@@ -587,6 +587,7 @@ export function shortenPlanName(plan: string): string {
   if (/plus/i.test(cleaned)) return 'Plus';
   if (/enterprise/i.test(cleaned)) return 'Enterprise';
   if (/business/i.test(cleaned)) return 'Business';
+  if (/free|standard|starter/i.test(cleaned)) return '';
   return cleaned;
 }
 

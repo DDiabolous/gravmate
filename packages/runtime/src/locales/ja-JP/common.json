@@ -300,5 +300,7 @@
   "Use this option if your administrator has provided you with a Google Cloud Workforce Identity Federation URL": "管理者から Google Cloud Workforce Identity 連携 URL が提供されている場合は、このオプションを使用してください",
   "Workforce Identity Federation URL": "Workforce Identity 連携 URL",
   "Sign in with SSO": "SSO でログイン",
-  "Having trouble? Let us know": "お困りですか？お知らせください"
+  "Having trouble? Let us know": "お困りですか？お知らせください",
+  "Available on paid plans. Not included with your current plan.": "有料プランでご利用いただけます。現在のプランには含まれていません。",
+  "Paid plan": "有料プラン"
 }

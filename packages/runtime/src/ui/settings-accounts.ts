@@ -3,6 +3,7 @@ import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
 import {
   accountManager,
+  alertAccountMessage,
   confirmAccountAction,
   createPlanPill,
   EVENT_ACCOUNTS_CHANGED,
@@ -695,16 +696,38 @@ export class SettingsAccountsInjector {
 
   private async handleSwitch(account: ManagedAccountMeta): Promise<void> {
     if (accountManager.switching) return;
+    const native = await accountManager.usesNativeLogin();
     const confirmed = await confirmAccountAction({
       title: this.t('accounts.confirm.switch.title'),
       message: this.t('accounts.confirm.switch.message', { email: account.email }),
-      detail: this.t('accounts.confirm.switch.detail'),
+      detail: this.t(native ? 'accounts.confirm.switch.native' : 'accounts.confirm.switch.detail'),
       confirmLabel: this.t('accounts.switchBtn'),
       cancelLabel: this.t('accounts.confirm.cancel'),
     });
     if (!confirmed) return;
 
+    if (native) {
+      if (!await accountManager.startNativeLogin(account)) {
+        await alertAccountMessage({
+          title: this.t('accounts.confirm.switchFailed.title'),
+          message: this.t('sidebar.account.switch.failed'),
+          okLabel: this.t('accounts.confirm.ok'),
+        });
+      }
+      return;
+    }
+
     const outcome = await accountManager.hotSwitch(account.id, { failureMessage: this.t('sidebar.account.switch.failed') });
+    if (outcome.needsReauth) {
+      if (!await accountManager.startNativeLogin(account)) {
+        await alertAccountMessage({
+          title: this.t('accounts.confirm.switchFailed.title'),
+          message: this.t('sidebar.account.switch.failed'),
+          okLabel: this.t('accounts.confirm.ok'),
+        });
+      }
+      return;
+    }
     if (outcome.busy) {
       this.setNotice(this.t('sidebar.account.switch.busy'), 'warn');
       return;

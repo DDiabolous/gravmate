@@ -9,13 +9,15 @@ import {
   isLocalizationEnabled,
   normalizeLocale,
 } from './locales/index.ts';
+import { formatPluginText } from './locales/plugin-ui.ts';
 import type { LocaleBundle, RuntimeConfig } from './types.ts';
-import { resumeAccountSwitchOverlay } from './ui/account-switch.ts';
+import { listenAccountSwitchErrors, resumeAccountSwitchOverlay } from './ui/account-switch.ts';
 import { AppearanceManager } from './ui/appearance-manager.ts';
 import { ComposerContextIndicator } from './ui/composer-context.ts';
 import { GeminiPetCompanion } from './ui/gemini-pet.ts';
 import { HeaderAppearanceButton } from './ui/header-appearance-btn.ts';
 import { ModelSelectorEnhancer } from './ui/model-selector.ts';
+import { PayloadUpdateNotifier } from './ui/payload-update-toast.ts';
 import { SettingsAccountsInjector } from './ui/settings-accounts.ts';
 import { SettingsAppearanceInjector } from './ui/settings-appearance.ts';
 import { SettingsLanguageInjector } from './ui/settings-language.ts';
@@ -192,6 +194,7 @@ function bootstrap(): void {
     sidebarFooter.syncConfig(config);
     headerAppearanceBtn.syncConfig(config);
     modelSelector.syncConfig(config);
+    payloadUpdateNotifier.syncConfig(config);
   };
 
   const appearanceManager = new AppearanceManager();
@@ -209,6 +212,7 @@ function bootstrap(): void {
   const sidebarFooter = new SidebarFooterInjector(config);
   const headerAppearanceBtn = new HeaderAppearanceButton(config);
   const modelSelector = new ModelSelectorEnhancer(config);
+  const payloadUpdateNotifier = new PayloadUpdateNotifier(config, appearanceManager);
 
   let mounted = false;
   const mountAll = () => {
@@ -229,9 +233,14 @@ function bootstrap(): void {
     sidebarFooter.start();
     headerAppearanceBtn.start();
     modelSelector.start();
+    payloadUpdateNotifier.start();
     const ready = globalWindow.__GRAVMATE_PAYLOAD_READY__;
     if (typeof ready === 'function') ready();
     void resumeAccountSwitchOverlay();
+    listenAccountSwitchErrors(
+      () => formatPluginText(config, 'accounts.confirm.switchFailed.title'),
+      () => formatPluginText(config, 'accounts.confirm.ok'),
+    );
     void refreshLocaleFromHost(config.locale);
 
     const onIpc = globalWindow.__GRAVMATE_IPC_ON__ as

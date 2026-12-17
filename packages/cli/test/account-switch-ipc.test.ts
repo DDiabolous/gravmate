@@ -11,6 +11,7 @@ import {
   installAccountSwitchIpc,
   parseAccountImportPayload,
   parseAntigravityCredentialBlob,
+  patchUnifiedCredentialBlob,
 } from '../src/account-switch-ipc.ts';
 import { buildAccountSwitchOverlaySnippet } from '../src/account-switch-overlay.ts';
 
@@ -243,7 +244,13 @@ test('account switch overlay survives replacement of the page and waits for the 
   let faded = false;
   let destroyed = false;
   let overlayHtml = '';
-  const page = () => ({ isDestroyed: () => false, getURL: () => 'http://localhost:1234' });
+  let timeoutMessage = '';
+  const sentErrors: Array<{ channel: string; payload: unknown }> = [];
+  const page = () => ({
+    isDestroyed: () => false,
+    getURL: () => 'http://localhost:1234',
+    send(channel: string, payload: unknown) { sentErrors.push({ channel, payload }); },
+  });
   const window = Object.assign(new EventEmitter(), {
     webContents: page(),
     isDestroyed: () => false,
@@ -264,7 +271,6 @@ test('account switch overlay survives replacement of the page and waits for the 
       close() { destroyed = true; },
     };
   }
-  let timeoutMessage = '';
   const context = {
     URL,
     electronMod: {
@@ -326,7 +332,10 @@ test('account switch overlay survives replacement of the page and waits for the 
   timers.get(timerId)!();
   assert.equal(attachedView, undefined);
   assert.equal(destroyed, true);
-  assert.equal(timeoutMessage, '切换超时');
+  assert.equal(timeoutMessage, '');
+  assert.equal(sentErrors.length, 1);
+  assert.equal(sentErrors[0]!.channel, 'gravmate:accounts-switch-error');
+  assert.equal((sentErrors[0]!.payload as { message?: string }).message, '切换超时');
 });
 
 test('parseAccountImportPayload parses raw refresh tokens, GravMate JSON, and Antigravity-Manager JSON', () => {
@@ -392,4 +401,412 @@ test('buildAntigravityKeyringPayload and parseAntigravityCredentialBlob round-tr
   assert.equal(parsed.accessToken, 'ya29.test_access');
   assert.equal(parsed.refreshToken, '1//0gTestRefreshToken');
   assert.equal(parsed.expiryTimestamp, 1800000000);
+});
+
+test('patchUnifiedCredentialBlob preserves unknown metadata, strips stale id_token, and enforces platform size guards', () => {
+  const existingJson = JSON.stringify({
+    auth_method: 'unified',
+    client_session_id: 'keep-me',
+    id_token: 'stale-id-token',
+    token: {
+      access_token: 'old-access',
+      refresh_token: 'old-refresh',
+      token_type: 'Bearer',
+      expiry: '2025-01-01T00:00:00.000000Z',
+      expires_in: 3599,
+      custom_token_meta: { bucket: 'u123' },
+    },
+  });
+
+  // 1. Plain JSON input without new idToken strips stale id_token and keeps unknown fields
+  const patchedPlain = patchUnifiedCredentialBlob(existingJson, {
+    accessToken: 'new-access',
+    refreshToken: '1//new-refresh',
+    expiryTimestamp: 1800000000,
+    email: 'new@example.test',
+  });
+  assert.ok(patchedPlain);
+  assert.equal(patchedPlain.startsWith('{'), true);
+  const parsedPlain = JSON.parse(patchedPlain) as Record<string, unknown>;
+  assert.equal(parsedPlain.client_session_id, 'keep-me');
+  assert.equal(parsedPlain.id_token_email, 'new@example.test');
+  assert.equal('id_token' in parsedPlain, false);
+  const tok = parsedPlain.token as Record<string, unknown>;
+  assert.equal(tok.access_token, 'new-access');
+  assert.equal(tok.refresh_token, '1//new-refresh');
+  assert.deepEqual(tok.custom_token_meta, { bucket: 'u123' });
+
+  // 2. go-keyring-base64 input preserves encoding and applies macOS size guard
+  const encodedInput = 'go-keyring-base64:' + Buffer.from(existingJson, 'utf8').toString('base64');
+  const patchedMac = patchUnifiedCredentialBlob(encodedInput, {
+    accessToken: 'new-access',
+    refreshToken: '1//new-refresh',
+    expiryTimestamp: 1800000000,
+    email: 'new@example.test',
+    idToken: 'x'.repeat(4000),
+    forMacKeychain: true,
+  });
+  assert.ok(patchedMac);
+  assert.equal(patchedMac.startsWith('go-keyring-base64:'), true);
+  const macB64 = patchedMac.slice('go-keyring-base64:'.length);
+  assert.equal(macB64.length <= 3600, true);
+  const decodedMac = JSON.parse(Buffer.from(macB64, 'base64').toString('utf8')) as Record<string, unknown>;
+  assert.equal(decodedMac.client_session_id, 'keep-me');
+  assert.equal('id_token' in decodedMac, false);
+
+  // 3. Windows size guard drops id_token over 2560 bytes, and throws if still too large
+  const patchedWin = patchUnifiedCredentialBlob(existingJson, {
+    accessToken: 'new-access',
+    refreshToken: '1//new-refresh',
+    expiryTimestamp: 1800000000,
+    email: 'new@example.test',
+    idToken: 'y'.repeat(2600),
+    forWinCredMan: true,
+  });
+  assert.ok(patchedWin);
+  assert.equal(Buffer.byteLength(patchedWin) <= 2560, true);
+  assert.throws(
+    () =>
+      patchUnifiedCredentialBlob(existingJson, {
+        accessToken: 'a'.repeat(2600),
+        refreshToken: '1//new-refresh',
+        expiryTimestamp: 1800000000,
+        email: 'new@example.test',
+        forWinCredMan: true,
+      }),
+    /credential-too-large/,
+  );
+
+  // 4. Rejects non-object or missing-token payloads
+  assert.equal(patchUnifiedCredentialBlob('not-json', { accessToken: 'a', refreshToken: 'r', expiryTimestamp: 1, email: 'e' }), null);
+  assert.equal(patchUnifiedCredentialBlob('[]', { accessToken: 'a', refreshToken: 'r', expiryTimestamp: 1, email: 'e' }), null);
+  assert.equal(patchUnifiedCredentialBlob('{"id_token_email":"a"}', { accessToken: 'a', refreshToken: 'r', expiryTimestamp: 1, email: 'e' }), null);
+});
+
+for (const variant of ['win32', 'darwin', 'darwin-2.40.1']) test(variant + ' verifies persistence, restart and live identity before committing', async (t) => {
+  const platform = variant === 'win32' ? 'win32' : 'darwin';
+  const writes: number[] = [];
+  const home = mkdtempSync(join(tmpdir(), 'gravmate-win-switch-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const vault = join(home, 'accounts');
+  mkdirSync(join(vault, 'credentials'), { recursive: true });
+  const file = join(vault, 'index.json');
+  const email = 'target@example.test';
+  writeFileSync(file, JSON.stringify({ currentAccountId: 'old', accounts: [{ id: 'new', email }] }));
+  writeFileSync(join(vault, 'credentials', 'new.enc'), JSON.stringify({
+    refreshToken: 'private-refresh', accessToken: 'private-access', idToken: 'x'.repeat(3000),
+    expiryTimestamp: Date.now() / 1000 + 3600,
+  }));
+  const req = createRequire(import.meta.url);
+  const handlers = new Map<string, Function>();
+  let mode = 'missing';
+  let unblock!: () => void;
+  let pid = 42;
+  let stored = '';
+  let now = Date.now();
+  const child = {
+    execFileSync(_: string, args: string[]) {
+      if (args[0] === 'find-generic-password') {
+        if (args[args.indexOf('-a') + 1] === 'antigravity-unified') return '';
+        return mode === 'stale' ? '{"refresh_token":"old"}' : stored;
+      }
+      if (args.includes('-EncodedCommand')) {
+        const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1]!, 'base64').toString('utf16le');
+        if (script.includes('antigravity-unified')) return '';
+        return mode === 'stale' ? '{"refresh_token":"old"}' : stored;
+      }
+      if (mode === 'missing') return '';
+      return platform === 'darwin' ? pid + ' 1 language_server' : pid + '|1|language_server_windows_x64.exe';
+    },
+    spawnSync(command: string, args: string[], opts: { input: string }) {
+      if (command === 'taskkill') {
+        if (mode === 'stop') return { status: 1 };
+        if (mode !== 'timeout') pid++;
+        return { status: 0 };
+      }
+      if (mode === 'write') return { status: 1, stderr: 'private-access CredWrite failed: 87' };
+      writes.push(pid);
+      stored = Buffer.from(platform === 'darwin' ? opts.input.split('go-keyring-base64:')[1]!.trim() : opts.input, 'base64').toString();
+      return { status: 0, stdout: 'written' };
+    },
+  };
+  runInNewContext(installAccountSwitchIpc('"use strict";'), {
+    URL, Buffer, clearTimeout, Date: class extends Date { static now() { return now; } },
+    setTimeout(fn: () => void, delay: number) {
+      if (delay === 150) { now += 16000; fn(); return; }
+      return setTimeout(fn, delay).unref();
+    },
+    process: { pid: 1, env: { GRAVMATE_HOME_DIR: home }, platform, kill() {
+      if (mode === 'stop') throw new Error('failed');
+      if (mode !== 'timeout') pid++;
+    } },
+    require(name: string) {
+      if (name === 'node:os') return { homedir: () => home };
+      if (name === 'node:child_process') return child;
+      if (name === 'electron') return { app: { getVersion: () => variant === 'darwin-2.40.1' ? '2.40.1' : '2.39.0' }, net: { async fetch() {
+        if (mode === 'delayed') await new Promise<void>(resolve => { unblock = resolve; });
+        return Response.json({ email: mode === 'wrong' ? 'other@example.test' : email });
+      } }, ipcMain: { handle: (key: string, fn: Function) => handlers.set(key, fn) } };
+      return req(name);
+    },
+  });
+  const frame = { url: 'http://localhost:4321/settings' };
+  const event = { sender: { mainFrame: frame }, senderFrame: frame };
+  const start = () => handlers.get('gravmate:accounts-hot-switch')!(event, 'new');
+  const finish = handlers.get('gravmate:accounts-switch-result')!;
+  const current = () => JSON.parse(readFileSync(file, 'utf8')).currentAccountId;
+  for (const [scenario, reason] of Object.entries({
+    wrong: 'identity-mismatch', missing: 'server-not-found',
+    write: platform === 'darwin' ? 'credential-write' : 'credential-write-win32-87', stale: 'credential-mismatch',
+    stop: 'server-stop-failed', timeout: 'server-restart-timeout',
+  })) {
+    mode = scenario;
+    assert.equal((await start()).error, reason);
+    assert.equal(current(), 'old');
+  }
+  mode = 'success';
+  assert.equal(finish(event, (await start()).ticket, 'old@example.test').ok, false);
+  const enroll = handlers.get('gravmate:accounts-import-current')!;
+  const resume = handlers.get('gravmate:accounts-switch-resume')!;
+  assert.equal((await enroll(event, { email: 'old@example.test' })).ok, false);
+  mode = 'delayed';
+  const lateImport = enroll(event, { email });
+  mode = 'success';
+  const started = await start();
+  assert.equal((await enroll(event, { email })).busy, true);
+  const nextFrame = { url: 'http://localhost:9876/' };
+  const reloaded = { sender: Object.assign(event.sender, { mainFrame: nextFrame }), senderFrame: nextFrame };
+  const { ticket } = await resume(reloaded);
+  assert.equal(ticket, started.ticket);
+  assert.equal(await resume({ sender: { mainFrame: nextFrame }, senderFrame: nextFrame }), null);
+  assert.equal(current(), 'old');
+  assert.equal(finish(reloaded, ticket, email).ok, true);
+  assert.equal(finish(reloaded, ticket, email).ok, false);
+  unblock();
+  assert.equal((await lateImport).busy, true);
+  assert.equal(current(), 'new');
+  assert.equal(JSON.parse(stored).id_token, undefined);
+  const log = readFileSync(join(vault, 'switch.log'), 'utf8');
+  assert.match(log, /identity-mismatch/);
+  assert.match(log, /identity-confirmed/);
+  assert.doesNotMatch(log, /example.test|private-|xxxxx/);
+});
+
+test('2.41.1 with unified marker and existing antigravity-unified entry hot-switches in-place', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'gravmate-unified-switch-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, '.gemini'), { recursive: true });
+  writeFileSync(join(home, '.gemini', 'antigravity-unified-session'), '');
+  const vault = join(home, 'accounts');
+  mkdirSync(join(vault, 'credentials'), { recursive: true });
+  const file = join(vault, 'index.json');
+  const email = 'target@example.test';
+  writeFileSync(file, JSON.stringify({
+    currentAccountId: 'old',
+    accounts: [{ id: 'old', email: 'old@example.test' }, { id: 'new', email }],
+  }));
+  writeFileSync(join(vault, 'credentials', 'new.enc'), JSON.stringify({
+    refreshToken: 'private-refresh', accessToken: 'private-access',
+    expiryTimestamp: Date.now() / 1000 + 3600,
+  }));
+
+  const initialUnifiedJson = JSON.stringify({
+    auth_method: 'unified',
+    client_owned_tag: 'preserve-me',
+    id_token: 'stale-old-id-token',
+    token: {
+      access_token: 'old-access',
+      refresh_token: 'old-refresh',
+      token_type: 'Bearer',
+      expiry: '2025-01-01T00:00:00.000000Z',
+      expires_in: 3599,
+      bucket_meta: 'u99449217523ef841',
+    },
+  });
+  const keyring = new Map<string, string>([
+    ['antigravity-unified', 'go-keyring-base64:' + Buffer.from(initialUnifiedJson, 'utf8').toString('base64')],
+  ]);
+  let pid = 100;
+  let now = Date.now();
+  const child = {
+    execFileSync(_: string, args: string[]) {
+      if (args[0] === 'find-generic-password') {
+        const account = args[args.indexOf('-a') + 1]!;
+        const val = keyring.get(account);
+        if (!val) throw Object.assign(new Error('not found'), { status: 44 });
+        return val;
+      }
+      return pid + ' 1 language_server';
+    },
+    spawnSync(_: string, __: string[], opts: { input: string }) {
+      const m = /-a\s+(\S+)\s+-w\s+(.+)$/.exec(opts.input.trim());
+      if (m) keyring.set(m[1]!, m[2]!.replace(/^"|"$/g, ''));
+      return { status: 0, stdout: '' };
+    },
+  };
+  const req = createRequire(import.meta.url);
+  const handlers = new Map<string, Function>();
+  runInNewContext(installAccountSwitchIpc('"use strict";'), {
+    URL, Buffer, clearTimeout, Date: class extends Date { static now() { return now; } },
+    setTimeout(fn: () => void, delay: number) {
+      if (delay === 150) { now += 16000; fn(); return; }
+      return setTimeout(fn, delay).unref();
+    },
+    process: {
+      pid: 1, env: { GRAVMATE_HOME_DIR: home }, platform: 'darwin',
+      kill() { pid++; },
+    },
+    require(name: string) {
+      if (name === 'node:os') return { homedir: () => home };
+      if (name === 'node:child_process') return child;
+      if (name !== 'electron') return req(name);
+      return {
+        app: { getVersion: () => '2.41.1' },
+        net: { async fetch() { return Response.json({ email }); } },
+        ipcMain: { handle: (key: string, fn: Function) => handlers.set(key, fn) },
+      };
+    },
+  });
+  const frame = { url: 'http://localhost:1234/' };
+  const event = { sender: { mainFrame: frame }, senderFrame: frame };
+
+  assert.equal(handlers.get('gravmate:accounts-native-login')!(event), false);
+  const started = await handlers.get('gravmate:accounts-hot-switch')!(event, 'new');
+  assert.equal(started.ok, true);
+  assert.equal(started.hotSwitched, true);
+  assert.ok(started.ticket);
+
+  const unifiedRaw = keyring.get('antigravity-unified')!;
+  assert.equal(unifiedRaw.startsWith('go-keyring-base64:'), true);
+  const unifiedObj = JSON.parse(Buffer.from(unifiedRaw.slice('go-keyring-base64:'.length), 'base64').toString('utf8')) as Record<string, unknown>;
+  assert.equal(unifiedObj.client_owned_tag, 'preserve-me');
+  assert.equal(unifiedObj.id_token_email, email);
+  assert.equal('id_token' in unifiedObj, false);
+  const unifiedTok = unifiedObj.token as Record<string, unknown>;
+  assert.equal(unifiedTok.refresh_token, 'private-refresh');
+  assert.equal(unifiedTok.bucket_meta, 'u99449217523ef841');
+
+  const done = handlers.get('gravmate:accounts-switch-result')!(event, started.ticket, email);
+  assert.equal(done.ok, true);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).currentAccountId, 'new');
+
+  // Import-current from antigravity-unified records antigravity_gcp clientKey
+  const imported = await handlers.get('gravmate:accounts-import-current')!(event, { email });
+  assert.equal(imported.ok, true);
+  assert.equal(imported.account.oauthClientKey, 'antigravity_gcp');
+
+  // Identity-unavailable with persisted match signals needsReauth for legacy token upgrade
+  const retry = await handlers.get('gravmate:accounts-hot-switch')!(event, 'new');
+  assert.equal(retry.ok, true);
+  const reauthRes = handlers.get('gravmate:accounts-switch-result')!(event, retry.ticket, '');
+  assert.equal(reauthRes.ok, false);
+  assert.equal(reauthRes.needsReauth, true);
+
+  // Native login start works even when antigravity-unified exists, and upgrades the vault secret
+  assert.equal(handlers.get('gravmate:accounts-native-start')!(event, 'new'), true);
+  const upgradedUnified = JSON.stringify({
+    auth_method: 'unified',
+    id_token_email: email,
+    token: {
+      access_token: 'upgraded-access',
+      refresh_token: 'upgraded-refresh',
+      token_type: 'Bearer',
+      expiry: '2026-12-18T00:00:00.000000Z',
+      expires_in: 3599,
+    },
+  });
+  keyring.set('antigravity-unified', 'go-keyring-base64:' + Buffer.from(upgradedUnified, 'utf8').toString('base64'));
+  const nativeDone = handlers.get('gravmate:accounts-native-current')!(event, email);
+  assert.equal(nativeDone.currentAccountId, 'new');
+  const savedRaw = readFileSync(join(vault, 'credentials', 'new.enc'), 'utf8');
+  const savedSecret = JSON.parse(savedRaw.startsWith('GMRAW1:') ? Buffer.from(savedRaw.slice(7), 'base64').toString('utf8') : savedRaw) as Record<string, unknown>;
+  assert.equal(savedSecret.refreshToken, 'upgraded-refresh');
+  assert.equal(savedSecret.oauthClientKey, 'antigravity_gcp');
+
+  const log = readFileSync(join(vault, 'switch.log'), 'utf8');
+  assert.match(log, /unified-keyring-verified[\s\S]*identity-confirmed[\s\S]*legacy-token-reauth-needed[\s\S]*native-secret-upgraded/);
+  assert.doesNotMatch(log, /example.test|private-/);
+});
+
+test('2.41.1 with unified marker and missing antigravity-unified entry falls back to host login', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'gravmate-native-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, '.gemini'), { recursive: true });
+  writeFileSync(join(home, '.gemini', 'antigravity-unified-session'), '');
+  mkdirSync(join(home, 'accounts'));
+  const file = join(home, 'accounts', 'index.json');
+  writeFileSync(file, JSON.stringify({ currentAccountId: 'a', accounts: [
+    { id: 'a', email: 'a@example.test' }, { id: 'b', email: 'b@example.test' },
+  ] }));
+  const req = createRequire(import.meta.url);
+  const handlers = new Map<string, Function>();
+  runInNewContext(installAccountSwitchIpc('"use strict";'), {
+    URL, process: { platform: 'darwin', env: { GRAVMATE_HOME_DIR: home } },
+    require(name: string) {
+      if (name === 'node:os') return { homedir: () => home };
+      if (name === 'node:child_process') return {};
+      if (name !== 'electron') return req(name);
+      return { app: { getVersion: () => '2.41.1' }, ipcMain: {
+        handle: (key: string, fn: Function) => handlers.set(key, fn),
+      } };
+    },
+  });
+  const frame = { url: 'http://localhost:1234/' };
+  const event = { sender: { mainFrame: frame }, senderFrame: frame };
+  const call = (suffix: string, value?: string) => handlers.get('gravmate:accounts-' + suffix)!(event, value);
+  assert.equal(call('native-login'), true);
+  assert.equal((await call('hot-switch', 'b')).error, 'Native sign-in required');
+  assert.equal(call('native-start', 'b'), true);
+  assert.equal(call('list').currentAccountId, 'a');
+  assert.equal(call('native-current', 'b@example.test').currentAccountId, 'b');
+  const log = readFileSync(join(home, 'accounts', 'switch.log'), 'utf8');
+  assert.match(log, /native-target-confirmed/);
+  assert.doesNotMatch(log, /example.test/);
+});
+
+test('2.41.1 OAuth discovery parses scopeSets and oauth-start uses flexible-api unified scope', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'gravmate-oauth-unified-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const asarPath = join(home, 'app.asar');
+  const enterpriseId = '111111111111-aaaaaaaaaaaaaaaaaaaaaaaaaaaa.apps.googleusercontent.com';
+  const unifiedId = '222222222222-bbbbbbbbbbbbbbbbbbbbbbbbbbbb.apps.googleusercontent.com';
+  writeFileSync(asarPath, `
+    const SIGN_IN_CLIENTS = [
+      { clientId: '${enterpriseId}', scopeSets: [[...LS_GOOGLE_SCOPES, 'https://www.googleapis.com/auth/aicode']], prompt: 'consent' },
+      { clientId: '${unifiedId}', scopeSets: [LS_GOOGLE_SCOPES, LS_UNIFIED_SCOPES], prompt: 'consent' },
+    ];
+  `);
+  mkdirSync(join(home, 'accounts'), { recursive: true });
+  writeFileSync(join(home, 'accounts', 'oauth-clients.json'), JSON.stringify({
+    antigravity_enterprise: { clientSecret: 'sec-ent' },
+    antigravity_gcp: { clientSecret: 'sec-gcp' },
+  }));
+
+  const openedUrls: string[] = [];
+  const req = createRequire(import.meta.url);
+  const handlers = new Map<string, Function>();
+  runInNewContext(installAccountSwitchIpc('"use strict";'), {
+    URL, URLSearchParams, Buffer, setTimeout, clearTimeout,
+    process: { env: { GRAVMATE_HOME_DIR: home }, platform: 'darwin', resourcesPath: home },
+    require(name: string) {
+      if (name === 'original-fs') return req('node:fs');
+      if (name !== 'electron') return req(name);
+      return {
+        app: { getVersion: () => '2.41.1' },
+        shell: { openExternal: (u: string) => openedUrls.push(u) },
+        ipcMain: { handle: (key: string, fn: Function) => handlers.set(key, fn) },
+      };
+    },
+  });
+  const frame = { url: 'http://localhost:1234/' };
+  const event = { sender: { mainFrame: frame }, senderFrame: frame };
+  const oauthPromise = handlers.get('gravmate:accounts-oauth-start')!(event, {});
+  await new Promise((r) => setTimeout(r, 80));
+  await handlers.get('gravmate:accounts-oauth-cancel')!(event);
+  await oauthPromise;
+
+  assert.equal(openedUrls.length, 1);
+  const authUrl = new URL(openedUrls[0]!);
+  assert.equal(authUrl.searchParams.get('client_id'), unifiedId);
+  assert.match(authUrl.searchParams.get('scope') || '', /flexible-api/);
 });

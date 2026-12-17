@@ -122,34 +122,44 @@ const SECTION_CSS = `
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: var(--ha-ap-control-width, 120px);
+  width: calc(var(--ha-ap-control-width, 120px) - 12px);
+  min-width: 96px;
   max-width: 100%;
-  height: var(--ha-ap-control-height, 28px);
+  height: var(--ha-ap-control-height, 32px);
   border-radius: 9999px;
-  background: var(--ha-ap-control-bg, var(--ha-ns-track-bg, rgba(10, 10, 12, 0.06)));
-  border: 1px solid transparent;
+  background: rgba(10, 10, 12, 0.03);
+  border: 1px solid rgba(10, 10, 12, 0.09);
   box-sizing: border-box;
   transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
 }
+html[data-ha-color-scheme="dark"] #${SECTION_ID} .ha-ap-input-wrap {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.08);
+}
 #${SECTION_ID} .ha-ap-input-wrap:hover {
-  background: color-mix(in srgb, currentColor 9.5%, transparent);
+  background: rgba(10, 10, 12, 0.045);
+  border-color: rgba(10, 10, 12, 0.16);
+}
+html[data-ha-color-scheme="dark"] #${SECTION_ID} .ha-ap-input-wrap:hover {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 #${SECTION_ID} .ha-ap-input-wrap:focus-within {
-  border-color: color-mix(in srgb, var(--ha-accent, #6366f1) 48%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ha-accent, #6366f1) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ha-accent, #2f71e3) 65%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ha-accent, #2f71e3) 18%, transparent);
 }
 #${SECTION_ID} .ha-ap-input {
   width: 100%;
   height: 100%;
-  padding: 0 24px 0 10px;
+  padding: 0 24px 0 11px;
   border: 0;
   border-radius: 9999px;
   outline: none !important;
   box-shadow: none !important;
   background: transparent;
-  color: var(--ha-ap-control-color, inherit);
+  color: var(--foreground, inherit);
   font-family: var(--ha-ap-control-family, var(--ha-ap-label-family, inherit));
-  font-size: var(--ha-ap-control-size, 14px);
+  font-size: 13px;
   font-weight: var(--ha-ap-control-weight, 400);
   line-height: var(--ha-ap-control-line, 20px);
   letter-spacing: var(--ha-ns-btn-spacing, normal);
@@ -166,7 +176,7 @@ const SECTION_CSS = `
 }
 #${SECTION_ID} .ha-ap-input-clear {
   position: absolute;
-  right: 6px;
+  right: 7px;
   top: 50%;
   transform: translateY(-50%);
   width: 18px;

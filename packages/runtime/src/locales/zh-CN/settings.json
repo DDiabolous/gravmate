@@ -591,5 +591,20 @@
   "Choose what to clear from the built-in browser. It can't be undone.": "选择要从内置浏览器中清除的内容。此操作无法撤销。",
   "Visited URLs and autocomplete suggestions.": "访问过的网址和自动补全建议。",
   "Cookies and other site data": "Cookie 及其他网站数据",
-  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "Cookie、网站存储和缓存。会退出内置浏览器中所有网站的登录状态，并重新加载已打开的标签页。"
+  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "Cookie、网站存储和缓存。会退出内置浏览器中所有网站的登录状态，并重新加载已打开的标签页。",
+  "Antigravity Starter Quota": "Antigravity 入门配额",
+  "Free users and Google AI Plus users receive the minimum base limits on Antigravity. You can upgrade to Google AI Pro or above to receive higher rate limits.": "免费用户和 Google AI Plus 用户在 Antigravity 上享有最低基础限额。你可以升级到 Google AI Pro 或更高方案，以获得更高的速率上限。",
+  "Your plans": "你的方案",
+  "Account verification is required for your personal Antigravity plan. Verify your account to continue. Alternatively, select another available plan, or try signing in with a different personal Google account.": "你的个人 Antigravity 方案需要验证账号。请验证你的账号以继续，或选择其他可用方案，或尝试使用其他个人 Google 账号登录。",
+  "Verify": "验证",
+  "Try again": "重试",
+  "Other plan options": "其他方案选项",
+  "I have a Gemini Enterprise plan or a Google Cloud project": "我有 Gemini Enterprise 方案或 Google Cloud 项目",
+  "Gemini Enterprise": "Gemini Enterprise",
+  "Use a Gemini Enterprise license purchased on your own Google Cloud project.": "使用在你自己的 Google Cloud 项目中购买的 Gemini Enterprise 许可证。",
+  "Gemini platform API": "Gemini 平台 API",
+  "Pay only for the tokens you use, billed through Gemini platform API.": "仅按实际使用的 token 付费，通过 Gemini 平台 API 计费。",
+  "Provide Google Cloud Project": "填写 Google Cloud 项目",
+  "Your Antigravity use will be associated with provided project.": "你的 Antigravity 使用记录将关联到所提供的项目。",
+  "Limited usage at no cost": "免费提供有限用量"
 }

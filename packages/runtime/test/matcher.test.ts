@@ -188,6 +188,51 @@ describe('TextMatcher (zh-CN)', () => {
       matcher.translate('Its projects appear when it reconnects.'),
       '重新连接后将显示其项目。',
     );
+    assert.equal(
+      matcher.translate(
+        'Get "https://www.googleapis.com/oauth2/v2/userinfo": Post "https://oauth2.googleapis.com/token": context deadline exceeded',
+      ),
+      'Get "https://www.googleapis.com/oauth2/v2/userinfo": Post "https://oauth2.googleapis.com/token"：请求超时',
+    );
+    assert.equal(
+      matcher.translate(
+        'Get "https://www.googleapis.com/oauth2/v2/userinfo": Post "https://oauth2.googleapis.com/token": dial tcp 74.125.204.95:443: connectex: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond.',
+      ),
+      'Get "https://www.googleapis.com/oauth2/v2/userinfo": Post "https://oauth2.googleapis.com/token"：连接 74.125.204.95:443 超时（目标主机未响应）',
+    );
+    assert.equal(matcher.translate('Upgrade to Antigravity 2.41.1'), '升级到 Antigravity 2.41.1');
+    assert.equal(
+      matcher.translate(
+        'Antigravity is now available to Google Workspace accounts. Upgrade to 2.41.1 today to get all of the capabilities!',
+      ),
+      'Antigravity 现已向 Google Workspace 账号开放。立即升级到 2.41.1 以体验全部功能！',
+    );
+    assert.equal(
+      matcher.translate('Your plan: Antigravity Starter Quota'),
+      '你的方案：Antigravity 入门配额',
+    );
+    assert.equal(
+      matcher.translate(
+        'Free users and Google AI Plus users receive the minimum base limits on Antigravity. You can upgrade to Google AI Pro or above to receive higher rate limits.',
+      ),
+      '免费用户和 Google AI Plus 用户在 Antigravity 上享有最低基础限额。你可以升级到 Google AI Pro 或更高方案，以获得更高的速率上限。',
+    );
+    assert.equal(
+      matcher.translate('Available on paid plans. Not included with your current plan.'),
+      '仅限付费方案可用。当前方案未包含。',
+    );
+    assert.equal(matcher.translate('Paid plan'), '付费方案');
+    assert.equal(matcher.translate('Your plans'), '你的方案');
+    assert.equal(matcher.translate('Verify'), '验证');
+    assert.equal(matcher.translate('Try again'), '重试');
+    assert.equal(matcher.translate('Other plan options'), '其他方案选项');
+    assert.equal(
+      matcher.translate('I have a Gemini Enterprise plan or a Google Cloud project'),
+      '我有 Gemini Enterprise 方案或 Google Cloud 项目',
+    );
+    assert.equal(matcher.translate('Gemini platform API'), 'Gemini 平台 API');
+    assert.equal(matcher.translate('Provide Google Cloud Project'), '填写 Google Cloud 项目');
+    assert.equal(matcher.translate('Limited usage at no cost'), '免费提供有限用量');
     assert.equal(matcher.translate('Projects (Archived)'), '项目（已归档）');
     assert.equal(matcher.translate('See all (10)'), '查看全部（10）');
     assert.equal(matcher.translate('Last 7 days'), '最近 7 天');

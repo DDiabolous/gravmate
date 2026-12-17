@@ -591,5 +591,20 @@
   "Choose what to clear from the built-in browser. It can't be undone.": "内蔵ブラウザから消去する項目を選択してください。この操作は元に戻せません。",
   "Visited URLs and autocomplete suggestions.": "アクセスした URL とオートコンプリート候補。",
   "Cookies and other site data": "Cookie とその他のサイト データ",
-  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "Cookie、サイト ストレージ、キャッシュ。内蔵ブラウザ内のすべてのサイトからログアウトし、開いているタブを再読み込みします。"
+  "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "Cookie、サイト ストレージ、キャッシュ。内蔵ブラウザ内のすべてのサイトからログアウトし、開いているタブを再読み込みします。",
+  "Antigravity Starter Quota": "Antigravity スターター クォータ",
+  "Free users and Google AI Plus users receive the minimum base limits on Antigravity. You can upgrade to Google AI Pro or above to receive higher rate limits.": "無料ユーザーおよび Google AI Plus ユーザーには、Antigravity の最小基本制限が適用されます。Google AI Pro 以上にアップグレードすると、より高いレート制限を利用できます。",
+  "Your plans": "現在のプラン",
+  "Account verification is required for your personal Antigravity plan. Verify your account to continue. Alternatively, select another available plan, or try signing in with a different personal Google account.": "個人用 Antigravity プランにはアカウント確認が必要です。続行するにはアカウントを確認するか、別の利用可能なプランを選択するか、別の個人用 Google アカウントでログインしてください。",
+  "Verify": "確認",
+  "Try again": "再試行",
+  "Other plan options": "その他のプラン オプション",
+  "I have a Gemini Enterprise plan or a Google Cloud project": "Gemini Enterprise プランまたは Google Cloud プロジェクトを持っている",
+  "Gemini Enterprise": "Gemini Enterprise",
+  "Use a Gemini Enterprise license purchased on your own Google Cloud project.": "ご自身の Google Cloud プロジェクトで購入した Gemini Enterprise ライセンスを使用します。",
+  "Gemini platform API": "Gemini プラットフォーム API",
+  "Pay only for the tokens you use, billed through Gemini platform API.": "使用したトークン分のみを Gemini プラットフォーム API 経由で支払います。",
+  "Provide Google Cloud Project": "Google Cloud プロジェクトを指定",
+  "Your Antigravity use will be associated with provided project.": "Antigravity の使用状況は指定されたプロジェクトに関連付けられます。",
+  "Limited usage at no cost": "無料で利用できる制限付きプラン"
 }

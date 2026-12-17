@@ -297,6 +297,9 @@
   {
     "pattern": "^Your plan: (.+)$",
     "replace": "あなたのプラン: $1",
+    "translateCaptures": [
+      1
+    ],
     "description": "Current subscription plan"
   },
   {
@@ -955,5 +958,25 @@
     "replace": "$1 · オフライン",
     "allowCjk": true,
     "description": "Device name with Offline status"
+  },
+  {
+    "pattern": "^([\\s\\S]+?):\\s+context deadline exceeded$",
+    "replace": "$1：リクエストがタイムアウトしました",
+    "description": "Go context deadline exceeded error"
+  },
+  {
+    "pattern": "^([\\s\\S]+?):\\s+dial tcp\\s+([^\\s:]+:\\d+):\\s+connectex:\\s+A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond\\.?$",
+    "replace": "$1：$2 への接続がタイムアウトしました（接続先ホストが応答しません）",
+    "description": "Windows Winsock TCP connection timeout error"
+  },
+  {
+    "pattern": "^Upgrade to Antigravity\\s+(.+)$",
+    "replace": "Antigravity $1 にアップグレード",
+    "description": "Upgrade to Antigravity version title"
+  },
+  {
+    "pattern": "^Antigravity is now available to Google Workspace accounts\\.\\s+Upgrade to\\s+(.+?)\\s+today to get all of the capabilities!$",
+    "replace": "Google Workspace アカウントでも Antigravity をご利用いただけるようになりました。今すぐ $1 にアップグレードしてすべての機能をお使いください！",
+    "description": "Upgrade to Antigravity Workspace notice"
   }
 ]

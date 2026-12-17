@@ -92,7 +92,14 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Copy Image": "复制图片",
       "Save Image": "保存图片",
       "Save Image As...": "图片另存为…",
-      "Copy Image Address": "复制图片地址"
+      "Copy Image Address": "复制图片地址",
+      "Open In": "打开方式",
+      "Copy Link": "复制链接",
+      "Built-in Browser": "内置浏览器",
+      "Built-in Browser (Default)": "内置浏览器（默认）",
+      "External Browser": "外部浏览器",
+      "External Browser (Default)": "外部浏览器（默认）",
+      "Settings": "设置"
     },
     "fragments": {
       "dist/main.js": {
@@ -292,7 +299,14 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Copy Image": "複製圖片",
       "Save Image": "儲存圖片",
       "Save Image As...": "圖片另存新檔…",
-      "Copy Image Address": "複製圖片位址"
+      "Copy Image Address": "複製圖片位址",
+      "Open In": "開啟方式",
+      "Copy Link": "複製連結",
+      "Built-in Browser": "內置瀏覽器",
+      "Built-in Browser (Default)": "內置瀏覽器（預設）",
+      "External Browser": "外部瀏覽器",
+      "External Browser (Default)": "外部瀏覽器（預設）",
+      "Settings": "設置"
     },
     "fragments": {
       "dist/main.js": {
@@ -490,7 +504,14 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Copy Image": "画像をコピー",
       "Save Image": "画像を保存",
       "Save Image As...": "名前を付けて画像を保存…",
-      "Copy Image Address": "画像のアドレスをコピー"
+      "Copy Image Address": "画像のアドレスをコピー",
+      "Open In": "開く",
+      "Copy Link": "リンクをコピー",
+      "Built-in Browser": "内蔵ブラウザ",
+      "Built-in Browser (Default)": "内蔵ブラウザ（デフォルト）",
+      "External Browser": "外部ブラウザ",
+      "External Browser (Default)": "外部ブラウザ（デフォルト）",
+      "Settings": "設定"
     },
     "fragments": {
       "dist/main.js": {
@@ -688,7 +709,14 @@ export const DESKTOP_SHELL_DATA: Record<string, DesktopShellLocaleData> = {
       "Copy Image": "이미지 복사",
       "Save Image": "이미지 저장",
       "Save Image As...": "다른 이름으로 이미지 저장…",
-      "Copy Image Address": "이미지 주소 복사"
+      "Copy Image Address": "이미지 주소 복사",
+      "Open In": "열기",
+      "Copy Link": "링크 복사",
+      "Built-in Browser": "내장 브라우저",
+      "Built-in Browser (Default)": "내장 브라우저(기본값)",
+      "External Browser": "외부 브라우저",
+      "External Browser (Default)": "외부 브라우저(기본값)",
+      "Settings": "설정"
     },
     "fragments": {
       "dist/main.js": {

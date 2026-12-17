@@ -95,12 +95,38 @@ export interface NativeTooltipMetrics {
   fontWeight?: string;
 }
 
+export interface NativeDialogMetrics {
+  maxWidth?: string;
+  padding?: string;
+  borderRadius?: string;
+  boxShadow?: string;
+  border?: string;
+  titleFontSize?: string;
+  titleFontWeight?: string;
+  titleLineHeight?: string;
+  bodyFontSize?: string;
+  bodyLineHeight?: string;
+  btnHeight?: string;
+  btnPadding?: string;
+  btnRadius?: string;
+  btnFontSize?: string;
+  btnFontWeight?: string;
+  cancelBg?: string;
+  cancelColor?: string;
+  primaryBg?: string;
+  primaryColor?: string;
+  closeSize?: string;
+  transitionDuration?: string;
+  transitionTiming?: string;
+}
+
 export interface NativeStyleSnapshot {
   menu?: NativeMenuMetrics;
   segmented?: NativeSegmentedMetrics;
   trigger?: NativeTriggerMetrics;
   toggle?: NativeToggleMetrics;
   tooltip?: NativeTooltipMetrics;
+  dialog?: NativeDialogMetrics;
 }
 
 const SYSTEM_FONT_FAMILY =
@@ -205,6 +231,30 @@ const CACHED_NATIVE_STYLES: Record<ColorScheme, NativeStyleSnapshot> = {
       lineHeight: '16px',
       fontWeight: '400',
     },
+    dialog: {
+      maxWidth: '512px',
+      padding: '16px',
+      borderRadius: '24px',
+      boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)',
+      border: '1px solid rgba(10, 10, 12, 0.06)',
+      titleFontSize: '16px',
+      titleFontWeight: '500',
+      titleLineHeight: '24px',
+      bodyFontSize: '14px',
+      bodyLineHeight: '22.75px',
+      btnHeight: '32px',
+      btnPadding: '0px 10px',
+      btnRadius: '9999px',
+      btnFontSize: '14px',
+      btnFontWeight: '500',
+      cancelBg: 'rgba(10, 10, 12, 0.06)',
+      cancelColor: 'rgb(63, 63, 70)',
+      primaryBg: 'rgb(47, 117, 195)',
+      primaryColor: 'rgb(255, 255, 255)',
+      closeSize: '23px',
+      transitionDuration: '150ms',
+      transitionTiming: 'cubic-bezier(0.4, 0, 0.2, 1)',
+    },
   },
   dark: {
     segmented: {
@@ -298,286 +348,40 @@ const CACHED_NATIVE_STYLES: Record<ColorScheme, NativeStyleSnapshot> = {
       lineHeight: '16px',
       fontWeight: '400',
     },
+    dialog: {
+      maxWidth: '512px',
+      padding: '16px',
+      borderRadius: '24px',
+      boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)',
+      border: '1px solid rgba(255, 255, 255, 0.06)',
+      titleFontSize: '16px',
+      titleFontWeight: '500',
+      titleLineHeight: '24px',
+      bodyFontSize: '14px',
+      bodyLineHeight: '22.75px',
+      btnHeight: '32px',
+      btnPadding: '0px 10px',
+      btnRadius: '9999px',
+      btnFontSize: '14px',
+      btnFontWeight: '500',
+      cancelBg: 'rgba(255, 255, 255, 0.075)',
+      cancelColor: 'rgb(188, 189, 198)',
+      primaryBg: 'rgb(47, 113, 227)',
+      primaryColor: 'rgb(255, 255, 255)',
+      closeSize: '23px',
+      transitionDuration: '150ms',
+      transitionTiming: 'cubic-bezier(0.4, 0, 0.2, 1)',
+    },
   },
 };
 
-const TOOLTIP_STORAGE_KEY = 'gravmate:native-tooltip:v1';
-const CONTEXT_PANEL_SELECTOR = '[data-testid="context-usage-panel"]';
-const NATIVE_POPOVER_SELECTOR = '[data-popover-popup]';
-const MODEL_MENU_PANEL_SELECTOR = '[data-testid="model-selector-panel"]';
-const PERMISSIONS_MENU_SELECTOR = '[data-testid="permissions-menu"]';
-const SPACING_SOURCE_SELECTOR = `${MODEL_MENU_PANEL_SELECTOR}, ${PERMISSIONS_MENU_SELECTOR}`;
-
-interface NativeMenuSpacing {
-  padding: string;
-  titlePadding: string;
-  gap: string;
-  itemPadding: string;
-}
-
-function readMenuSpacing(panels: Iterable<HTMLElement>): NativeMenuSpacing | null {
-  for (const panel of panels) {
-    if (!panel.isConnected) continue;
-    if (isHaElement(panel) || !panel.checkVisibility({ visibilityProperty: true })) continue;
-    const isModelMenu = panel.matches(MODEL_MENU_PANEL_SELECTOR);
-    const surface = isModelMenu ? panel.closest<HTMLElement>('[role="menu"]') : panel;
-    const group = isModelMenu ? null : panel.querySelector<HTMLElement>('[data-testid="permissions-project-options"]');
-    const itemSelector = isModelMenu
-      ? '[data-testid="model-selector-item"], [data-testid="model-selector-effort-group-row"]'
-      : '[data-testid^="permissions-preset-option-"]';
-    const item = panel.querySelector<HTMLElement>(itemSelector);
-    const title = isModelMenu
-      ? panel.querySelector<HTMLElement>('[data-testid="model-selector-header"]')
-      : group?.firstElementChild;
-    if (!surface || !title || title.matches(itemSelector) || !item?.parentElement) continue;
-    const surfaceStyle = getComputedStyle(surface);
-    const groupStyle = group ? getComputedStyle(group) : null;
-    // The permissions menu can put some of its inset on the options group.
-    const padding = (['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const)
-      .map((side) => `${parseFloat(surfaceStyle[side]) + (groupStyle ? parseFloat(groupStyle[side]) : 0)}px`)
-      .join(' ');
-    const gap = getComputedStyle(item.parentElement).rowGap;
-    return {
-      padding,
-      titlePadding: getComputedStyle(title).padding,
-      gap: gap === 'normal' ? '0px' : gap,
-      itemPadding: getComputedStyle(item).padding,
-    };
-  }
-  return null;
-}
-
-interface NativeContextPopoverMetrics {
-  backgroundColor: string;
-  backgroundImage: string;
-  backdropFilter: string;
-  color: string;
-  headingColor: string;
-  border: string;
-  borderRadius: string;
-  boxShadow: string;
-}
-
-function isNonEmptyBg(value: string | null | undefined): boolean {
-  if (!value) return false;
-  const v = value.trim().toLowerCase();
-  return v !== '' && v !== 'transparent' && v !== 'rgba(0, 0, 0, 0)';
-}
-
-function isHaElement(el: Element): boolean {
-  return (
-    el.id.startsWith('ha-') ||
-    el.hasAttribute('data-ha-ignore') ||
-    el.closest('[data-ha-ignore="true"]') !== null
-  );
-}
-
-function readContextPopoverMetrics(panel: HTMLElement): NativeContextPopoverMetrics | null {
-  const surface = panel.closest<HTMLElement>(NATIVE_POPOVER_SELECTOR);
-  if (!surface || isHaElement(surface) || !surface.checkVisibility({ visibilityProperty: true })) {
-    return null;
-  }
-
-  const style = getComputedStyle(surface);
-  const heading = panel.firstElementChild;
-  return {
-    backgroundColor: style.backgroundColor,
-    backgroundImage: style.backgroundImage,
-    backdropFilter: style.backdropFilter,
-    color: style.color,
-    headingColor: heading ? getComputedStyle(heading).color : style.color,
-    border: style.borderTop,
-    borderRadius: style.borderRadius,
-    boxShadow: style.boxShadow,
-  };
-}
-
 class NativeStyleSampler {
-  private sampledTooltips: Partial<Record<ColorScheme, NativeTooltipMetrics>> = {};
-  private sampledMenuSpacing: Partial<Record<ColorScheme, NativeMenuSpacing>> = {};
-  private tooltipObserver: MutationObserver | null = null;
-  private started = false;
-
-  constructor() {
-    this.sampledTooltips = this.loadSampledTooltips();
-  }
-
   public start(): void {
-    if (this.started || typeof document === 'undefined' || !document.body) return;
-    this.started = true;
-    this.ensureTooltipObserverIfNeeded();
-    this.observeContextPopover();
-    this.observeMenuSpacing();
-  }
-
-  private observeMenuSpacing(): void {
-    const pending = new Set<HTMLElement>();
-    const schedule = (panel: HTMLElement) => {
-      if (pending.size === 0) requestAnimationFrame(() => {
-        const spacing = readMenuSpacing(pending);
-        pending.clear();
-        if (spacing) this.sampledMenuSpacing[this.getCurrentScheme()] = spacing;
-      });
-      pending.add(panel);
-    };
-    const observer = new MutationObserver(records => {
-      for (const { target, addedNodes } of records) {
-        if (!addedNodes.length) continue;
-        const panel = target instanceof Element && target.closest<HTMLElement>(SPACING_SOURCE_SELECTOR);
-        if (panel) { schedule(panel); continue; }
-        for (const node of addedNodes) {
-          if (!(node instanceof HTMLElement)) continue;
-          if (node.matches(SPACING_SOURCE_SELECTOR)) schedule(node);
-          else node.querySelectorAll<HTMLElement>(SPACING_SOURCE_SELECTOR).forEach(schedule);
-        }
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-    document.querySelectorAll<HTMLElement>(SPACING_SOURCE_SELECTOR).forEach(schedule);
-  }
-
-  private observeContextPopover(): void {
-    const save = (globalThis as {
-      __GRAVMATE_SAVE_CONTEXT_STYLE__?: (scheme: ColorScheme, metrics: NativeContextPopoverMetrics) => void;
-    }).__GRAVMATE_SAVE_CONTEXT_STYLE__;
-    if (typeof save !== 'function') return;
-
-    const sampledSchemes = new Set<ColorScheme>();
-    let scheduled = false;
-    const schedule = () => {
-      if (scheduled) return;
-      scheduled = true;
-      requestAnimationFrame(() => {
-        scheduled = false;
-        const scheme = this.getCurrentScheme();
-        if (sampledSchemes.has(scheme)) return;
-        const panel = document.querySelector<HTMLElement>(
-          `${NATIVE_POPOVER_SELECTOR} ${CONTEXT_PANEL_SELECTOR}`,
-        );
-        const metrics = panel && readContextPopoverMetrics(panel);
-        if (!metrics) return;
-        try {
-          save(scheme, metrics);
-          sampledSchemes.add(scheme);
-          if (sampledSchemes.size === 2) observer.disconnect();
-        } catch {
-          // Retry on the next opening if the cache could not be written.
-        }
-      });
-    };
-    const observer = new MutationObserver((records) => {
-      const panelAdded = records.some((record) => Array.from(record.addedNodes).some((node) =>
-        node instanceof HTMLElement &&
-        (node.matches(CONTEXT_PANEL_SELECTOR) || node.querySelector(CONTEXT_PANEL_SELECTOR)),
-      ));
-      if (panelAdded) schedule();
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-    schedule();
-  }
-
-  private ensureTooltipObserverIfNeeded(): void {
-    if (this.sampledTooltips.light && this.sampledTooltips.dark) {
-      this.tooltipObserver?.disconnect();
-      this.tooltipObserver = null;
-      return;
-    }
-    if (this.tooltipObserver || !document.body) return;
-    this.tooltipObserver = new MutationObserver((records) => {
-      for (const rec of records) {
-        for (const node of rec.addedNodes) {
-          if (!(node instanceof HTMLElement) || isHaElement(node)) continue;
-          const tip = node.matches('[role="tooltip"]')
-            ? node
-            : node.querySelector<HTMLElement>('[role="tooltip"]');
-          if (tip && !isHaElement(tip)) {
-            requestAnimationFrame(() => {
-              if (tip.isConnected) this.sampleNativeTooltip(tip);
-            });
-            return;
-          }
-        }
-      }
-    });
-    this.tooltipObserver.observe(document.body, { childList: true, subtree: true });
-  }
-
-  private sampleNativeTooltip(tip: HTMLElement): void {
-    const scheme = this.getCurrentScheme();
-    if (this.sampledTooltips[scheme]) return;
-    // Radix renders the visual bubble either on [role="tooltip"] or its immediate wrapper
-    let visual: HTMLElement = tip;
-    let cs = getComputedStyle(visual);
-    if (!isNonEmptyBg(cs.backgroundColor) && visual.parentElement && !isHaElement(visual.parentElement)) {
-      const pCs = getComputedStyle(visual.parentElement);
-      if (isNonEmptyBg(pCs.backgroundColor)) {
-        visual = visual.parentElement;
-        cs = pCs;
-      }
-    }
-    if (!isNonEmptyBg(cs.backgroundColor)) return;
-
-    const textCs = getComputedStyle(tip);
-    const blur =
-      cs.backdropFilter ||
-      (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter;
-    const metrics: NativeTooltipMetrics = {
-      bg: cs.backgroundColor,
-      backdropFilter: blur && blur !== 'none' ? blur : undefined,
-      color: textCs.color || cs.color,
-      border: cs.borderTopWidth !== '0px' ? cs.borderTop : '0px none transparent',
-      borderRadius: cs.borderRadius && cs.borderRadius !== '0px' ? cs.borderRadius : undefined,
-      boxShadow: cs.boxShadow && cs.boxShadow !== 'none' ? cs.boxShadow : undefined,
-      padding: cs.padding && cs.padding !== '0px' ? cs.padding : undefined,
-      fontSize: textCs.fontSize,
-      lineHeight: textCs.lineHeight,
-      fontWeight: textCs.fontWeight,
-    };
-    this.sampledTooltips[scheme] = metrics;
-    this.saveSampledTooltips();
-    this.ensureTooltipObserverIfNeeded();
-  }
-
-  private loadSampledTooltips(): Partial<Record<ColorScheme, NativeTooltipMetrics>> {
-    try {
-      const raw = window.localStorage.getItem(TOOLTIP_STORAGE_KEY);
-      if (!raw) return {};
-      const parsed = JSON.parse(raw) as Partial<Record<ColorScheme, NativeTooltipMetrics>>;
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-
-  private saveSampledTooltips(): void {
-    const serialized = JSON.stringify(this.sampledTooltips, null, 2);
-    try {
-      window.localStorage.setItem(TOOLTIP_STORAGE_KEY, serialized);
-    } catch {
-      // ignore
-    }
-    try {
-      const req = (globalThis as unknown as { require?: (id: string) => unknown }).require;
-      if (typeof req === 'function') {
-        const fs = req('node:fs') as {
-          mkdirSync: (p: string, o?: { recursive?: boolean }) => void;
-          writeFileSync: (p: string, d: string, enc: string) => void;
-        };
-        const os = req('node:os') as { homedir: () => string };
-        const path = req('node:path') as { join: (...parts: string[]) => string };
-        const homeDir =
-          (typeof process !== 'undefined' && process.env?.GRAVMATE_HOME_DIR) ||
-          path.join(os.homedir(), '.gravmate');
-        fs.mkdirSync(homeDir, { recursive: true });
-        fs.writeFileSync(path.join(homeDir, 'native-tooltip-sample.json'), serialized, 'utf8');
-      }
-    } catch {
-      // ignore
-    }
+    // No-op: cached metrics are statically embedded in CACHED_NATIVE_STYLES.
   }
 
   public applyTooltipMetrics(tip: HTMLElement, scheme: ColorScheme = this.getCurrentScheme()): void {
-    const m = this.sampledTooltips[scheme] ?? CACHED_NATIVE_STYLES[scheme].tooltip;
+    const m = CACHED_NATIVE_STYLES[scheme].tooltip;
     if (!m) return;
     const setVar = (name: string, value?: string) => {
       if (value && value.trim()) tip.style.setProperty(name, value);
@@ -592,6 +396,36 @@ class NativeStyleSampler {
     setVar('--ha-ntip-size', m.fontSize);
     setVar('--ha-ntip-line', m.lineHeight);
     setVar('--ha-ntip-weight', m.fontWeight);
+  }
+
+  public applyDialogMetrics(dialog: HTMLElement, scheme: ColorScheme = this.getCurrentScheme()): void {
+    const m = CACHED_NATIVE_STYLES[scheme].dialog;
+    if (!m) return;
+    const setVar = (name: string, value?: string) => {
+      if (value && value.trim()) dialog.style.setProperty(name, value);
+    };
+    setVar('--ha-nd-max-w', m.maxWidth);
+    setVar('--ha-nd-pad', m.padding);
+    setVar('--ha-nd-radius', m.borderRadius);
+    setVar('--ha-nd-shadow', m.boxShadow);
+    setVar('--ha-nd-border', m.border);
+    setVar('--ha-nd-title-size', m.titleFontSize);
+    setVar('--ha-nd-title-weight', m.titleFontWeight);
+    setVar('--ha-nd-title-line', m.titleLineHeight);
+    setVar('--ha-nd-body-size', m.bodyFontSize);
+    setVar('--ha-nd-body-line', m.bodyLineHeight);
+    setVar('--ha-nd-btn-h', m.btnHeight);
+    setVar('--ha-nd-btn-pad', m.btnPadding);
+    setVar('--ha-nd-btn-radius', m.btnRadius);
+    setVar('--ha-nd-btn-size', m.btnFontSize);
+    setVar('--ha-nd-btn-weight', m.btnFontWeight);
+    setVar('--ha-nd-cancel-bg', m.cancelBg);
+    setVar('--ha-nd-cancel-color', m.cancelColor);
+    setVar('--ha-nd-primary-bg', m.primaryBg);
+    setVar('--ha-nd-primary-color', m.primaryColor);
+    setVar('--ha-nd-close-size', m.closeSize);
+    setVar('--ha-nd-duration', m.transitionDuration);
+    setVar('--ha-nd-easing', m.transitionTiming);
   }
 
   public getCurrentScheme(): ColorScheme {
@@ -614,12 +448,11 @@ class NativeStyleSampler {
 
   public applyMenuSpacing(menu: HTMLElement): void {
     const scheme = this.getCurrentScheme();
-    const spacing = this.sampledMenuSpacing[scheme];
     const fallback = CACHED_NATIVE_STYLES[scheme].menu;
-    menu.style.setProperty('--ha-nm-padding', spacing?.padding ?? fallback?.padding ?? '4px');
-    menu.style.setProperty('--ha-nm-title-pad', spacing?.titlePadding ?? '0 8px 4px');
-    menu.style.setProperty('--ha-nm-gap', spacing?.gap ?? fallback?.gap ?? '1px');
-    menu.style.setProperty('--ha-nm-item-pad', spacing?.itemPadding ?? fallback?.itemPadding ?? '4px 8px');
+    menu.style.setProperty('--ha-nm-padding', fallback?.padding ?? '4px');
+    menu.style.setProperty('--ha-nm-title-pad', '0 8px 4px');
+    menu.style.setProperty('--ha-nm-gap', fallback?.gap ?? '1px');
+    menu.style.setProperty('--ha-nm-item-pad', fallback?.itemPadding ?? '4px 8px');
   }
 
   public applyMenuMetrics(menu: HTMLElement, scheme: ColorScheme = this.getCurrentScheme()): number {

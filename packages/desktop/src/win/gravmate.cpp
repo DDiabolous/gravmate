@@ -42,6 +42,7 @@ constexpr UINT TRAY_ICON_ID = 1;
 constexpr UINT_PTR TIMER_POLL_RUNNING = 1;
 constexpr UINT_PTR TIMER_CLEAR_PATCH_LOG = 2;
 constexpr UINT_PTR TIMER_CLEAR_CLIENT_STATUS = 3;
+constexpr UINT_PTR TIMER_AUTO_CLIENT_UPDATE = 4;
 
 constexpr int IDC_BTN_CTA = 1001;
 constexpr int IDC_BTN_RESTART = 1002;
@@ -54,6 +55,7 @@ constexpr int IDC_BTN_CLIENT_UPDATE = 1008;
 constexpr int IDM_OPEN_PANEL = 1101;
 constexpr int IDM_EXIT = 1102;
 constexpr int IDM_INSTALL_PATCH = 1103;
+constexpr int IDM_OPEN_CLIENT_UPDATE = 1104;
 constexpr UINT SC_EXIT_GRAVMATE = 0x0010;
 
 constexpr int kClientWidth = 380;
@@ -72,6 +74,7 @@ enum class ActionKind {
   Restore,
   ToggleAutostart,
   CheckClientUpdate,
+  SilentCheckClientUpdate,
   PatchUpdate,
   PatchRollback,
 };
@@ -897,6 +900,18 @@ void DispatchAction(ActionKind kind) {
     return;
   }
 
+  if (kind == ActionKind::SilentCheckClientUpdate) {
+    if (g.checkingClientUpdate) return;
+    g.checkingClientUpdate = true;
+    std::thread([]() {
+      auto* res = new HelperResult{};
+      res->kind = ActionKind::SilentCheckClientUpdate;
+      res->actionJson = RunNodeHelper(L"check-update");
+      if (!PostMessageW(g.hwnd, WM_HELPER_DONE, 0, reinterpret_cast<LPARAM>(res))) delete res;
+    }).detach();
+    return;
+  }
+
   if (kind == ActionKind::PatchUpdate || kind == ActionKind::PatchRollback) {
     if (IsLocked()) return;
     if (kind == ActionKind::PatchUpdate) {
@@ -1058,6 +1073,8 @@ void OfferAdminRestart() {
     MessageBoxW(g.hwnd, L"未能重新启动 GravMate。请右键程序并选择「以管理员身份运行」。", L"GravMate", MB_OK | MB_ICONWARNING);
 }
 
+void UpdateTrayTooltip(const std::wstring& tip);
+
 void ApplyHelperResult(const HelperResult& res) {
   const std::string actionError = JsonGetString(res.actionJson, "error");
   if (!actionError.empty()) {
@@ -1076,6 +1093,7 @@ void ApplyHelperResult(const HelperResult& res) {
       g.availableClientVersion = Utf8ToWide(latest);
       g.availableClientUrl = Utf8ToWide(url);
       SetClientStatus(L"发现 " + g.availableClientVersion, Tone::Warning);
+      UpdateTrayTooltip(L"GravMate · 发现新版本 v" + g.availableClientVersion);
       UpdateControls();
       std::wstring msg = L"发现 GravMate 客户端 " + g.availableClientVersion + L"。\n是否前往下载页面获取最新客户端？";
       if (MessageBoxW(g.hwnd, msg.c_str(), L"发现新版本", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
@@ -1086,6 +1104,31 @@ void ApplyHelperResult(const HelperResult& res) {
       SetClientStatus(L"已是最新", Tone::Info, L"", 6000);
     }
     UpdateControls();
+    return;
+  }
+
+  if (res.kind == ActionKind::SilentCheckClientUpdate) {
+    g.checkingClientUpdate = false;
+    const std::string latest = JsonGetString(res.actionJson, "latestVersion");
+    const std::string url = JsonGetString(res.actionJson, "releaseUrl");
+    if (!actionError.empty() || latest.empty() || url.empty()) {
+      return;
+    }
+    if (JsonGetBool(res.actionJson, "updateAvailable")) {
+      g.availableClientVersion = Utf8ToWide(latest);
+      g.availableClientUrl = Utf8ToWide(url);
+      g.clientUpdateCheckFailed = false;
+      SetClientStatus(L"发现 " + g.availableClientVersion, Tone::Warning);
+      UpdateTrayTooltip(L"GravMate · 发现新版本 v" + g.availableClientVersion);
+      UpdateControls();
+    } else if (!g.availableClientUrl.empty()) {
+      g.availableClientUrl.clear();
+      g.availableClientVersion.clear();
+      g.clientStatusText.clear();
+      g.clientStatusTooltip.clear();
+      UpdateTrayTooltip(L"GravMate");
+      UpdateControls();
+    }
     return;
   }
 
@@ -1174,6 +1217,14 @@ NOTIFYICONDATAW TrayIconData() {
   return icon;
 }
 
+void UpdateTrayTooltip(const std::wstring& tip) {
+  if (!g.trayAdded) return;
+  auto icon = TrayIconData();
+  icon.uFlags = NIF_TIP | NIF_SHOWTIP;
+  lstrcpynW(icon.szTip, tip.c_str(), static_cast<int>(std::size(icon.szTip)));
+  Shell_NotifyIconW(NIM_MODIFY, &icon);
+}
+
 bool AddTrayIcon() {
   auto icon = TrayIconData();
   icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
@@ -1198,6 +1249,12 @@ void ShowPanel() {
 void HandleCommand(int id) {
   if (id == IDM_OPEN_PANEL) {
     ShowPanel();
+    return;
+  }
+  if (id == IDM_OPEN_CLIENT_UPDATE) {
+    if (!g.availableClientUrl.empty()) {
+      ShellExecuteW(g.hwnd, L"open", g.availableClientUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
     return;
   }
   if (!IsWindowEnabled(g.hwnd)) return;
@@ -1279,6 +1336,10 @@ void ShowTrayMenu(POINT point) {
 
   AppendMenuW(menu, MF_STRING, IDM_OPEN_PANEL, L"打开主界面");
   SetMenuDefaultItem(menu, IDM_OPEN_PANEL, FALSE);
+  if (!g.availableClientUrl.empty() && !g.availableClientVersion.empty()) {
+    std::wstring updateTitle = L"更新 GravMate v" + g.availableClientVersion + L" · 前往下载";
+    AppendMenuW(menu, MF_STRING, IDM_OPEN_CLIENT_UPDATE, updateTitle.c_str());
+  }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
   if (needInstall) {
@@ -1765,6 +1826,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
       UpdateControls();
       SetTimer(hwnd, TIMER_POLL_RUNNING, 5000, nullptr);
+      SetTimer(hwnd, TIMER_AUTO_CLIENT_UPDATE, 12000, nullptr);
       DispatchAction(ActionKind::RefreshStatus);
       return 0;
     }
@@ -1803,6 +1865,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
           g.clientStatusTooltip.clear();
           UpdateControls();
         }
+        return 0;
+      }
+      if (wParam == TIMER_AUTO_CLIENT_UPDATE) {
+        SetTimer(hwnd, TIMER_AUTO_CLIENT_UPDATE, 12u * 60u * 60u * 1000u, nullptr);
+        DispatchAction(ActionKind::SilentCheckClientUpdate);
         return 0;
       }
       break;
@@ -2030,6 +2097,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       KillTimer(hwnd, TIMER_POLL_RUNNING);
       KillTimer(hwnd, TIMER_CLEAR_PATCH_LOG);
       KillTimer(hwnd, TIMER_CLEAR_CLIENT_STATUS);
+      KillTimer(hwnd, TIMER_AUTO_CLIENT_UPDATE);
       if (g.trayAdded) {
         auto icon = TrayIconData();
         Shell_NotifyIconW(NIM_DELETE, &icon);

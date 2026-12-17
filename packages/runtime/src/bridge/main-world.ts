@@ -144,7 +144,7 @@ export function groupClientModelsIntoFamilies(
 
 const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
 (() => {
-  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 14) {
+  if (window.__haMainWorldBridge && window.__haMainWorldBridge.version === 16) {
     return true;
   }
 
@@ -196,6 +196,41 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       (document.querySelector('#root') && document.querySelector('#root').firstElementChild) ||
       (document.body && document.body.firstElementChild)
     );
+  }
+
+  // Only use the host's public UI services. Do not read or replace session material.
+  async function nativeAccount(action, business) {
+    const src = getPageSource();
+    if (!src) return null;
+    const providers = getProviders(src);
+    const auth = providers.find(v => v?.core?.authService)?.core.authService;
+    const agent = providers.find(v => typeof v?.getUserStatus === 'function');
+    const store = providers.find(v => typeof v?.store?.getState === 'function')?.store;
+    if (!agent || !store || !auth) return null;
+    if (action === 'login') {
+      // The host handles RE_SIGN_IN from an active session, including browser consent.
+      if (typeof auth.loginWithRedirect !== 'function') return null;
+      const unified = auth.supportsUnifiedLogin === true;
+      await auth.loginWithRedirect({
+        isGcpTos: !unified && business === true,
+        unified,
+        enableBusinessLogin: true,
+      });
+      // loginWithRedirect can resolve after cancellation. Only a fresh identity counts.
+      if (typeof auth.checkCurrentAuthStatus === 'function') await auth.checkCurrentAuthStatus();
+      const fresh = await agent.getUserStatus({ forceRefresh: true });
+      return fresh?.userStatus?.email?.trim().toLowerCase() || null;
+    }
+    if (action === 'refresh') {
+      if (typeof auth.checkCurrentAuthStatus === 'function') await auth.checkCurrentAuthStatus();
+      const fresh = await agent.getUserStatus({ forceRefresh: true });
+      return fresh?.userStatus?.email?.trim().toLowerCase() || null;
+    }
+    if (action !== 'identity') return null;
+    const data = await agent.getUserStatus({ forceRefresh: true });
+    const server = data?.userStatus?.email?.trim().toLowerCase();
+    const ui = store.getState()?.userStatus?.email?.trim().toLowerCase();
+    return server && server === ui ? server : null;
   }
 
   function getContextObjects() {
@@ -610,7 +645,8 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
   }
 
   window.__haMainWorldBridge = {
-    version: 14,
+    version: 17,
+    nativeAccount,
     getSnapshot,
     selectModelById,
     selectPlanner,
@@ -637,6 +673,17 @@ async function ensureMainWorldBridge(): Promise<ExecMainWorldFn | null> {
   }
   const ready = await bootstrapPromise;
   return ready ? exec : null;
+}
+
+export async function nativeAccount(action: 'identity' | 'login' | 'refresh', business = false): Promise<string | null> {
+  const exec = await ensureMainWorldBridge();
+  if (!exec) return null;
+  try {
+    const value = await exec(`window.__haMainWorldBridge?.nativeAccount(${JSON.stringify(action)}, ${Boolean(business)})`);
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchMainWorldSnapshot(forceQuota = false, includeQuota = true, syncPlanner = false): Promise<MainWorldSnapshot | null> {

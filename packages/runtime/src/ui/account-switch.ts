@@ -1,10 +1,12 @@
 import { ACCOUNT_SWITCH_EMAIL_PATTERN, OVERLAY_ID, SHARED_PLAN_PILL_CSS, SWITCH_OVERLAY_CSS, accountSwitchOverlayMarkup, sampleSwitchWallpaperTint } from './account-switch-overlay.ts';
+import { nativeStyleSampler } from './native-style-sampler.ts';
 import { hasCenterLoadingIndicator, hasVisibleWorkspaceEditor, isVisibleWorkspaceElement } from './workspace-readiness.ts';
 import {
   applyMainWorldModelById,
   fetchMainWorldSnapshot,
   invalidateMainWorldQuotaCache,
   navigateMainWorldRoute,
+  nativeAccount,
   type MainWorldQuotaGroup,
 } from '../bridge/main-world.ts';
 
@@ -42,6 +44,7 @@ export interface AccountVaultIndex {
 export interface HotSwitchOutcome {
   ok: boolean;
   busy?: boolean;
+  needsReauth?: boolean;
   error?: string;
   account?: ManagedAccountMeta;
 }
@@ -182,6 +185,13 @@ function getIpc(): Invoke | null {
   return typeof fn === 'function' ? (fn as Invoke) : null;
 }
 
+type IpcOnFn = (channel: string, listener: (...args: unknown[]) => void) => () => void;
+
+function getIpcOn(): IpcOnFn | null {
+  const fn = (globalThis as Record<string, unknown>).__GRAVMATE_IPC_ON__;
+  return typeof fn === 'function' ? (fn as IpcOnFn) : null;
+}
+
 interface SwitchOverlayStatus {
   supported?: boolean;
   pending?: { id: string; email: string } | null;
@@ -203,12 +213,33 @@ export async function resumeAccountSwitchOverlay(): Promise<void> {
   watchingSwitchOverlay = true;
   try {
     const pending = (await getSwitchOverlayStatus(invoke))?.pending;
-    if (!pending) return;
+    let resume = await invoke('gravmate:accounts-switch-resume').catch(() => null) as
+      { ticket: string; email: string } | null;
+    if (!pending && !resume) return;
 
-    const deadline = Date.now() + 28000;
+    const deadline = Date.now() + (resume ? 16000 : 28000);
     let stable = false;
+    let lastEmail = '';
+    let identityStable = false;
+    if (resume) await nativeAccount('refresh').catch(() => null);
     while (Date.now() < deadline) {
       const snapshot = await fetchMainWorldSnapshot(false, false);
+      const email = snapshot?.serviceReady ? snapshot.user?.email.trim().toLowerCase() : '';
+      if (resume) {
+        lastEmail = email || lastEmail;
+        if (email === resume.email && identityStable) {
+          const result = await invoke('gravmate:accounts-switch-result', resume.ticket, email) as { ok?: boolean };
+          if (!result?.ok) return;
+          resume = null;
+          await accountManager.list();
+          if (!pending) return;
+        } else {
+          identityStable = email === resume.email;
+          await new Promise<void>((resolve) => setTimeout(resolve, 350));
+          continue;
+        }
+      }
+      if (!pending) return;
       const shellReady = !hasCenterLoadingIndicator() && (hasVisibleWorkspaceEditor() ||
         isVisibleWorkspaceElement(document.querySelector('[data-testid="settings-button"]')));
       const ready = shellReady && snapshot?.serviceReady === true &&
@@ -224,6 +255,7 @@ export async function resumeAccountSwitchOverlay(): Promise<void> {
       stable = ready;
       await new Promise<void>((resolve) => setTimeout(resolve, 350));
     }
+    if (resume) await invoke('gravmate:accounts-switch-result', resume.ticket, lastEmail === resume.email ? '' : lastEmail);
   } catch {
     // The main process removes the overlay if this renderer cannot signal readiness.
   } finally {
@@ -263,6 +295,7 @@ export function shortenAccountPlan(plan: string | undefined): string {
   if (/plus/i.test(cleaned)) return 'Plus';
   if (/enterprise/i.test(cleaned)) return 'Enterprise';
   if (/business/i.test(cleaned)) return 'Business';
+  if (/free|standard|starter/i.test(cleaned)) return '';
   return cleaned;
 }
 
@@ -316,7 +349,47 @@ class AccountManagerController {
   public switchingAccountId = '';
   public oauthPending = false;
   private cachedIndex: AccountVaultIndex = { version: 1, currentAccountId: null, accounts: [] };
-  private autoImportedEmails = new Set<string>();
+  private observedEmail = '';
+  private observedGeneration = 0;
+  private retryAfter = 0;
+
+  public async usesNativeLogin(): Promise<boolean> {
+    return (await getIpc()?.('gravmate:accounts-native-login').catch(() => false)) === true;
+  }
+
+  public async startNativeLogin(account: ManagedAccountMeta): Promise<boolean> {
+    if (this.switching || isConversationStreaming()) return false;
+    this.switching = true;
+    this.observedGeneration++;
+    this.observedEmail = '';
+    try {
+      const invoke = getIpc();
+      if (!invoke || !await invoke('gravmate:accounts-native-start', account.id)) return false;
+      const email = await nativeAccount('login', account.isGcpTos);
+      if (!email || email !== account.email.trim().toLowerCase()) return false;
+      // The renderer store can lag behind a successful browser redirect.
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const snap = await fetchMainWorldSnapshot(false, false);
+        if (snap?.serviceReady && snap.user?.email?.trim().toLowerCase() === email) {
+          const index = await invoke('gravmate:accounts-native-current', email) as AccountVaultIndex | null;
+          if (index?.currentAccountId !== account.id) return false;
+          this.cachedIndex = index;
+          this.observedEmail = email;
+          this.retryAfter = Infinity;
+          await invalidateMainWorldQuotaCache();
+          this.emitChange({ switchedAccount: account });
+          return true;
+        }
+        await new Promise<void>(resolve => setTimeout(resolve, 400));
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (!this.observedEmail) await getIpc()?.('gravmate:accounts-native-unconfirmed', account.id).catch(() => {});
+      this.switching = false;
+    }
+  }
 
   public getIndex(): AccountVaultIndex {
     return this.cachedIndex;
@@ -348,9 +421,30 @@ class AccountManagerController {
     planId?: string;
   }): Promise<void> {
     const email = liveProfile.email?.trim().toLowerCase();
-    if (!email || this.autoImportedEmails.has(email) || this.switching) return;
-    this.autoImportedEmails.add(email);
-    await this.importCurrent(liveProfile);
+    if (!email || this.switching || (email === this.observedEmail && Date.now() < this.retryAfter)) return;
+    this.observedEmail = email;
+    const generation = ++this.observedGeneration;
+    this.retryAfter = Infinity;
+    let verified = false;
+    try {
+      const native = await this.usesNativeLogin();
+      if (generation !== this.observedGeneration) return;
+      if (!native) {
+        verified = (await this.importCurrent(liveProfile)).ok;
+        return;
+      }
+      const identity = await nativeAccount('identity');
+      if (generation !== this.observedGeneration || identity !== email) return;
+      const index = await getIpc()?.('gravmate:accounts-native-current', email) as AccountVaultIndex | null;
+      if (!index || generation !== this.observedGeneration) return;
+      this.cachedIndex = index;
+      verified = true;
+      this.emitChange({ importedCurrent: true });
+    } catch {
+      // A navigation can detach the bridge while the host is signing in.
+    } finally {
+      if (!verified && generation === this.observedGeneration) this.retryAfter = Date.now() + 30000;
+    }
   }
 
   public async importCurrent(liveProfile?: {
@@ -560,6 +654,8 @@ class AccountManagerController {
       })) as {
         ok?: boolean;
         busy?: boolean;
+        ticket?: string;
+        legacy112?: boolean;
         hotSwitched?: boolean;
         respawned?: boolean;
         account?: ManagedAccountMeta;
@@ -573,20 +669,52 @@ class AccountManagerController {
       }
 
       await invalidateMainWorldQuotaCache();
+      await nativeAccount('refresh').catch(() => null);
 
-      // Poll MainWorld up to 8s until supervisor-respawned language_server publishes new userStatus
-      const targetEmailLower = (res.account?.email || target?.email || '').toLowerCase();
+      // Match the reload path. Ignore transient identities during service startup.
+      const targetEmailLower = (res.account?.email || target?.email || '').trim().toLowerCase();
       let confirmedSnap = null;
-      const deadline = Date.now() + 8000;
+      let previousMatch = false;
+      let observedEmail = '';
+      let retriedRefresh = false;
+      const refreshAfter = Date.now() + 2000;
+      const deadline = Date.now() + (res.ticket ? 16000 : 8000);
       while (Date.now() < deadline) {
         await new Promise<void>((r) => setTimeout(r, 400));
-        const snap = await fetchMainWorldSnapshot(true, true);
-        if (snap?.serviceReady && snap.user?.email) {
-          confirmedSnap = snap;
-          if (!targetEmailLower || snap.user.email.toLowerCase() === targetEmailLower) {
-            break;
-          }
+        const snap = await fetchMainWorldSnapshot(Boolean(res.legacy112), Boolean(res.legacy112));
+        observedEmail = snap?.serviceReady ? snap.user?.email.trim().toLowerCase() || '' : '';
+        const matches = Boolean(observedEmail && observedEmail === targetEmailLower);
+        if (!matches && !retriedRefresh && Date.now() >= refreshAfter) {
+          retriedRefresh = true;
+          await nativeAccount('refresh').catch(() => null);
         }
+        if (res.legacy112 && observedEmail) confirmedSnap = snap;
+        if (matches && (res.legacy112 || previousMatch)) {
+          confirmedSnap = snap;
+          break;
+        }
+        previousMatch = matches;
+      }
+
+      if (res.ticket) {
+        const identity = confirmedSnap || observedEmail !== targetEmailLower ? observedEmail : '';
+        const result = await invoke('gravmate:accounts-switch-result', res.ticket, identity) as {
+          ok?: boolean; needsReauth?: boolean; index?: AccountVaultIndex; error?: string;
+        };
+        if (!result?.ok) {
+          markRestoreAuxClosed(false);
+          return {
+            ok: false,
+            needsReauth: Boolean(result?.needsReauth),
+            error: result?.error || 'Account switch not confirmed',
+          };
+        }
+        if (result.index) this.cachedIndex = result.index;
+      }
+
+      if (!confirmedSnap && !res.legacy112) {
+        markRestoreAuxClosed(false);
+        return { ok: false, error: 'Account switch not confirmed' };
       }
 
       // Guard against accidental route drift to /onboarding or / during language_server reconnect
@@ -644,55 +772,154 @@ class AccountManagerController {
 
 export const accountManager = new AccountManagerController();
 
+const CONFIRM_BACKDROP_ID = 'ha-account-confirm-backdrop';
 const CONFIRM_DIALOG_ID = 'ha-account-confirm-dialog';
 const CONFIRM_STYLE_ID = 'ha-account-confirm-style';
 
 const CONFIRM_DIALOG_CSS = `
+#${CONFIRM_BACKDROP_ID} {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 12, 16, 0.24);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  opacity: 0;
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+#${CONFIRM_BACKDROP_ID}[data-state="open"] {
+  opacity: 1;
+}
+#${CONFIRM_BACKDROP_ID}[data-state="closing"] {
+  opacity: 0;
+  transition-duration: 120ms;
+  transition-timing-function: ease;
+}
+html[data-ha-color-scheme="dark"] #${CONFIRM_BACKDROP_ID} {
+  background: rgba(0, 0, 0, 0.48);
+}
 #${CONFIRM_DIALOG_ID} {
   --ha-cd-bg: rgb(255 255 255);
-  --ha-cd-fg: rgb(10 10 12);
-  --ha-cd-border: rgb(10 10 12 / 9%);
-  --ha-cd-shadow: 0 22px 54px -14px rgb(10 10 12 / 22%), 0 4px 14px -2px rgb(10 10 12 / 8%);
-  margin: auto;
-  padding: 20px 22px 18px;
-  width: min(360px, calc(100vw - 32px));
+  --ha-cd-fg: rgb(17 24 39);
+  --ha-cd-border: rgb(10 10 12 / 8%);
+  --ha-cd-shadow: 0 18px 46px -12px rgb(10 10 12 / 20%), 0 4px 12px -2px rgb(10 10 12 / 7%);
+  --ha-cd-primary-bg: #2b6cb0;
+  --ha-cd-primary-hover: #245c97;
+  margin: 0;
+  padding: var(--ha-nd-pad, 18px 22px);
+  width: fit-content;
+  min-width: min(280px, calc(100vw - 32px));
+  max-width: min(var(--ha-nd-max-w, 512px), calc(100vw - 32px));
   box-sizing: border-box;
-  border-radius: 16px;
-  border: 1px solid var(--border, var(--ha-cd-border));
+  border-radius: var(--ha-nd-radius, 20px);
+  border: var(--ha-nd-border, 1px solid var(--border, var(--ha-cd-border)));
   background: var(--card, var(--ha-cd-bg));
   color: var(--foreground, var(--ha-cd-fg));
-  box-shadow: var(--shadow-lg, var(--ha-cd-shadow));
+  box-shadow: var(--ha-nd-shadow, var(--shadow-lg, var(--ha-cd-shadow)));
   font-family: inherit;
   user-select: none;
+  opacity: 0;
+  transform: scale(0.96) translateY(4px);
+  transition: opacity var(--ha-nd-duration, 160ms) var(--ha-nd-easing, cubic-bezier(0.16, 1, 0.3, 1)),
+              transform var(--ha-nd-duration, 160ms) var(--ha-nd-easing, cubic-bezier(0.16, 1, 0.3, 1));
+  will-change: opacity, transform;
+}
+#${CONFIRM_BACKDROP_ID}[data-state="open"] #${CONFIRM_DIALOG_ID} {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+#${CONFIRM_BACKDROP_ID}[data-state="closing"] #${CONFIRM_DIALOG_ID} {
+  opacity: 0;
+  transform: scale(0.97) translateY(2px);
+  transition-duration: 120ms;
+  transition-timing-function: ease;
 }
 html[data-ha-color-scheme="dark"] #${CONFIRM_DIALOG_ID} {
-  --ha-cd-bg: rgb(19 19 23);
-  --ha-cd-fg: rgb(255 255 255);
-  --ha-cd-border: rgb(255 255 255 / 8.6%);
-  --ha-cd-shadow: 0 26px 60px -12px rgb(0 0 0 / 56%);
+  --ha-cd-bg: rgb(26 27 32);
+  --ha-cd-fg: rgb(244 244 246);
+  --ha-cd-border: rgb(255 255 255 / 9%);
+  --ha-cd-shadow: 0 24px 56px -12px rgb(0 0 0 / 54%);
+  --ha-cd-primary-bg: #3178c6;
+  --ha-cd-primary-hover: #3b82f6;
 }
 body[data-agy-theme] #${CONFIRM_DIALOG_ID} {
-  background: var(--glass, var(--ha-cd-bg));
-  border-color: var(--glass-border, var(--ha-cd-border));
+  background: var(--glass, var(--card, var(--ha-cd-bg)));
+  border-color: var(--glass-border, var(--border, var(--ha-cd-border)));
   backdrop-filter: blur(20px) saturate(1.6);
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
 }
-#${CONFIRM_DIALOG_ID}::backdrop {
-  background: rgba(10, 12, 16, 0.34);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+@media (prefers-reduced-transparency: reduce) {
+  body[data-agy-theme] #${CONFIRM_DIALOG_ID} {
+    background: var(--card, var(--ha-cd-bg));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #${CONFIRM_BACKDROP_ID},
+  #${CONFIRM_DIALOG_ID} {
+    transition-duration: 0.01ms !important;
+  }
+}
+#${CONFIRM_DIALOG_ID} .ha-cd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 #${CONFIRM_DIALOG_ID} .ha-cd-title {
-  margin: 0 0 6px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.35;
+  margin: 0;
+  font-size: var(--ha-nd-title-size, 15px);
+  font-weight: var(--ha-nd-title-weight, 600);
+  line-height: var(--ha-nd-title-line, 1.35);
+}
+#${CONFIRM_DIALOG_ID} .ha-cd-close {
+  appearance: none;
+  border: 0;
+  outline: none;
+  width: var(--ha-nd-close-size, 26px);
+  height: var(--ha-nd-close-size, 26px);
+  padding: 0;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 140ms ease, background 140ms ease;
+}
+#${CONFIRM_DIALOG_ID} .ha-cd-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+#${CONFIRM_DIALOG_ID} .ha-cd-close:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--ha-nd-primary-bg, var(--ha-cd-primary-bg));
+  outline-offset: 2px;
+}
+#${CONFIRM_DIALOG_ID} .ha-cd-body {
+  margin: 0 0 16px;
+}
+#${CONFIRM_DIALOG_ID} .ha-cd-message {
+  margin: 0;
+  font-size: var(--ha-nd-body-size, 13.5px);
+  line-height: var(--ha-nd-body-line, 1.5);
+  opacity: 0.86;
+  word-break: break-word;
 }
 #${CONFIRM_DIALOG_ID} .ha-cd-detail {
-  margin: 0 0 18px;
-  font-size: 13px;
-  line-height: 1.5;
-  opacity: 0.68;
+  margin: 6px 0 0;
+  font-size: calc(var(--ha-nd-body-size, 13.5px) - 1px);
+  line-height: var(--ha-nd-body-line, 1.5);
+  opacity: 0.62;
   word-break: break-word;
 }
 #${CONFIRM_DIALOG_ID} .ha-cd-actions {
@@ -705,38 +932,32 @@ body[data-agy-theme] #${CONFIRM_DIALOG_ID} {
   appearance: none;
   border: 0;
   outline: none;
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 9999px;
+  height: var(--ha-nd-btn-h, 30px);
+  min-width: 0;
+  padding: var(--ha-nd-btn-pad, 0 14px);
+  border-radius: var(--ha-nd-btn-radius, 9999px);
   font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: var(--ha-nd-btn-size, 13px);
+  font-weight: var(--ha-nd-btn-weight, 500);
   cursor: pointer;
-  background: color-mix(in srgb, currentColor 7%, transparent);
-  color: inherit;
-  transition: background 140ms ease, opacity 140ms ease;
+  background: var(--ha-nd-cancel-bg, color-mix(in srgb, currentColor 7%, transparent));
+  color: var(--ha-nd-cancel-color, inherit);
+  transition: background 140ms ease, filter 140ms ease, opacity 140ms ease;
 }
 #${CONFIRM_DIALOG_ID} .ha-cd-btn:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  filter: brightness(0.95);
 }
 #${CONFIRM_DIALOG_ID} .ha-cd-btn:focus-visible {
-  outline: 2px solid var(--ha-cd-fg);
+  outline: 2px solid var(--ha-nd-primary-bg, var(--ha-cd-primary-bg));
   outline-offset: 2px;
 }
 #${CONFIRM_DIALOG_ID} .ha-cd-btn-primary {
-  background: var(--ha-cd-fg);
-  color: var(--ha-cd-bg);
+  background: var(--ha-nd-primary-bg, var(--ha-cd-primary-bg));
+  color: var(--ha-nd-primary-color, #ffffff);
 }
 #${CONFIRM_DIALOG_ID} .ha-cd-btn-primary:hover {
-  opacity: 0.88;
-  background: var(--ha-cd-fg);
-}
-#${CONFIRM_DIALOG_ID} .ha-cd-btn-danger {
-  background: #dc2626;
-  color: #ffffff;
-}
-#${CONFIRM_DIALOG_ID} .ha-cd-btn-danger:hover {
-  background: #b91c1c;
+  background: var(--ha-nd-primary-bg, var(--ha-cd-primary-hover));
+  filter: brightness(0.92);
 }
 `;
 
@@ -749,31 +970,73 @@ export interface ConfirmDialogOptions {
   destructive?: boolean;
 }
 
+export interface AlertDialogOptions {
+  title: string;
+  message: string;
+  detail?: string;
+  okLabel: string;
+}
+
 let confirmationOpen = false;
 
 export async function confirmAccountAction(opts: ConfirmDialogOptions): Promise<boolean> {
   if (typeof document === 'undefined' || !document.body || confirmationOpen) return false;
   confirmationOpen = true;
   try {
-    const invoke = getIpc();
-    if (invoke) {
-      try {
-        const result = await invoke('gravmate:accounts-confirm', opts) as {
-          available?: boolean;
-          confirmed?: boolean;
-        } | null;
-        if (result?.available === true) return result.confirmed === true;
-      } catch {
-        // Older installations may not expose native confirmation.
-      }
-    }
-    return await showAccountConfirmationDialog(opts);
+    return await showAccountModalDialog({
+      title: opts.title,
+      message: opts.message,
+      detail: opts.detail,
+      confirmLabel: opts.confirmLabel,
+      cancelLabel: opts.cancelLabel,
+      focusCancel: Boolean(opts.destructive),
+    });
   } finally {
     confirmationOpen = false;
   }
 }
 
-function showAccountConfirmationDialog(opts: ConfirmDialogOptions): Promise<boolean> {
+export async function alertAccountMessage(opts: AlertDialogOptions): Promise<void> {
+  if (typeof document === 'undefined' || !document.body || confirmationOpen) return;
+  confirmationOpen = true;
+  try {
+    await showAccountModalDialog({
+      title: opts.title,
+      message: opts.message,
+      detail: opts.detail,
+      confirmLabel: opts.okLabel,
+    });
+  } finally {
+    confirmationOpen = false;
+  }
+}
+
+export function listenAccountSwitchErrors(
+  getTitle: () => string,
+  getOkLabel: () => string,
+): () => void {
+  const on = getIpcOn();
+  if (!on) return () => {};
+  return on('gravmate:accounts-switch-error', (arg1: unknown, arg2?: unknown) => {
+    const raw = (arg2 ?? arg1) as { message?: unknown } | null | undefined;
+    const message = typeof raw?.message === 'string' ? raw.message.trim() : '';
+    if (!message) return;
+    void alertAccountMessage({
+      title: getTitle(),
+      message,
+      okLabel: getOkLabel(),
+    });
+  });
+}
+
+function showAccountModalDialog(opts: {
+  title: string;
+  message: string;
+  detail?: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  focusCancel?: boolean;
+}): Promise<boolean> {
   if (!document.getElementById(CONFIRM_STYLE_ID)) {
     const style = document.createElement('style');
     style.id = CONFIRM_STYLE_ID;
@@ -782,62 +1045,115 @@ function showAccountConfirmationDialog(opts: ConfirmDialogOptions): Promise<bool
   }
   return new Promise<boolean>((resolve) => {
     let settled = false;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      }
+    };
     const finish = (val: boolean) => {
       if (settled) return;
       settled = true;
-      dialog.remove();
+      document.removeEventListener('keydown', handleKeyDown, true);
+      backdrop.style.pointerEvents = 'none';
+      backdrop.dataset.state = 'closing';
+      setTimeout(() => backdrop.remove(), 140);
       resolve(val);
     };
 
-    const dialog = document.createElement('dialog');
+    document.getElementById(CONFIRM_BACKDROP_ID)?.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.id = CONFIRM_BACKDROP_ID;
+    backdrop.setAttribute('data-ha-ignore', 'true');
+
+    const dialog = document.createElement('div');
     dialog.id = CONFIRM_DIALOG_ID;
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('data-ha-ignore', 'true');
+    nativeStyleSampler.applyDialogMetrics(dialog);
+
+    const header = document.createElement('div');
+    header.className = 'ha-cd-header';
 
     const title = document.createElement('h4');
     title.className = 'ha-cd-title';
-    title.textContent = opts.message || opts.title;
+    title.textContent = opts.title || opts.message;
 
-    const detail = document.createElement('p');
-    detail.className = 'ha-cd-detail';
-    detail.textContent = opts.detail || '';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ha-cd-close';
+    closeBtn.setAttribute('aria-label', opts.cancelLabel || opts.confirmLabel);
+    const closeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    closeSvg.setAttribute('width', '14');
+    closeSvg.setAttribute('height', '14');
+    closeSvg.setAttribute('viewBox', '0 0 14 14');
+    closeSvg.setAttribute('fill', 'none');
+    closeSvg.setAttribute('aria-hidden', 'true');
+    const closePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    closePath.setAttribute('d', 'M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5');
+    closePath.setAttribute('stroke', 'currentColor');
+    closePath.setAttribute('stroke-width', '1.35');
+    closePath.setAttribute('stroke-linecap', 'round');
+    closeSvg.appendChild(closePath);
+    closeBtn.appendChild(closeSvg);
+    closeBtn.addEventListener('click', () => finish(false));
+
+    header.append(title, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'ha-cd-body';
+    if (opts.message && opts.title && opts.message !== opts.title) {
+      const msgEl = document.createElement('p');
+      msgEl.className = 'ha-cd-message';
+      msgEl.textContent = opts.message;
+      body.appendChild(msgEl);
+    }
+    if (opts.detail) {
+      const detailEl = document.createElement('p');
+      detailEl.className = 'ha-cd-detail';
+      detailEl.textContent = opts.detail;
+      body.appendChild(detailEl);
+    }
 
     const actions = document.createElement('div');
     actions.className = 'ha-cd-actions';
 
-    const cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button';
-    cancelBtn.className = 'ha-cd-btn';
-    cancelBtn.textContent = opts.cancelLabel;
-    cancelBtn.addEventListener('click', () => finish(false));
+    let cancelBtn: HTMLButtonElement | null = null;
+    if (opts.cancelLabel) {
+      cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'ha-cd-btn';
+      cancelBtn.textContent = opts.cancelLabel;
+      cancelBtn.addEventListener('click', () => finish(false));
+      actions.appendChild(cancelBtn);
+    }
 
     const confirmBtn = document.createElement('button');
     confirmBtn.type = 'button';
-    confirmBtn.className = opts.destructive
-      ? 'ha-cd-btn ha-cd-btn-danger'
-      : 'ha-cd-btn ha-cd-btn-primary';
+    confirmBtn.className = 'ha-cd-btn ha-cd-btn-primary';
     confirmBtn.textContent = opts.confirmLabel;
     confirmBtn.addEventListener('click', () => finish(true));
+    actions.appendChild(confirmBtn);
 
-    actions.append(cancelBtn, confirmBtn);
-    dialog.append(title);
-    if (opts.detail) dialog.append(detail);
+    dialog.append(header);
+    if (body.childElementCount > 0) dialog.append(body);
     dialog.append(actions);
 
-    dialog.addEventListener('cancel', (e) => {
-      e.preventDefault();
-      finish(false);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) finish(false);
     });
-    dialog.addEventListener('close', () => finish(false));
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) finish(false);
-    });
+    document.addEventListener('keydown', handleKeyDown, true);
 
-    document.body.appendChild(dialog);
-    if (typeof dialog.showModal === 'function') {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute('open', '');
-    }
-    (opts.destructive ? cancelBtn : confirmBtn).focus();
+    backdrop.appendChild(dialog);
+    document.body.appendChild(backdrop);
+    requestAnimationFrame(() => {
+      if (!settled && backdrop.isConnected) {
+        backdrop.dataset.state = 'open';
+      }
+    });
+    (opts.focusCancel && cancelBtn ? cancelBtn : confirmBtn).focus();
   });
 }

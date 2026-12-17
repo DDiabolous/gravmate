@@ -339,6 +339,7 @@ private final class PanelWindow: NSWindow {
 private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private static let windowWidth: CGFloat = 360
     private static let releasesFallbackURL = URL(string: "https://github.com/DDiabolous/gravmate/releases")!
+    private static let clientUpdateCheckInterval: TimeInterval = 12 * 60 * 60
 
     private let helper = PatchHelper()
     private let workspace = NSWorkspace.shared
@@ -394,6 +395,8 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var availableClientUpdate: DesktopUpdate?
     private var clientUpdateCheckFailed = false
     private var clientStatusClearWork: DispatchWorkItem?
+    private var clientUpdateInitialWork: DispatchWorkItem?
+    private var clientUpdateTimer: Timer?
     private var permissionRequest: PermissionRequest?
     private var permissionTimer: Timer?
     private let resumeKey = "pendingPermissionInstall"
@@ -454,6 +457,17 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         timer.tolerance = 2
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+
+        let initialCheckWork = DispatchWorkItem { [weak self] in
+            self?.checkForUpdates(manual: false)
+        }
+        clientUpdateInitialWork = initialCheckWork
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: initialCheckWork)
+        let updateTimer = Timer(timeInterval: Self.clientUpdateCheckInterval, target: self,
+                                selector: #selector(runScheduledClientUpdateCheck), userInfo: nil, repeats: true)
+        updateTimer.tolerance = 300
+        RunLoop.main.add(updateTimer, forMode: .common)
+        self.clientUpdateTimer = updateTimer
 
         if !defaults.bool(forKey: "didLaunch") || CommandLine.arguments.contains("--show") {
             defaults.set(true, forKey: "didLaunch")
@@ -1217,7 +1231,16 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         ctaButton.isEnabled = hasApp && !locked && (primaryAction == .restartToApply || !payloadBusy)
 
         let guiding = permissionRequest != nil && permissionRequest?.phase != .checking
-        permissionDot.isHidden = !guiding
+        let hasClientUpdate = availableClientUpdate != nil
+        permissionDot.isHidden = !(guiding || hasClientUpdate)
+        permissionDot.layer?.backgroundColor = (guiding ? NSColor.systemOrange : NSColor.controlAccentColor).cgColor
+        if let button = statusItem.button {
+            if let update = availableClientUpdate {
+                button.toolTip = "GravMate · 发现新版本 v\(update.latestVersion)"
+            } else {
+                button.toolTip = "GravMate"
+            }
+        }
         if let request = permissionRequest {
             if guiding {
                 updatePermissionGuide(request)
@@ -1303,6 +1326,9 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         // Minimal flat menu (common actions and toggles only, no submenus or status/update clutter)
         menu.removeAllItems()
         addMenuItem(guiding ? "查看授权步骤" : "打开主界面", action: #selector(showWindow))
+        if let update = availableClientUpdate {
+            addMenuItem("更新 GravMate v\(update.latestVersion) · 前往下载", action: #selector(openClientUpdateRelease))
+        }
         menu.addItem(.separator())
         if guiding {
             addMenuItem(cancelPermissionButton.title, action: #selector(cancelPermission))
@@ -1967,42 +1993,72 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         checkForUpdates()
     }
 
+    @objc private func openClientUpdateRelease() {
+        if let update = availableClientUpdate {
+            _ = workspace.open(update.releaseUrl)
+        }
+    }
+
+    @objc private func runScheduledClientUpdateCheck() {
+        checkForUpdates(manual: false)
+    }
+
     @objc private func checkForUpdates() {
+        checkForUpdates(manual: true)
+    }
+
+    private func checkForUpdates(manual: Bool) {
         guard !checkingClientUpdate else { return }
         checkingClientUpdate = true
-        availableClientUpdate = nil
-        clientUpdateCheckFailed = false
-        clientStatusClearWork?.cancel()
-        clientStatusClearWork = nil
-        setClientStatus("正在检查…", tone: .info)
-        updateControls()
+        if manual {
+            availableClientUpdate = nil
+            clientUpdateCheckFailed = false
+            clientStatusClearWork?.cancel()
+            clientStatusClearWork = nil
+            setClientStatus("正在检查…", tone: .info)
+            updateControls()
+        }
         helper.checkUpdate { [weak self] result in
             guard let self else { return }
             self.checkingClientUpdate = false
             switch result {
             case .success(let update) where update.updateAvailable:
                 self.availableClientUpdate = update
+                self.clientUpdateCheckFailed = false
+                self.clientStatusClearWork?.cancel()
+                self.clientStatusClearWork = nil
                 self.setClientStatus("发现 \(update.latestVersion)", tone: .warning)
                 self.updateControls()
-                let alert = NSAlert()
-                alert.messageText = "发现 GravMate 客户端 \(update.latestVersion)"
-                alert.informativeText = "是否前往下载页面获取最新客户端？"
-                alert.addButton(withTitle: "前往下载")
-                alert.addButton(withTitle: "稍后")
-                if alert.runModal() == .alertFirstButtonReturn {
-                    _ = self.workspace.open(update.releaseUrl)
+                if manual {
+                    let alert = NSAlert()
+                    alert.messageText = "发现 GravMate 客户端 \(update.latestVersion)"
+                    alert.informativeText = "是否前往下载页面获取最新客户端？"
+                    alert.addButton(withTitle: "前往下载")
+                    alert.addButton(withTitle: "稍后")
+                    if alert.runModal() == .alertFirstButtonReturn {
+                        _ = self.workspace.open(update.releaseUrl)
+                    }
                 }
                 return
             case .success:
-                self.setClientStatus("已是最新", tone: .info)
-                self.scheduleClientStatusClear(after: 6)
+                if manual {
+                    self.setClientStatus("已是最新", tone: .info)
+                    self.scheduleClientStatusClear(after: 6)
+                    self.updateControls()
+                } else if self.availableClientUpdate != nil {
+                    self.availableClientUpdate = nil
+                    self.setClientStatus("", tone: .info)
+                    self.updateControls()
+                }
             case .failure(let error):
-                self.clientUpdateCheckFailed = true
-                self.setClientStatus("检查失败", tone: .error)
-                self.clientStatusLabel.toolTip = error.localizedDescription
-                self.scheduleClientStatusClear(after: 12)
+                if manual {
+                    self.clientUpdateCheckFailed = true
+                    self.setClientStatus("检查失败", tone: .error)
+                    self.clientStatusLabel.toolTip = error.localizedDescription
+                    self.scheduleClientStatusClear(after: 12)
+                    self.updateControls()
+                }
             }
-            self.updateControls()
         }
     }
 

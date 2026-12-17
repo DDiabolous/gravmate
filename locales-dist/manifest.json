@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
-  "version": "1.2.1",
-  "generatedAt": "2026-12-17T02:02:03.682Z",
+  "version": "1.2.2",
+  "generatedAt": "2026-12-17T10:38:29.252Z",
   "locales": {
     "zh-CN": {
-      "sha256": "1a7c4d12183ee4587c1bbefeed670f08eee7d43aa4275da1ca5ea26a032272b9",
+      "sha256": "ac9ad4202631590f9bf0c1977dab58645d3d26f49ce6567659d92201eb4d11b5",
       "file": "zh-CN.json"
     },
     "zh-TW": {
-      "sha256": "0d13202b32fc9bfe46ffa8b55c8f8b03ed360d55b4b1b689bc1f4425bb8ce68b",
+      "sha256": "169df8783b1cc4347b64f54858c1a3b0163225b71063c68cfe2537b96682c9d5",
       "file": "zh-TW.json"
     },
     "ja-JP": {
-      "sha256": "67a219066348617bcc6a73a77b3e0aff24644d66549e76716bc6261b070d6662",
+      "sha256": "913c31c37ba1a111724cb084f721fb5416c36e0b696162a2b8b2d3672375df51",
       "file": "ja-JP.json"
     },
     "ko-KR": {
-      "sha256": "c1c9ade217e584ed4457a96390f09995c05fe80002688490455126b2dfd9f813",
+      "sha256": "64145287f83d3eea558f4027a2e745331cebb5aad6dda401e528036f1db516fe",
       "file": "ko-KR.json"
     }
   },
   "menuLabels": {
-    "sha256": "a53877cf4929ef340d5e4ce08aa7f0c096669544c626e76ced151209489d7827",
+    "sha256": "1e1c79149aea07a9cb192acffa566ab869a0fef9cce907d588a83aeec291e68d",
     "file": "menu-labels.json"
   }
 }

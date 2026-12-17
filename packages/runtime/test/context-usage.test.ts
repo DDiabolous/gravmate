@@ -74,6 +74,8 @@ describe('formatTokenCount & plugin-ui locale dictionary', () => {
     );
     assert.equal(formatCompactCountdown(parseResetDurationMs('Resets in 5d 21h') ?? 0), '5d 21h');
     assert.equal(shortenPlanName('Google AI Pro'), 'Pro');
+    assert.equal(shortenPlanName('Antigravity Starter Quota'), '');
+    assert.equal(shortenPlanName('Free'), '');
 
     // Settings -> Models exact layout ("每周剩余配额", "5 小时剩余配额", standalone "59%")
     const settingsGroups = parseQuotaLines([
