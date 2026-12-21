@@ -496,6 +496,10 @@ export function toggleNativeDropdownMenu(
   menu.setAttribute('data-placement', openUpward ? 'top' : 'bottom');
   if (alignRight) menu.setAttribute('data-align', 'right');
 
+  const selected = items.find(item => item.getAttribute('aria-selected') === 'true');
+  if (selected && menu.scrollHeight > menu.clientHeight) {
+    menu.scrollTop = selected.offsetTop - (menu.clientHeight - selected.offsetHeight) / 2;
+  }
   trigger.setAttribute('aria-expanded', 'true');
   activeMenuEl = menu;
   activeTriggerEl = trigger;

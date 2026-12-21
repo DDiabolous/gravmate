@@ -30,6 +30,7 @@ import { brotliCompressSync } from 'node:zlib';
 import esbuild from 'esbuild';
 import { PAYLOAD_PUBLIC_KEYS, verifyManifest } from '../packages/cli/src/payload-crypto.ts';
 import { buildMainProcessAccountIpcSnippet } from '../packages/cli/src/account-switch-ipc.ts';
+import { buildLocalePreferenceIpcSnippet } from '../packages/cli/src/locale-hot-update-ipc.ts';
 import { buildMainProcessAppearanceIpcSnippet } from '../packages/cli/src/appearance-ipc.ts';
 import { buildMainProcessUsageIpcSnippet } from '../packages/cli/src/session-usage-ipc.ts';
 import {
@@ -112,7 +113,8 @@ async function main() {
     proxy: '/* proxy optimization removed */\n',
     account: buildMainProcessAccountIpcSnippet(),
     usage: buildMainProcessUsageIpcSnippet(),
-    appearance: buildMainProcessAppearanceIpcSnippet(true),
+    // Existing loaders have a fixed module list. Ship the language setting with appearance.
+    appearance: buildMainProcessAppearanceIpcSnippet(true) + buildLocalePreferenceIpcSnippet(),
   };
   fs.mkdirSync(path.join(outDir, 'main'));
   for (const [name, source] of Object.entries(mainModules)) {

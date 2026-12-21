@@ -15,9 +15,9 @@ export interface LocaleBundle {
 }
 
 export interface RuntimeConfig {
-  /** True when a non-English locale is active. Derived from locale. */
+  /** Whether the supplemental DOM translator is enabled. */
   enabled: boolean;
-  /** Active locale id: zh-CN | zh-TW | en | ja-JP | ko-KR. */
+  /** Active interface locale, including host-only languages. */
   locale: string;
   debug: boolean;
 }

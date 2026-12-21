@@ -1,3 +1,4 @@
+import { nativeAnchors } from '../i18n/native-catalog.ts';
 import { SETTINGS_DIALOG_SELECTOR, touchesDialog } from './settings-dialog.ts';
 import { getLocaleBundle } from '../locales/index.ts';
 import { formatPluginText, resolvePluginLocale, type PluginUiKey } from '../locales/plugin-ui.ts';
@@ -36,7 +37,7 @@ const LAYOUT_GAP_VAR = '--ha-usage-layout-gap';
 
 /** Anchor texts for the current locale, so the panel mounts under any translated UI. */
 function withLocaleTexts(config: RuntimeConfig, keys: readonly string[]): Set<string> {
-  const texts = new Set(keys);
+  const texts = nativeAnchors(keys);
   const bundle = getLocaleBundle(config.locale);
   if (bundle) {
     for (const key of keys) {

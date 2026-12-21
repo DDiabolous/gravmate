@@ -18,7 +18,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A86BFF.svg" alt="License: Apache 2.0" /></a>
     <a href="https://github.com/DDiabolous/gravmate/releases"><img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-6D7BFF" alt="支持平台" /></a>
     <a href="#核心功能"><img src="https://img.shields.io/badge/Antigravity-2.0%2B-EC6AC8" alt="Antigravity 2.0+" /></a>
-    <a href="#核心功能"><img src="https://img.shields.io/badge/Locales-zh--CN%20%7C%20zh--TW%20%7C%20en%20%7C%20ja%20%7C%20ko-F5B951" alt="支持语言" /></a>
+    <a href="#核心功能"><img src="https://img.shields.io/badge/Locales-30-F5B951" alt="支持语言" /></a>
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933" alt="Node.js 22+" /></a>
   </p>
 
@@ -66,7 +66,7 @@
     <td align="center" width="50%">
       <img src="docs/images/appearance-settings.png" alt="深色模式外观与宠物伴侣设置面板" width="410" />
       <br />
-      <sub><strong>外观与宠物伴侣设置</strong><br />原生像素级对齐控件、5 种语言与词典热更新、5 套双色主题与宠物模式</sub>
+      <sub><strong>外观与宠物伴侣设置</strong><br />原生像素级对齐控件、30 种语言与词典热更新、5 套双色主题与宠物模式</sub>
     </td>
   </tr>
   <tr>
@@ -87,9 +87,11 @@
 
 ## 核心功能
 
-### 五种界面语言与词典热更新
+### 界面语言与词典热更新
 
-在 **设置 → 外观** 即时切换简体中文、繁體中文、English、日本語和 한국어。侧边栏、对话区、设置、模型选择和任务步骤会随之更新。桌面原生菜单、更新提示和退出确认等弹窗使用应用补丁时指定的语言，修改后重新应用补丁即可。
+在 **设置 → 外观** 选择界面语言。Antigravity 2.42.0 提供 30 种语言。2.41.3 自带 15 种语言，另有测试用伪语言 `en-XA`。切换后会刷新当前窗口，其他窗口下次加载时生效。
+
+GravMate 插件界面支持简体中文、繁體中文、English、日本語和 한국어。中日韩文提供术语优化与漏译补充。其余语言仅使用官方词典，插件界面使用英文。没有原生词典的版本仍提供原有五种选项。
 
 应用启动时会在后台自动检查最新远程词典包并缓存至 `~/.gravmate/locales/`，无需重新应用补丁即可即时生效。
 

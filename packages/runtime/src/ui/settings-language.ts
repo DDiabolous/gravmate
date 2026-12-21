@@ -1,3 +1,4 @@
+import { ADDED_IN_242, NATIVE_ONLY } from '../locales/options.ts';
 import { SELECTABLE_LOCALES } from '../locales/index.ts';
 import { formatPluginText } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
@@ -76,6 +77,13 @@ export class SettingsLanguageInjector {
     if (existing) {
       this.updateRow(existing);
     }
+  }
+
+  showSaveError(): void {
+    const hint = document.querySelector<HTMLElement>(`#${ROW_ID} .ha-lang-hint`);
+    if (!hint) return;
+    hint.hidden = false;
+    hint.textContent = formatPluginText(this.config, 'language.saveFailed');
   }
 
   private scheduleCheck(): void {
@@ -161,14 +169,28 @@ export class SettingsLanguageInjector {
 
     trigger.addEventListener('click', (event) => {
       event.stopPropagation();
+      const [major, minor] = (document.documentElement.dataset.gravmateHostVersion ?? '').split('.').map(Number);
+      const expanded = (major ?? 0) > 2 || (major === 2 && (minor ?? 0) >= 42);
       toggleNativeDropdownMenu(trigger, {
-        options: SELECTABLE_LOCALES.map(({ locale, label }) => ({ value: locale, label })),
+        options: SELECTABLE_LOCALES.filter(({ locale }) => {
+          if (!Object.hasOwn(NATIVE_ONLY, locale)) return true;
+          if (!document.documentElement.dataset.gravmateCatalog) return false;
+          return expanded ? locale !== 'en-XA' : !Object.hasOwn(ADDED_IN_242, locale);
+        }).map(({ locale, label }) => ({ value: locale, label })),
         activeValue: this.config.locale,
         onSelect: (locale) => this.callbacks.onSelectLocale(locale),
       });
     });
 
-    row.append(labelEl, trigger);
+    const description = document.createElement('div');
+    const hint = document.createElement('div');
+    hint.className = 'ha-lang-hint';
+    hint.setAttribute('role', 'status');
+    hint.style.cssText = 'font-size:12px;opacity:.7;line-height:1.4';
+    hint.hidden = !document.documentElement.dataset.gravmateCatalog;
+    hint.textContent = formatPluginText(this.config, 'language.reload');
+    description.append(labelEl, hint);
+    row.append(description, trigger);
     this.updateRow(row);
 
     target.card.insertBefore(row, target.firstRow);

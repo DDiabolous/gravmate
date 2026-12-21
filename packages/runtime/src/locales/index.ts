@@ -1,3 +1,5 @@
+import { nativeOnlyLocale } from './options.ts';
+export { SELECTABLE_LOCALES, type LocaleOption } from './options.ts';
 import type { LocaleBundle } from '../types.ts';
 import { jaJP } from './ja-JP/index.ts';
 import { koKR } from './ko-KR/index.ts';
@@ -14,19 +16,6 @@ export const LOCALE_BUNDLES: Record<string, LocaleBundle> = {
   'ko-KR': koKR,
 };
 
-export interface LocaleOption {
-  locale: string;
-  label: string;
-}
-
-export const SELECTABLE_LOCALES: readonly LocaleOption[] = [
-  { locale: 'zh-CN', label: '简体中文' },
-  { locale: 'zh-TW', label: '繁體中文' },
-  { locale: EN_LOCALE, label: 'English' },
-  { locale: 'ja-JP', label: '日本語' },
-  { locale: 'ko-KR', label: '한국어' },
-];
-
 export function normalizeLocale(value: unknown): string {
   if (typeof value !== 'string') return DEFAULT_LOCALE;
   const trimmed = value.trim();
@@ -35,6 +24,8 @@ export function normalizeLocale(value: unknown): string {
   if (exact) return exact;
 
   const lower = trimmed.toLowerCase();
+  const native = nativeOnlyLocale(lower);
+  if (native) return native;
   if (lower === 'en' || lower.startsWith('en-')) return EN_LOCALE;
   if (lower.startsWith('zh')) {
     return lower.includes('tw') || lower.includes('hk') || lower.includes('hant') ? 'zh-TW' : 'zh-CN';
@@ -73,11 +64,11 @@ export function applyDynamicLocaleBundle(locale: string, remoteBundle: LocaleBun
   return merged;
 }
 
-/** Always returns a usable bundle; English uses an empty one so the engine can stay hot-swappable. */
+/** Always returns a usable bundle; locales without supplemental translations use an empty one so the engine can stay hot-swappable. */
 export function getMatcherBundle(locale: string): LocaleBundle {
-  return getLocaleBundle(locale) ?? { locale: EN_LOCALE, exact: {}, patterns: [] };
+  return getLocaleBundle(locale) ?? { locale: normalizeLocale(locale), exact: {}, patterns: [] };
 }
 
 export function isLocalizationEnabled(locale: string): boolean {
-  return normalizeLocale(locale) !== EN_LOCALE;
+  return getLocaleBundle(locale) !== null;
 }

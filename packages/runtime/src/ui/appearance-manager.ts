@@ -382,6 +382,7 @@ export interface AppearancePreferences {
 }
 
 const STORAGE_KEY = 'gravmate:appearance:v1';
+const RELOAD_THEME_KEY = 'gravmate:locale-reload-theme';
 const STYLE_ID = 'ha-appearance-theme-style';
 const COMPOSER_DECO_ID = 'ha-composer-deco';
 const PREVIEW_ID = 'ha-splash-preview-overlay';
@@ -1709,6 +1710,7 @@ export class AppearanceManager {
   private petNoticeListeners = new Set<
     (notice: { text: string; durationMs: number; wave?: boolean; onClick?: () => void }) => void
   >();
+  private reloadDark: boolean | undefined;
   private schemeObserver: MutationObserver | null = null;
   private composerObserver: MutationObserver | null = null;
   private composerResizeObserver: ResizeObserver | null = null;
@@ -1727,11 +1729,59 @@ export class AppearanceManager {
     this.prefs = this.loadLocalPrefs();
   }
 
+  prepareLocaleReload(): void {
+    try {
+      sessionStorage.setItem(RELOAD_THEME_KEY, JSON.stringify({
+        id: this.prefs.activeThemeId,
+        dark: document.documentElement.dataset.haColorScheme === 'dark',
+        at: Date.now(),
+      }));
+    } catch {
+      // Storage may be unavailable. Normal startup still applies preferences.
+    }
+  }
+
+  restoreLocaleTheme(): void {
+    let dark: boolean;
+    try {
+      const raw = sessionStorage.getItem(RELOAD_THEME_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(RELOAD_THEME_KEY);
+      const previous = JSON.parse(raw);
+      if (previous.id !== this.prefs.activeThemeId || typeof previous.dark !== 'boolean' ||
+          !Number.isFinite(previous.at) || Date.now() - previous.at > 30000) return;
+      dark = previous.dark;
+      this.reloadDark = dark;
+    } catch {
+      return;
+    }
+    if (this.prefs.activeThemeId === 'default') return;
+    // Preload can run before <html> exists. Paint as soon as the parser
+    // creates the body, without waiting for deferred scripts or catalog IPC.
+    const paint = () => {
+      if (!document.head || !document.body) return false;
+      this.ensureStyle();
+      this.applyToDom(dark);
+      return true;
+    };
+    if (!paint()) {
+      const observer = new MutationObserver(() => {
+        if (document.body && document.head) {
+          observer.disconnect();
+          paint();
+        }
+      });
+      observer.observe(document, { childList: true, subtree: true });
+      document.addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true });
+    }
+  }
+
   start(): void {
     this.ensureStyle();
     this.ensureBackdrop();
     this.ensureComposerDeco();
     this.applyToDom();
+    this.watchThemeLayers();
     this.watchColorScheme();
     this.watchComposerDeco();
     this.watchMainProcessPrefs();
@@ -2522,9 +2572,53 @@ export class AppearanceManager {
     }
   }
 
+  // A locale reload does not change the chosen scheme. A temporary dark boot
+  // surface would otherwise select screen blending on a white settings panel.
+  private currentScheme(): boolean {
+    if (this.reloadDark !== undefined) {
+      if (!document.documentElement.matches('.dark,.light,[data-theme="dark"],[data-theme="light"]')) {
+        return this.reloadDark;
+      }
+      this.reloadDark = undefined;
+    }
+    return detectDarkMode();
+  }
+
+  private watchThemeLayers(): void {
+    const root = document.documentElement;
+    const sessionReload = this.reloadDark !== undefined;
+    const repair = () => {
+      if (!document.body || !document.head) return;
+      const missing = !document.getElementById(STYLE_ID) || !document.getElementById(BACKDROP_ID);
+      if (missing) this.ensureStyle();
+      if (missing || !root.hasAttribute('data-ha-theme') ||
+          root.dataset.haColorScheme !== (this.currentScheme() ? 'dark' : 'light')) {
+        this.applyToDom();
+      }
+    };
+    // Only watch direct children. React portals and stylesheet replacement
+    // should not require a click, or an observer on the entire conversation.
+    const layers = new MutationObserver(records => {
+      if (records.some(record => record.removedNodes.length || record.type === 'attributes')) repair();
+    });
+    layers.observe(document.head, { childList: true });
+    layers.observe(document.body, { childList: true });
+    layers.observe(root, { attributes: true, attributeFilter: ['data-ha-theme', 'data-ha-color-scheme'] });
+    if (sessionReload) {
+      // Recheck after deferred styles and the restored settings portal settle.
+      const settle = () => {
+        this.reloadDark = undefined;
+        repair();
+      };
+      window.addEventListener('load', repair, { once: true });
+      window.setTimeout(repair, 350);
+      window.setTimeout(settle, 1200);
+    }
+  }
+
   private watchColorScheme(): void {
     const syncScheme = () => {
-      const dark = detectDarkMode();
+      const dark = this.currentScheme();
       const next = dark ? 'dark' : 'light';
       if (document.documentElement.getAttribute('data-ha-color-scheme') !== next) {
         document.documentElement.setAttribute('data-ha-color-scheme', next);
@@ -2840,7 +2934,7 @@ export class AppearanceManager {
       this.themedComposerEl?.removeAttribute('data-ha-composer-themed');
       this.themedComposerEl = composer;
     }
-    composer.setAttribute('data-ha-composer-themed', 'true');
+    if (composer.dataset.haComposerThemed !== 'true') composer.setAttribute('data-ha-composer-themed', 'true');
 
     const found = this.findComposerSendButton(composer, composerRect);
     if (!found) {
@@ -2857,9 +2951,9 @@ export class AppearanceManager {
       this.themedSendBtnEl.removeAttribute('data-ha-send-arrow');
     }
     this.themedSendBtnEl = found.btn;
-    found.btn.setAttribute('data-ha-send-btn', 'true');
+    if (found.btn.dataset.haSendBtn !== 'true') found.btn.setAttribute('data-ha-send-btn', 'true');
     if (found.isArrow) {
-      found.btn.setAttribute('data-ha-send-arrow', 'true');
+      if (found.btn.dataset.haSendArrow !== 'true') found.btn.setAttribute('data-ha-send-arrow', 'true');
     } else {
       found.btn.removeAttribute('data-ha-send-arrow');
     }
@@ -2878,6 +2972,8 @@ export class AppearanceManager {
     const floatingComposer = findFloatingComposer();
     const composer = floatingComposer ?? this.findComposerContainer();
     if (!composer) {
+      this.observedComposerEl = null;
+      this.composerResizeObserver?.disconnect();
       deco.classList.remove('ha-cd-visible');
       this.clearComposerTheming();
       this.lastComposerDecoKey = '';
@@ -2985,11 +3081,21 @@ export class AppearanceManager {
           if (node instanceof Element && node.isConnected) this.hideSeasonalSnowToggle(node);
         }
       }
-      if (records.some(({ type, target }) =>
-        type === 'childList' || (target instanceof Element && target.matches(FLOATING_COMPOSER_PRESENCE_SELECTOR))
-      )) {
-        onBurst();
-      }
+      // Streaming tasks replace text nodes continually. Only editor changes
+      // need an animation burst. ResizeObserver handles ancestor resizing.
+      const composer = this.observedComposerEl;
+      if (records.some(record => {
+        const target = record.target;
+        if (record.type === 'attributes') {
+          return target instanceof Element && target.matches(FLOATING_COMPOSER_PRESENCE_SELECTOR);
+        }
+        if (composer && (!composer.isConnected || composer.contains(target))) return true;
+        const selector = '[contenteditable="true"], textarea, [data-testid="aux-pane-floating-composer"]';
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) return true;
+        }
+        return false;
+      })) onBurst();
     });
     this.composerObserver.observe(document.body, {
       childList: true,
@@ -3015,10 +3121,10 @@ export class AppearanceManager {
     this.hideSeasonalSnowToggle(document.body);
   }
 
-  private applyToDom(): void {
+  private applyToDom(initialDark?: boolean): void {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
-    const isDark = detectDarkMode();
+    const isDark = initialDark ?? this.currentScheme();
     root.setAttribute('data-ha-color-scheme', isDark ? 'dark' : 'light');
 
     const id = this.prefs.activeThemeId;

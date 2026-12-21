@@ -224,7 +224,9 @@ export class ModelSelectorEnhancer {
     if (this.syncTimer !== null) return;
     this.syncTimer = setTimeout(() => {
       this.syncTimer = null;
-      this.runSafely(() => this.syncDom());
+      // Mount/removal is handled synchronously by the observer. A toolbar
+      // update must not search the entire conversation for a closed panel.
+      this.runSafely(() => this.syncDom(this.mountedPanel?.isConnected ? this.mountedPanel : null));
     }, SYNC_DEBOUNCE_MS);
   }
 

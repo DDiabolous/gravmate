@@ -18,7 +18,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A86BFF.svg" alt="License: Apache 2.0" /></a>
     <a href="https://github.com/DDiabolous/gravmate/releases"><img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-6D7BFF" alt="Platforms" /></a>
     <a href="#key-features"><img src="https://img.shields.io/badge/Antigravity-2.0%2B-EC6AC8" alt="Antigravity 2.0+" /></a>
-    <a href="#key-features"><img src="https://img.shields.io/badge/Locales-zh--CN%20%7C%20zh--TW%20%7C%20en%20%7C%20ja%20%7C%20ko-F5B951" alt="Supported Locales" /></a>
+    <a href="#key-features"><img src="https://img.shields.io/badge/Locales-30-F5B951" alt="Supported Locales" /></a>
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933" alt="Node.js 22+" /></a>
   </p>
 
@@ -66,7 +66,7 @@
     <td align="center" width="50%">
       <img src="docs/images/appearance-settings.png" alt="Dark Mode Settings Appearance and Pet Companion Controls" width="410" />
       <br />
-      <sub><strong>Appearance &amp; Pet Settings</strong><br />Native-matched controls, live 5-locale switching &amp; hot-updated dictionaries, 5 Light/Dark themes &amp; pet modes</sub>
+      <sub><strong>Appearance &amp; Pet Settings</strong><br />Native-matched controls, 30 interface languages &amp; hot-updated dictionaries, 5 Light/Dark themes &amp; pet modes</sub>
     </td>
   </tr>
   <tr>
@@ -87,9 +87,11 @@
 
 ## Key Features
 
-### Five interface languages & dictionary hot-updates
+### Interface languages & dictionary hot-updates
 
-Switch live between Simplified Chinese, Traditional Chinese, English, Japanese, and Korean in **Settings → Appearance**. The sidebar, chat, settings, model picker, and task steps update in place. Native desktop menus and dialogs use the language selected when applying the patch. Reapply the patch to change their language.
+Choose a language under **Settings → Appearance**. Antigravity 2.42.0 provides 30 languages. Version 2.41.3 includes 15 languages and the test pseudo-locale `en-XA`. Changing languages reloads the current window. Other windows pick it up on their next load.
+
+GravMate controls support Simplified Chinese, Traditional Chinese, English, Japanese, and Korean. Chinese, Japanese, and Korean include supplemental translations. Other languages use the official catalog with English plugin controls. Versions without native catalogs retain the original five options.
 
 On startup, GravMate automatically checks for newer remote locale bundles in the background and caches them under `~/.gravmate/locales/`, applying updated translations without requiring a re-patch.
 

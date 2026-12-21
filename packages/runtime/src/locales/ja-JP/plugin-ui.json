@@ -1,4 +1,6 @@
 {
+  "language.reload": "言語を変更するとウィンドウが再読み込みされます。先に下書きを保存してください。",
+  "language.saveFailed": "言語設定を保存できませんでした。もう一度お試しください。",
   "language.label": "言語",
   "language.ariaLabel": "インターフェースの言語",
   "context.title": "コンテキスト ウィンドウ",

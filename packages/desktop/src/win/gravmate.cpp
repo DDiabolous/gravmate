@@ -1337,7 +1337,7 @@ void ShowTrayMenu(POINT point) {
   AppendMenuW(menu, MF_STRING, IDM_OPEN_PANEL, L"打开主界面");
   SetMenuDefaultItem(menu, IDM_OPEN_PANEL, FALSE);
   if (!g.availableClientUrl.empty() && !g.availableClientVersion.empty()) {
-    std::wstring updateTitle = L"更新 GravMate v" + g.availableClientVersion + L" · 前往下载";
+    std::wstring updateTitle = L"更新 GravMate v" + g.availableClientVersion;
     AppendMenuW(menu, MF_STRING, IDM_OPEN_CLIENT_UPDATE, updateTitle.c_str());
   }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

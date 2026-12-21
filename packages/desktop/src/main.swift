@@ -1327,7 +1327,7 @@ private final class Manager: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         menu.removeAllItems()
         addMenuItem(guiding ? "查看授权步骤" : "打开主界面", action: #selector(showWindow))
         if let update = availableClientUpdate {
-            addMenuItem("更新 GravMate v\(update.latestVersion) · 前往下载", action: #selector(openClientUpdateRelease))
+            addMenuItem("更新 GravMate v\(update.latestVersion)", action: #selector(openClientUpdateRelease))
         }
         menu.addItem(.separator())
         if guiding {

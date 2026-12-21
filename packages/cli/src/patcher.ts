@@ -110,7 +110,9 @@ function applyPatchLocked(options: PatchOptions): {
 
   // The runtime is no longer embedded in app.asar. Refresh the baseline payload that the
   // main-process Loader falls back to (cloud updates are layered on top of it at runtime).
-  const baseline = installBaseline(options.runtimeSourcePath);
+  const baseline = installBaseline(options.runtimeSourcePath, {
+    clientVersion: options.patchVersion || cliPackage.version, antigravityVersion: loc.version,
+  });
   const loaderOptions = {
     antigravityVersion: loc.version,
     baselineManifestSha256: baseline.manifestSha256,

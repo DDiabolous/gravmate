@@ -1,3 +1,4 @@
+import { SELECTABLE_LOCALES } from '../../runtime/src/locales/options.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -48,6 +49,116 @@ function readBuiltinLocaleMeta(): BuiltinLocaleManifestMeta {
   };
 }
 
+const localeFileHelpers = `
+    function getGravMateHome() {
+      return process.env.GRAVMATE_HOME_DIR || pathMod.join(osMod.homedir(), '.gravmate');
+    }
+
+    function readJsonSafe(filePath) {
+      try {
+        if (!fsMod.existsSync(filePath)) return null;
+        return JSON.parse(fsMod.readFileSync(filePath, 'utf8'));
+      } catch {
+        return null;
+      }
+    }
+
+    function writeFileAtomic(filePath, content) {
+      const dir = pathMod.dirname(filePath);
+      fsMod.mkdirSync(dir, { recursive: true });
+      const tmp = filePath + '.tmp.' + process.pid + '.' + Date.now();
+      fsMod.writeFileSync(tmp, content, 'utf8');
+      fsMod.renameSync(tmp, filePath);
+    }
+
+`;
+
+// Older shells register preferences in app.asar before loading the signed
+// appearance module. Replace only GravMate's three preference endpoints when
+// that shell's locale list differs from the one bundled with the renderer.
+export function buildLocalePreferenceIpcSnippet(): string {
+  return `
+;(function installLocalePreferences() {
+    const electronMod = require('electron');
+    const fsMod = require('node:fs');
+    const osMod = require('node:os');
+    const pathMod = require('node:path');
+    const ipc = electronMod.ipcMain;
+    const VALID_PREF_LOCALES = new Set(${JSON.stringify(SELECTABLE_LOCALES.map(option => option.locale))});
+    const version = [...VALID_PREF_LOCALES].join(',');
+    if (globalThis.__GRAVMATE_PREF_LOCALES__ === version) return;
+    ${localeFileHelpers}
+    const VALID_MENU_LOCALES = new Set(['en', 'zh-CN', 'zh-TW', 'ja-JP', 'ko-KR']);
+    function getLocalePrefPath() {
+      return pathMod.join(getGravMateHome(), 'locale-pref.json');
+    }
+
+    function readLocalePref() {
+      const data = readJsonSafe(getLocalePrefPath());
+      const locale = data && typeof data.locale === 'string' ? data.locale.trim() : '';
+      return VALID_PREF_LOCALES.has(locale) ? locale : null;
+    }
+
+    globalThis.__GRAVMATE_READ_LOCALE__ = readLocalePref;
+
+    function writeLocalePref(locale) {
+      if (typeof locale !== 'string' || !VALID_PREF_LOCALES.has(locale)) return false;
+      try {
+        writeFileAtomic(
+          getLocalePrefPath(),
+          JSON.stringify({ locale, updatedAt: new Date().toISOString() }, null, 2) + '\\n',
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    ipc.removeHandler?.('gravmate:get-locale-pref');
+    ipc.removeHandler?.('gravmate:set-locale-pref');
+    ipc.removeAllListeners?.('gravmate:get-locale-pref-sync');
+    if (typeof electronMod.ipcMain.on === 'function') {
+      electronMod.ipcMain.on('gravmate:get-locale-pref-sync', (event) => {
+        event.returnValue = readLocalePref();
+      });
+    }
+
+    electronMod.ipcMain.handle('gravmate:get-locale-pref', () => {
+      return readLocalePref();
+    });
+
+    electronMod.ipcMain.handle('gravmate:set-locale-pref', (event, locale) => {
+      const clean = typeof locale === 'string' ? locale.trim() : '';
+      if (!VALID_PREF_LOCALES.has(clean)) return { ok: false };
+      const ok = writeLocalePref(clean);
+      if (ok) {
+        try {
+          if (typeof globalThis.__GRAVMATE_REFRESH_MENU__ === 'function') {
+            globalThis.__GRAVMATE_REFRESH_MENU__(VALID_MENU_LOCALES.has(clean) ? clean : 'en');
+          }
+        } catch {
+          // ignore menu refresh errors
+        }
+      }
+      if (ok && electronMod.BrowserWindow && typeof electronMod.BrowserWindow.getAllWindows === 'function') {
+        for (const win of electronMod.BrowserWindow.getAllWindows()) {
+          try {
+            if (win && win.webContents && !win.webContents.isDestroyed() && win.webContents !== event.sender) {
+              win.webContents.send('gravmate:locale-pref-changed', { locale: clean });
+            }
+          } catch {
+            // ignore closed window
+          }
+        }
+      }
+      return { ok, locale: clean };
+    });
+
+    globalThis.__GRAVMATE_PREF_LOCALES__ = version;
+})();
+`;
+}
+
 /**
  * Main-process IPC & background hot-updater for GravMate locale bundles and native menu labels.
  * Checks GitHub/jsDelivr for newer `locales-dist/manifest.json`, caches updates in
@@ -70,7 +181,6 @@ export function buildMainProcessLocaleHotUpdateIpcSnippet(unifiedPayload = false
 
     const BUILTIN_META = ${JSON.stringify(builtinMeta)};
     const VALID_LOCALES = new Set(['zh-CN', 'zh-TW', 'ja-JP', 'ko-KR']);
-    const VALID_PREF_LOCALES = new Set(['en', 'zh-CN', 'zh-TW', 'ja-JP', 'ko-KR']);
     const DEFAULT_BASE_URLS = [
       'https://cdn.jsdelivr.net/gh/DDiabolous/gravmate@main/locales-dist',
       'https://raw.githubusercontent.com/DDiabolous/gravmate/main/locales-dist',
@@ -78,10 +188,7 @@ export function buildMainProcessLocaleHotUpdateIpcSnippet(unifiedPayload = false
     const FETCH_TIMEOUT_MS = 8000;
     const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
 
-    function getGravMateHome() {
-      return process.env.GRAVMATE_HOME_DIR || pathMod.join(osMod.homedir(), '.gravmate');
-    }
-
+    ${localeFileHelpers}
     function getLocalesCacheDir() {
       return pathMod.join(getGravMateHome(), 'locales');
     }
@@ -94,23 +201,6 @@ export function buildMainProcessLocaleHotUpdateIpcSnippet(unifiedPayload = false
       if (typeof value !== 'string') return 0;
       const ms = Date.parse(value);
       return Number.isFinite(ms) ? ms : 0;
-    }
-
-    function readJsonSafe(filePath) {
-      try {
-        if (!fsMod.existsSync(filePath)) return null;
-        return JSON.parse(fsMod.readFileSync(filePath, 'utf8'));
-      } catch {
-        return null;
-      }
-    }
-
-    function writeFileAtomic(filePath, content) {
-      const dir = pathMod.dirname(filePath);
-      fsMod.mkdirSync(dir, { recursive: true });
-      const tmp = filePath + '.tmp.' + process.pid + '.' + Date.now();
-      fsMod.writeFileSync(tmp, content, 'utf8');
-      fsMod.renameSync(tmp, filePath);
     }
 
     function getCachedManifest() {
@@ -299,65 +389,7 @@ export function buildMainProcessLocaleHotUpdateIpcSnippet(unifiedPayload = false
       return updateInFlight;
     }
 
-    function getLocalePrefPath() {
-      return pathMod.join(getGravMateHome(), 'locale-pref.json');
-    }
-
-    function readLocalePref() {
-      const data = readJsonSafe(getLocalePrefPath());
-      const locale = data && typeof data.locale === 'string' ? data.locale.trim() : '';
-      return VALID_PREF_LOCALES.has(locale) ? locale : null;
-    }
-
-    function writeLocalePref(locale) {
-      if (typeof locale !== 'string' || !VALID_PREF_LOCALES.has(locale)) return false;
-      try {
-        writeFileAtomic(
-          getLocalePrefPath(),
-          JSON.stringify({ locale, updatedAt: new Date().toISOString() }, null, 2) + '\\n',
-        );
-        return true;
-      } catch {
-        return false;
-      }
-    }
-
-    if (typeof electronMod.ipcMain.on === 'function') {
-      electronMod.ipcMain.on('gravmate:get-locale-pref-sync', (event) => {
-        event.returnValue = readLocalePref();
-      });
-    }
-
-    electronMod.ipcMain.handle('gravmate:get-locale-pref', () => {
-      return readLocalePref();
-    });
-
-    electronMod.ipcMain.handle('gravmate:set-locale-pref', (event, locale) => {
-      const clean = typeof locale === 'string' ? locale.trim() : '';
-      if (!VALID_PREF_LOCALES.has(clean)) return { ok: false };
-      const ok = writeLocalePref(clean);
-      if (ok) {
-        try {
-          if (typeof globalThis.__GRAVMATE_REFRESH_MENU__ === 'function') {
-            globalThis.__GRAVMATE_REFRESH_MENU__(clean);
-          }
-        } catch {
-          // ignore menu refresh errors
-        }
-      }
-      if (ok && electronMod.BrowserWindow && typeof electronMod.BrowserWindow.getAllWindows === 'function') {
-        for (const win of electronMod.BrowserWindow.getAllWindows()) {
-          try {
-            if (win && win.webContents && !win.webContents.isDestroyed() && win.webContents !== event.sender) {
-              win.webContents.send('gravmate:locale-pref-changed', { locale: clean });
-            }
-          } catch {
-            // ignore closed window
-          }
-        }
-      }
-      return { ok, locale: clean };
-    });
+    ${buildLocalePreferenceIpcSnippet()}
 
     electronMod.ipcMain.handle('gravmate:get-locale-bundle', (_event, locale) => {
       if (!VALID_LOCALES.has(locale)) return null;

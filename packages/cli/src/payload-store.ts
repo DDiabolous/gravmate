@@ -172,7 +172,9 @@ export interface InstallBaselineResult {
  * This is what the main-process Loader falls back to when no (valid) cloud payload exists, so it
  * must be refreshed on every `apply`.
  */
-export function installBaseline(runtimeSourcePath?: string): InstallBaselineResult {
+export function installBaseline(runtimeSourcePath?: string, target?: {
+  clientVersion: string; antigravityVersion: string;
+}): InstallBaselineResult {
   const dest = getPayloadBaselineDir();
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const staging = fs.mkdtempSync(`${dest}.staging-`);
@@ -196,6 +198,19 @@ export function installBaseline(runtimeSourcePath?: string): InstallBaselineResu
     const check = checkPayloadDir(staging, signed ? PAYLOAD_PUBLIC_KEYS : []);
     if (!check.ok || !check.manifest || (signed && !check.signed)) {
       throw new Error(`内置补丁基线校验失败: ${check.reason || 'untrusted-signature'}`);
+    }
+    // Keep a newer explicitly selected, signed baseline across desktop auto-reapply.
+    const state = readPayloadState();
+    if (target && signed && source === 'bundled' && state?.useBaseline) {
+      const local = checkPayloadDir(dest);
+      if (local.ok && local.signed && local.manifest && local.manifest.seq > check.manifest.seq &&
+          !state.bad?.includes(local.manifest.payloadVersion) &&
+          checkPayloadCompat(local.manifest, { ...target, bootstrapApi: BOOTSTRAP_API_VERSION,
+            knownSeq: state.minSeq ?? 0 }).ok) {
+        fs.rmSync(staging, { recursive: true, force: true });
+        fs.cpSync(dest, staging, { recursive: true });
+        check.manifest = local.manifest;
+      }
     }
     const manifestSha256 = sha256Hex(fs.readFileSync(path.join(staging, 'manifest.json')));
     const hadBaseline = fs.existsSync(dest);

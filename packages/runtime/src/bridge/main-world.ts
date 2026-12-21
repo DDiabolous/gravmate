@@ -444,7 +444,8 @@ const MAIN_WORLD_BOOTSTRAP_SCRIPT = `
       includeQuota && user && user.email
         ? await refreshQuota(quotaService, quotaServiceMode, Boolean(forceQuota), user.email.toLowerCase(), store)
         : [];
-    const panel = document.querySelector('[data-testid="model-selector-panel"]');
+    // Account and quota polls never consume the planner or its React owner.
+    const panel = syncPlanner ? document.querySelector('[data-testid="model-selector-panel"]') : null;
     const owner = panel && modelSetter(panel);
     return {
       ready: true,

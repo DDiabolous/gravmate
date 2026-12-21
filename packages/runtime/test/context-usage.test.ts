@@ -13,7 +13,39 @@ import {
   parseQuotaLines,
   parseResetDurationMs,
   shortenPlanName,
+  SidebarFooterInjector,
 } from '../src/ui/sidebar-footer.ts';
+
+describe('sidebar quota settings navigation', () => {
+  it('selects the renamed Models & Usage tab in built-in and native-only locales', () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    try {
+      for (const [locale, label] of [
+        ['en', 'Models & Usage'], ['zh-CN', '模型与用量'], ['zh-TW', '模型與用量'],
+        ['ja-JP', 'モデルと使用量'], ['ko-KR', '모델 및 사용량'], ['de', 'Modelle und Nutzung'],
+        ['zh-CN', '模型'],
+      ]) {
+        let selected = false;
+        const tab = { textContent: label, closest: () => null, click: () => { selected = true; } };
+        const dialog = { closest: () => null, hasAttribute: () => false, querySelectorAll: () => [tab] };
+        Object.defineProperty(globalThis, 'document', {
+          configurable: true,
+          value: {
+            documentElement: { dataset: { gravmateLabels: locale === 'de' ? JSON.stringify({ 'Models & Usage': [label] }) : undefined } },
+            querySelector: () => ({}),
+            querySelectorAll: () => [dialog],
+          },
+        });
+        const injector = Object.assign(Object.create(SidebarFooterInjector.prototype), { config: { locale } });
+        injector.openSettings('models');
+        assert.equal(selected, true, `${locale}: ${label}`);
+      }
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'document', previous);
+      else Reflect.deleteProperty(globalThis, 'document');
+    }
+  });
+});
 
 describe('formatTokenCount & plugin-ui locale dictionary', () => {
   it('formats token counts compactly', () => {

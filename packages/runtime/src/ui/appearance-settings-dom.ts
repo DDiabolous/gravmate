@@ -1,3 +1,4 @@
+import { nativeAnchors } from '../i18n/native-catalog.ts';
 import { getLocaleBundle } from '../locales/index.ts';
 import type { RuntimeConfig } from '../types.ts';
 
@@ -7,7 +8,7 @@ const FONT_LABELS = ['Font', '字体'];
 
 /** Extend a set of known anchor texts with the active locale's dictionary translations. */
 function withLocaleAnchors(config: RuntimeConfig, keys: readonly string[]): Set<string> {
-  const texts = new Set(keys);
+  const texts = nativeAnchors(keys);
   const bundle = getLocaleBundle(config.locale);
   if (bundle) {
     for (const key of keys) {
@@ -129,9 +130,12 @@ const themeCandidates = new Set<HTMLElement>();
 let labelObserver: MutationObserver | undefined;
 let labelBundle: ReturnType<typeof getLocaleBundle> | undefined;
 
+let observedCatalog: string | undefined;
 function themeLabelsFor(config: RuntimeConfig) {
   const bundle = getLocaleBundle(config.locale);
-  if (labelObserver && labelBundle === bundle) return themeCandidates;
+  const catalog = document.documentElement?.dataset.gravmateCatalog;
+  if (labelObserver && labelBundle === bundle && observedCatalog === catalog) return themeCandidates;
+  observedCatalog = catalog;
   labelObserver?.disconnect();
   labelBundle = bundle;
   themeCandidates.clear();

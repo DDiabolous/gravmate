@@ -1,3 +1,4 @@
+import { nativeAnchors } from '../i18n/native-catalog.ts';
 import { SETTINGS_DIALOG_SELECTOR, touchesDialog } from './settings-dialog.ts';
 import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
 import type { RuntimeConfig } from '../types.ts';
@@ -484,9 +485,11 @@ export class SettingsAccountsInjector {
       return Number.parseFloat(cs.borderTopWidth) > 0 && Number.parseFloat(cs.borderRadius) >= 8;
     };
 
+    const headings = nativeAnchors(ACCOUNT_HEADING_LABELS);
+    const signOutLabels = nativeAnchors(SIGN_OUT_LABELS);
     const isAccountHeading = (el: HTMLElement): boolean => {
       const txt = el.textContent?.trim() ?? '';
-      return ACCOUNT_HEADING_LABELS.has(txt) && el.querySelectorAll('button, input, [role="switch"]').length === 0;
+      return headings.has(txt) && el.querySelectorAll('button, input, [role="switch"]').length === 0;
     };
 
     for (const dialog of dialogs) {
@@ -494,7 +497,7 @@ export class SettingsAccountsInjector {
       const signOutBtn = buttons.find((btn) => {
         if (btn.closest(`#${SECTION_ID}`) || btn.closest('[data-ha-ignore]')) return false;
         if (btn.closest('[hidden], [aria-hidden="true"]')) return false;
-        return SIGN_OUT_LABELS.has(btn.textContent?.trim() ?? '');
+        return signOutLabels.has(btn.textContent?.trim() ?? '');
       });
       if (!signOutBtn) continue;
 

@@ -7,6 +7,8 @@ import {
   type MainWorldQuotaGroup,
 } from '../bridge/main-world.ts';
 import { formatPluginText, type PluginUiKey } from '../locales/plugin-ui.ts';
+import { getLocaleBundle } from '../locales/index.ts';
+import { nativeAnchors } from '../i18n/native-catalog.ts';
 import type { RuntimeConfig } from '../types.ts';
 
 const FOOTER_ID = 'ha-sidebar-footer';
@@ -944,8 +946,12 @@ export class SidebarFooterInjector {
 
     const targets =
       section === 'models'
-        ? new Set(['Models', '模型', 'モデル', '모델'])
+        ? nativeAnchors(['Models & Usage', 'Models', '模型', 'モデル', '모델'])
         : new Set(['Account', '账号', '帳號', 'アカウント', '계정']);
+    if (section === 'models') {
+      const translated = getLocaleBundle(this.config.locale)?.exact['Models & Usage'];
+      if (translated) targets.add(translated);
+    }
     const accountEmail = this.accountCache?.email?.toLowerCase() ?? '';
     const accountPrefix = accountEmail ? accountEmail.split('@')[0] ?? '' : '';
     const accountName = this.accountCache?.name?.toLowerCase() ?? '';

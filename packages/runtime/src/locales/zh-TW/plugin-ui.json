@@ -1,4 +1,6 @@
 {
+  "language.reload": "切換語言會重新整理目前視窗，請先儲存草稿。",
+  "language.saveFailed": "無法儲存語言設定，請重試。",
   "language.label": "語言",
   "language.ariaLabel": "界面語言",
   "context.title": "上下文窗口",

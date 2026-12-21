@@ -27,12 +27,20 @@ const SYNC_DEBOUNCE_MS = 120;
 const HOVER_OPEN_DELAY_MS = 700;
 const HOVER_CLOSE_DELAY_MS = 180;
 const MODEL_TRIGGER_SELECTOR = '[data-testid="model-selector-trigger"]';
+const REPLY_TOOLBAR_SELECTOR = '[data-testid="cascade-system-message-toolbar"]';
+const FEEDBACK_BUTTON_SELECTOR = 'button[aria-pressed][data-tooltip-id]';
+const NATIVE_FEEDBACK_SELECTOR = `${REPLY_TOOLBAR_SELECTOR} ${FEEDBACK_BUTTON_SELECTOR} + ${FEEDBACK_BUTTON_SELECTOR}`;
+const NATIVE_TIMESTAMP_SELECTOR = 'span[data-screenshot-volatile][data-tooltip-id]';
 const FEEDBACK_GOOD_LABELS = [
   'Good response',
   'Good Response',
   '赞',
+  '贊',
+  '答得好',
   '良い回答',
   '좋은 응답',
+  '대답이 마음에 들어요',
+  '만족스러운 대답',
 ];
 const FEEDBACK_GOOD_SELECTOR = FEEDBACK_GOOD_LABELS.flatMap((label) => [
   `button[aria-label="${label}"]`,
@@ -1310,7 +1318,13 @@ export class ComposerContextIndicator {
       if (el instanceof HTMLElement && this.footerTurnPin.has(el)) return true;
     }
     if (record.type !== 'childList') return false;
-    const selector = `${FEEDBACK_GOOD_SELECTOR},.${REPLY_BADGE_CLASS}`;
+    const selector = `${REPLY_TOOLBAR_SELECTOR},${FEEDBACK_GOOD_SELECTOR},.${REPLY_BADGE_CLASS}`;
+    if (target?.closest(REPLY_TOOLBAR_SELECTOR)) {
+      // Feedback buttons may mount after the toolbar itself as a turn completes.
+      const containsFeedback = (n: Node) => n instanceof Element &&
+        (n.matches(FEEDBACK_BUTTON_SELECTOR) || !!n.querySelector(FEEDBACK_BUTTON_SELECTOR));
+      if (Array.from(record.addedNodes).some(containsFeedback) || Array.from(record.removedNodes).some(containsFeedback)) return true;
+    }
     const containsFooter = (n: Node) => n instanceof Element && (n.matches(selector) || !!n.querySelector(selector));
     for (const node of record.addedNodes) if (containsFooter(node)) return true;
     for (const node of record.removedNodes) if (containsFooter(node)) return true;
@@ -1318,13 +1332,29 @@ export class ComposerContextIndicator {
   }
 
   private findReplyFooters(): HTMLElement[] {
-    const goodButtons = document.querySelectorAll<HTMLButtonElement>(FEEDBACK_GOOD_SELECTOR);
+    const buttons = document.querySelectorAll<HTMLButtonElement>(`${NATIVE_FEEDBACK_SELECTOR},${FEEDBACK_GOOD_SELECTOR}`);
     const candidates: HTMLElement[] = [];
     const seen = new Set<HTMLElement>();
 
-    for (const btn of goodButtons) {
+    for (const btn of buttons) {
       // Ignore hidden / detached duplicate buttons
       if (btn.offsetParent === null) continue;
+
+      // The host renders the feedback pair inside a button group, followed by
+      // usage and timestamp siblings in the toolbar row. The pair also excludes
+      // toolbars for replies that do not yet expose feedback.
+      const toolbar = btn.closest<HTMLElement>(REPLY_TOOLBAR_SELECTOR);
+      if (toolbar) {
+        let row = btn.parentElement;
+        while (row?.parentElement && row.parentElement !== toolbar) row = row.parentElement;
+        if (row && row.parentElement === toolbar) {
+          if (!seen.has(row)) {
+            seen.add(row);
+            candidates.push(row);
+          }
+          continue;
+        }
+      }
 
       let container = btn.parentElement;
       for (let depth = 0; depth < 2 && container && container.parentElement; depth++) {
@@ -1358,6 +1388,8 @@ export class ComposerContextIndicator {
   }
 
   private findTimestampChild(footer: HTMLElement): HTMLElement | null {
+    const nativeTimestamp = footer.querySelector<HTMLElement>(`:scope > ${NATIVE_TIMESTAMP_SELECTOR}`);
+    if (nativeTimestamp) return nativeTimestamp;
     const children = Array.from(footer.children) as HTMLElement[];
     for (let i = children.length - 1; i >= 0; i--) {
       const child = children[i]!;

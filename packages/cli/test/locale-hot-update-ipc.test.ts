@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -10,6 +11,7 @@ import { localizeDesktopShell } from '../src/desktop-shell.ts';
 import {
   LOCALE_HOT_UPDATE_IPC_MARKER,
   buildMainProcessLocaleHotUpdateIpcSnippet,
+  buildLocalePreferenceIpcSnippet,
 } from '../src/locale-hot-update-ipc.ts';
 
 test('buildMainProcessLocaleHotUpdateIpcSnippet produces valid JS and handles newer cached bundles', async () => {
@@ -50,6 +52,15 @@ test('buildMainProcessLocaleHotUpdateIpcSnippet produces valid JS and handles ne
     assert.ok(handlers.has('gravmate:check-locale-updates'));
 
     const getBundle = handlers.get('gravmate:get-locale-bundle')!;
+    const saveLocale = handlers.get('gravmate:set-locale-pref')!;
+    const readLocale = handlers.get('gravmate:get-locale-pref')!;
+    for (const locale of ['fr', 'pt-BR', 'en-XA']) {
+      await saveLocale({}, locale);
+      assert.equal(await readLocale(), locale);
+      assert.equal(await getBundle({}, locale), null);
+    }
+    await saveLocale({}, 'unsupported');
+    assert.equal(await readLocale(), 'en-XA');
     // No cache yet -> returns null
     assert.equal(await getBundle({}, 'zh-CN'), null);
 
@@ -149,5 +160,38 @@ setupMenu();
     if (prevHome === undefined) delete process.env.GRAVMATE_HOME_DIR;
     else process.env.GRAVMATE_HOME_DIR = prevHome;
     fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('signed payload replaces legacy five-locale IPC and keeps one synchronous reader', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-pref-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  const ipcMain = Object.assign(new EventEmitter(), {
+    handle(channel: string, fn: (...args: unknown[]) => unknown) {
+      assert.equal(handlers.has(channel), false);
+      handlers.set(channel, fn);
+    },
+    removeHandler(channel: string) { handlers.delete(channel); },
+  });
+  const get = 'gravmate:get-locale-pref';
+  const set = 'gravmate:set-locale-pref';
+  ipcMain.handle(get, () => 'en');
+  ipcMain.handle(set, () => ({ ok: false }));
+  ipcMain.on(get + '-sync', () => assert.fail('stale preference reader'));
+  const context = vm.createContext({
+    process: { env: { GRAVMATE_HOME_DIR: home }, pid: process.pid },
+    require: (id: string) => id === 'electron' ? { ipcMain } : createRequire(import.meta.url)(id),
+  });
+  const snippet = buildLocalePreferenceIpcSnippet();
+  vm.runInContext(snippet, context);
+  vm.runInContext(snippet, context);
+  assert.equal(ipcMain.listenerCount(get + '-sync'), 1);
+  for (const locale of ['fr', 'pt-BR', 'en-XA', 'zh-CN']) {
+    handlers.get(set)!({}, locale);
+    const event = { returnValue: null };
+    ipcMain.emit(get + '-sync', event);
+    assert.equal(event.returnValue, locale);
+    assert.equal(handlers.get(get)!(), locale);
   }
 });

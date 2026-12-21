@@ -1323,25 +1323,43 @@ export class GeminiPetCompanion {
     return this.t(key, { sec });
   }
 
+  // Walk from the live end. Filtering out code before descending avoids
+  // enumerating every syntax-highlighted token in historical messages.
+  private *activityElements(selector: string, limit: number): Generator<HTMLElement> {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+      acceptNode(node) {
+        const el = node as Element;
+        if (el.matches('pre,code,svg,[data-ha-ignore="true"],[role="dialog"],[data-testid="user-message-content"]')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    while (walker.lastChild()) { /* seek the last visible branch */ }
+    let remaining = limit;
+    for (let node: Node | null = walker.currentNode; node && node !== document.body; node = walker.previousNode()) {
+      if (!(node instanceof HTMLElement) || !node.matches(selector)) continue;
+      yield node;
+      if (--remaining === 0) break;
+    }
+  }
+
   private countVisibleEndSignals(): { hasErrorBanner: boolean; errorCount: number; cancelledCount: number } {
     let hasErrorBanner = false;
     let errorCount = 0;
     let cancelledCount = 0;
 
-    for (const btn of document.querySelectorAll<HTMLElement>('button, [role="button"]')) {
-      if (btn.closest('[data-ha-ignore="true"], [role="dialog"]')) continue;
-      const text = btn.textContent?.trim();
-      if (text && isPetErrorBannerButton(text) && btn.checkVisibility({ visibilityProperty: true })) {
-        hasErrorBanner = true;
-        break;
-      }
-    }
-
-    const candidates = document.querySelectorAll<HTMLElement>(
-      'span, div, p, h1, h2, h3, h4, [role="status"], [role="alert"]',
+    const candidates = this.activityElements(
+      'button, [role="button"], span, div, p, h1, h2, h3, h4, [role="status"], [role="alert"]',
+      Infinity,
     );
     const seen = new Set<HTMLElement>();
     for (const candidate of candidates) {
+      if (!hasErrorBanner && candidate.matches('button, [role="button"]') &&
+          isPetErrorBannerButton(candidate.textContent?.trim() ?? '') && candidate.checkVisibility({ visibilityProperty: true })) {
+        hasErrorBanner = true;
+      }
+      if (candidate.tagName === 'BUTTON') continue;
       if (
         candidate.childElementCount > 0 &&
         !candidate.matches('[role="status"], [role="alert"]') &&
@@ -1430,9 +1448,7 @@ export class GeminiPetCompanion {
     const transition = this.busyTracker.update(conversationId, busy, now);
 
     if (transition.kind === 'busy') {
-      const candidates = document.querySelectorAll<HTMLElement>('span, div, p, button, [role="status"]');
-      for (let i = candidates.length - 1; i >= Math.max(0, candidates.length - 140); i--) {
-        const candidate = candidates[i]!;
+      for (const candidate of this.activityElements('span, div, p, button, [role="status"]', 140)) {
         const statusRegion = candidate.closest<HTMLElement>('[role="status"]');
         if (
           !statusRegion &&

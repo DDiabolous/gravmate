@@ -1,3 +1,4 @@
+import { NATIVE_ONLY } from '../../runtime/src/locales/options.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -24,6 +25,7 @@ export const DEFAULT_SHELL_LOCALE = 'zh-CN';
 
 function resolveShellLocale(locale: string | undefined): string {
   if (!locale) return DEFAULT_SHELL_LOCALE;
+  if (Object.hasOwn(NATIVE_ONLY, locale)) return 'en';
   if (DESKTOP_SHELL_DATA[locale]) return locale;
   const lower = locale.toLowerCase();
   if (lower === 'en') return 'en';
@@ -122,6 +124,8 @@ function gravmateMapSystemLocale(raw) {
     return 'en';
 }
 function gravmateResolveMenuLocale(overrideLocale) {
+    const nativeOnly = ${JSON.stringify(Object.keys(NATIVE_ONLY))};
+    if (nativeOnly.includes(overrideLocale)) return 'en';
     if (typeof overrideLocale === 'string' && gravmateIsValidMenuLocale(overrideLocale)) {
         return overrideLocale;
     }
@@ -134,6 +138,7 @@ function gravmateResolveMenuLocale(overrideLocale) {
         if (fsMod.existsSync(prefPath)) {
             const parsed = JSON.parse(fsMod.readFileSync(prefPath, 'utf8'));
             const saved = parsed && typeof parsed.locale === 'string' ? parsed.locale.trim() : '';
+            if (nativeOnly.includes(saved)) return 'en';
             if (gravmateIsValidMenuLocale(saved)) return saved;
         }
     } catch {
@@ -292,6 +297,24 @@ export function localizeDesktopShell(
     source = source.replaceAll(english, () => localized);
   }
   if (file === 'dist/main.js') {
+    // Resolve all four fields together when Electron creates the quit dialog.
+    const fields = [
+      "buttons: ['Cancel', 'Quit']", "title: 'Confirm Quit'",
+      "message: 'Are you sure you want to quit?'",
+      "detail: 'There may be agents or background tasks running.'",
+    ];
+    const detail = replacements.get(fields[3]!) ?? fields[3]!;
+    if (source.includes(detail) && !source.includes('/* gravmate:quit-locale */')) {
+      const choices = Object.entries(DESKTOP_SHELL_DATA).map(([id, bundle]) => {
+        const entries = fields.map(field => bundle.fragments[file]?.[field] ?? field);
+        return JSON.stringify(id) + ': {' + entries.join(',') + '}';
+      });
+      choices.push('en: {' + fields.join(',') + '}');
+      const override = '/* gravmate:quit-locale */ ...(({' + choices.join(',') +
+        '})[globalThis.__GRAVMATE_READ_LOCALE__?.() ?? ' + JSON.stringify(resolved) +
+        '] ?? {' + fields.join(',') + '})';
+      source = source.replace(detail, () => detail + ', ' + override);
+    }
     if (!payload?.externalMain) source = installAccountSwitchIpc(source);
     source = source.replace(USAGE_IPC_BLOCK_RE, '');
     if (!payload?.externalMain && !source.includes('__GRAVMATE_USAGE_IPC_INSTALLED__')) {
