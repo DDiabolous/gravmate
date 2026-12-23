@@ -944,13 +944,20 @@ export class SidebarFooterInjector {
       return;
     }
 
-    const targets =
+    const targetGroups =
       section === 'models'
-        ? nativeAnchors(['Models & Usage', 'Models', '模型', 'モデル', '모델'])
-        : new Set(['Account', '账号', '帳號', 'アカウント', '계정']);
+        ? [
+            nativeAnchors(['Usage', '用量', '使用量', '사용량']),
+            nativeAnchors(['Models & Usage']),
+            nativeAnchors(['Models', '模型', 'モデル', '모델']),
+          ]
+        : [new Set(['Account', '账号', '帳號', 'アカウント', '계정'])];
     if (section === 'models') {
-      const translated = getLocaleBundle(this.config.locale)?.exact['Models & Usage'];
-      if (translated) targets.add(translated);
+      const bundle = getLocaleBundle(this.config.locale);
+      for (const [index, label] of ['Usage', 'Models & Usage', 'Models'].entries()) {
+        const translated = bundle?.exact[label];
+        if (translated) targetGroups[index]?.add(translated);
+      }
     }
     const accountEmail = this.accountCache?.email?.toLowerCase() ?? '';
     const accountPrefix = accountEmail ? accountEmail.split('@')[0] ?? '' : '';
@@ -971,8 +978,8 @@ export class SidebarFooterInjector {
         );
       }
 
-      return (
-        candidates.find((el) => {
+      for (const targets of targetGroups) {
+        const tab = candidates.find((el) => {
           const text = el.textContent?.trim() ?? '';
           if (targets.has(text)) return true;
           if (section === 'account') {
@@ -985,8 +992,10 @@ export class SidebarFooterInjector {
             }
           }
           return false;
-        }) ?? null
-      );
+        });
+        if (tab) return tab;
+      }
+      return null;
     };
 
     // If Settings is already open, jump directly without hiding anything

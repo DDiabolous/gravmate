@@ -16,7 +16,7 @@ export const SETTINGS_MESSAGES: Record<string, typeof simplified> = {
 // are resolved by the host's message ID.
 const TERMS = [
   'Appearance', 'Theme', 'Color Mode', 'Contrast', 'Font', 'Account', 'Sign Out', 'Sign out',
-  'Plan', 'Models', 'Model Quota', 'Model Credits', 'Gemini Models', 'Claude and GPT models',
+  'Plan', 'Models', 'Usage', 'Model Quota', 'Model Credits', 'Gemini Models', 'Claude and GPT models',
   'No quota information available.', 'Manage your model quota and credits.',
   'Conversation', 'Conversations', 'New Conversation', 'Skill', 'Skills', 'MCP Servers',
   'Orchestrator', 'Thinking', 'Thinking Level', 'General',
