@@ -21,6 +21,11 @@ const IPC_CHANNEL = 'gravmate:get-global-usage';
 const MODELS_PAGE_SUBTITLES = [
   'Manage your model quota and credits.',
   '管理模型配额和积分。',
+  '管理您的方案、模型配额和 AI 点数。',
+  '管理您的方案、模型配額和 AI 點數。',
+  'Manage your plan, model quota, and AI credits.',
+  'プラン、モデルの利用枠、AI クレジットを管理します。',
+  '요금제, 모델 할당량 및 AI 크레딧을 관리합니다.',
 ];
 
 const QUOTA_HEADINGS = [

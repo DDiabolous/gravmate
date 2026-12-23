@@ -20,13 +20,13 @@ test('quota refresh reports actual updates and keeps cached quotas on empty resp
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const credentials = join(home, 'accounts', 'credentials');
   const indexPath = join(home, 'accounts', 'index.json');
-  const ids = ['first', 'second', 'missing'];
+  const ids = ['first', 'second', 'missing', 'shared'];
   const cached = { groups: [{ id: 'gemini', fiveHour: { pctLeft: 25 } }], updatedAt: 1 };
   mkdirSync(credentials, { recursive: true });
   writeFileSync(indexPath, JSON.stringify({
     accounts: ids.map((id) => ({ id, email: `${id}@example.test`, quota: cached })),
   }));
-  for (const id of ids.slice(0, 2)) {
+  for (const id of ids.filter((id) => id !== 'missing')) {
     writeFileSync(join(credentials, id + '.enc'), JSON.stringify({
       accessToken: id, refreshToken: 'test', expiryTimestamp: Date.now() / 1000 + 3600,
     }));
@@ -39,6 +39,7 @@ test('quota refresh reports actual updates and keeps cached quotas on empty resp
     errors: string[];
   }>;
   const req = createRequire(import.meta.url);
+  const legacyModelRequests: string[] = [];
   runInNewContext(installAccountSwitchIpc('"use strict";'), {
     URL,
     process: { env: { GRAVMATE_HOME_DIR: home }, platform: 'darwin' },
@@ -50,6 +51,13 @@ test('quota refresh reports actual updates and keeps cached quotas on empty resp
         } },
         net: { async fetch(url: string, init: RequestInit) {
           const token = (init.headers as Record<string, string>).Authorization;
+          if (url.includes('fetchAvailableModels') && token) legacyModelRequests.push(token);
+          if (url.includes('retrieveUserQuotaSummary') && token === 'Bearer shared') {
+            return Response.json({ response: { groups: [{ displayName: 'All Models', buckets: [
+              { bucketId: 'argon-5h', remainingFraction: 0.6 },
+              { bucketId: 'argon-weekly', remainingFraction: 0.35 },
+            ] }] } });
+          }
           return Response.json(url.includes('retrieveUserQuotaSummary') && token === 'Bearer first'
             ? { groups: [{ displayName: 'Gemini', buckets: [{ remainingFraction: 0 }] }] }
             : {});
@@ -62,8 +70,8 @@ test('quota refresh reports actual updates and keeps cached quotas on empty resp
 
   const partial = await refresh(event);
   assert.equal(partial.ok, false);
-  assert.equal(partial.total, 3);
-  assert.deepEqual(Array.from(partial.refreshedAccountIds), ['first']);
+  assert.equal(partial.total, 4);
+  assert.deepEqual(Array.from(partial.refreshedAccountIds), ['first', 'shared']);
   assert.equal(partial.errors.length, 2);
   const raw = readFileSync(indexPath, 'utf8');
   const accounts = JSON.parse(raw).accounts;
@@ -71,6 +79,9 @@ test('quota refresh reports actual updates and keeps cached quotas on empty resp
   assert.ok(accounts[0].quota.updatedAt > cached.updatedAt);
   assert.deepEqual(accounts[1].quota, cached);
   assert.deepEqual(accounts[2].quota, cached);
+  assert.deepEqual(accounts[3].quota.groups, [{ id: 'other', displayName: 'All Models', fiveHour: { pctLeft: 60, resetAtMs: null }, weekly: { pctLeft: 35, resetAtMs: null } }]);
+  assert.ok(!legacyModelRequests.includes('Bearer first'));
+  assert.ok(!legacyModelRequests.includes('Bearer shared'));
 
   const failed = await refresh(event, 'second');
   assert.equal(failed.ok, false);

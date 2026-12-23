@@ -6,6 +6,16 @@ import { koKR } from '../src/locales/ko-KR/index.ts';
 import { zhCN } from '../src/locales/zh-CN/index.ts';
 import { zhTW } from '../src/locales/zh-TW/index.ts';
 
+it('translates conversation navigator turn counts while preserving localized dates', () => {
+  const date = '12月21日周一, 9:23 – 15:18';
+  for (const [bundle, suffix] of [[zhCN, ' 轮'], [zhTW, ' 輪'], [jaJP, ' ターン'], [koKR, '턴']] as const) {
+    const matcher = new TextMatcher(bundle);
+    assert.equal(matcher.translate('1 turn'), `1${suffix}`);
+    assert.equal(matcher.translate(`${date} · 13 turns`), `${date} · 13${suffix}`);
+    assert.equal(matcher.translate(`${date}，13 turns`), `${date}，13${suffix}`);
+  }
+});
+
 describe('TextMatcher (zh-CN)', () => {
   const matcher = new TextMatcher(zhCN);
 

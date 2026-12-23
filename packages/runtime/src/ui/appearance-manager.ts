@@ -1661,10 +1661,6 @@ html[data-ha-composer-fx="amber"][data-ha-color-scheme="dark"] #${COMPOSER_DECO_
   100% { background-position: 240% 50%; }
 }
 
-[data-ha-hide-seasonal-pill="1"] {
-  display: none !important;
-}
-
 /* Immersive sidebar "New conversation" button when a visual theme is active */
 html[data-ha-theme]:not([data-ha-theme="default"]) [data-testid="new-conversation-button"] {
   background: transparent !important;
@@ -1681,22 +1677,6 @@ html[data-ha-theme]:not([data-ha-theme="default"])[data-ha-color-scheme="dark"] 
   background: color-mix(in srgb, var(--ha-accent, #c084fc) 15%, transparent) !important;
 }
 `;
-
-const SEASONAL_HIDE_LABELS = new Set([
-  'hide snow',
-  '隐藏飘雪',
-  '隱藏飄雪',
-  '雪を非表示',
-  '눈 숨기기',
-]);
-
-const SEASONAL_HIDE_ARIA = new Set([
-  'hide seasonal touches',
-  '隐藏节日氛围点缀',
-  '隱藏節日氛圍點綴',
-  '季節の演出を非表示',
-  '시즌 효과 숨기기',
-]);
 
 export class AppearanceManager {
   private prefs: AppearancePreferences;
@@ -3042,29 +3022,6 @@ export class AppearanceManager {
     }
   }
 
-  private hideSeasonalSnowToggle(root: Element): void {
-    const selector = 'button, [role="button"]';
-    const candidates = Array.from(root.querySelectorAll<HTMLElement>(selector));
-    if (root instanceof HTMLElement && root.matches(selector)) candidates.push(root);
-    for (const el of candidates) {
-      if (el.getAttribute('data-ha-hide-seasonal-pill') === '1') continue;
-      const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
-      const title = (el.getAttribute('title') || '').trim().toLowerCase();
-      const text = (el.textContent || '')
-        .replace(/[×✕✖]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase();
-      if (
-        SEASONAL_HIDE_LABELS.has(text) ||
-        SEASONAL_HIDE_ARIA.has(aria) ||
-        SEASONAL_HIDE_ARIA.has(title)
-      ) {
-        el.setAttribute('data-ha-hide-seasonal-pill', '1');
-      }
-    }
-  }
-
   private watchComposerDeco(): void {
     if (typeof document === 'undefined' || !document.body) return;
     const onBurst = () => {
@@ -3073,14 +3030,6 @@ export class AppearanceManager {
     const onImmediate = () => this.scheduleComposerDecoSync();
     this.composerObserver?.disconnect();
     this.composerObserver = new MutationObserver((records) => {
-      for (const record of records) {
-        if (record.type !== 'childList') continue;
-        const button = record.target instanceof Element && record.target.closest('button, [role="button"]');
-        if (button) this.hideSeasonalSnowToggle(button);
-        else for (const node of record.addedNodes) {
-          if (node instanceof Element && node.isConnected) this.hideSeasonalSnowToggle(node);
-        }
-      }
       // Streaming tasks replace text nodes continually. Only editor changes
       // need an animation burst. ResizeObserver handles ancestor resizing.
       const composer = this.observedComposerEl;
@@ -3118,7 +3067,6 @@ export class AppearanceManager {
       { passive: true },
     );
     this.scheduleComposerDecoSync();
-    this.hideSeasonalSnowToggle(document.body);
   }
 
   private applyToDom(initialDark?: boolean): void {

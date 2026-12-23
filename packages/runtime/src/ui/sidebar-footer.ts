@@ -1,6 +1,6 @@
 import { AccountPanel } from './account-panel.ts';
 import { accountManager, EVENT_ACCOUNTS_CHANGED } from './account-switch.ts';
-import { createSingleQuotaRing } from './quota-rings.ts';
+import { createSingleQuotaRing, isSharedQuotaGroup } from './quota-rings.ts';
 import { bindNativeTooltip } from './native-tooltip.ts';
 import {
   fetchMainWorldSnapshot,
@@ -1142,8 +1142,9 @@ export class SidebarFooterInjector {
                 ? '주'
                 : '7d';
 
-      const buildCell = (kind: 'gemini' | 'claude-gpt') => {
-        const snapGroup = groups.find((g) => g.id === kind) ?? null;
+      const shared = groups.find((g) => isSharedQuotaGroup(g.displayName));
+      const buildCell = (kind: 'gemini' | 'claude-gpt' | 'shared') => {
+        const snapGroup = (kind === 'shared' ? shared : groups.find((g) => g.id === kind)) ?? null;
         const mwGroup = snapGroup
           ? {
               id: snapGroup.id,
@@ -1195,7 +1196,12 @@ export class SidebarFooterInjector {
         return cell;
       };
 
-      grid.append(buildCell('gemini'), buildCell('claude-gpt'));
+      if (shared) {
+        grid.style.gridTemplateColumns = '1fr';
+        grid.append(buildCell('shared'));
+      } else {
+        grid.append(buildCell('gemini'), buildCell('claude-gpt'));
+      }
       quotaCard.appendChild(grid);
     }
 

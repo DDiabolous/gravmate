@@ -205,6 +205,12 @@
     "description": "Conversation turn position"
   },
   {
+    "pattern": "^((?:.{1,120}(?: · |，|、|, ))?)(\\d+) turns?$",
+    "replace": "$1$2 轮",
+    "allowCjk": true,
+    "description": "Conversation navigator chapter turn count"
+  },
+  {
     "pattern": "^Load older messages, showing ([\\d,]+) of ([\\d,]+)$",
     "replace": "加载更早的消息（已显示 $1 条，共 $2 条）",
     "description": "Loaded message count"

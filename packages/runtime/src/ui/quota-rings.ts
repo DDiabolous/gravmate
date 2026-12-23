@@ -276,7 +276,7 @@ function hideTooltip(): void {
 }
 
 function buildSingleRing(
-  kind: 'gemini' | 'claude-gpt',
+  kind: 'gemini' | 'claude-gpt' | 'shared',
   group: MainWorldQuotaGroup | null,
   size: number,
   locale: string,
@@ -331,7 +331,7 @@ function buildSingleRing(
     star.setAttribute('d', GEMINI_STAR_D);
     star.setAttribute('stroke', 'none');
     svg.appendChild(star);
-  } else {
+  } else if (kind === 'claude-gpt') {
     // Claude 6-ray spark centered at (14, 14)
     const spark = document.createElementNS(ns, 'path');
     spark.setAttribute('class', 'ha-qr-glyph');
@@ -343,11 +343,17 @@ function buildSingleRing(
       'M14 10.1 V17.9 M10.62 12.05 L17.38 15.95 M17.38 12.05 L10.62 15.95',
     );
     svg.appendChild(spark);
+  } else {
+    const glyph = document.createElementNS(ns, 'path');
+    glyph.setAttribute('class', 'ha-qr-glyph');
+    glyph.setAttribute('d', 'M10 10h3v3h-3z M15 10h3v3h-3z M10 15h3v3h-3z M15 15h3v3h-3z');
+    glyph.setAttribute('stroke', 'none');
+    svg.appendChild(glyph);
   }
 
   wrap.appendChild(svg);
 
-  const titleText = kind === 'gemini' ? 'Gemini' : 'Claude / GPT';
+  const titleText = kind === 'shared' ? group?.displayName || 'All Models' : kind === 'gemini' ? 'Gemini' : 'Claude / GPT';
   wrap.addEventListener('mouseenter', () => showTooltip(wrap, titleText, fiveHour, weekly, locale));
   wrap.addEventListener('mouseleave', hideTooltip);
 
@@ -355,12 +361,16 @@ function buildSingleRing(
 }
 
 export function createSingleQuotaRing(
-  kind: 'gemini' | 'claude-gpt',
+  kind: 'gemini' | 'claude-gpt' | 'shared',
   group: MainWorldQuotaGroup | null,
   options: { size?: number; locale: string },
 ): HTMLSpanElement {
   ensureQuotaRingStyles();
   return buildSingleRing(kind, group, options.size ?? 26, options.locale);
+}
+
+export function isSharedQuotaGroup(displayName?: string): boolean {
+  return /^all\s+models$/i.test((displayName ?? '').trim());
 }
 
 export function createDualQuotaRings(
@@ -373,6 +383,11 @@ export function createDualQuotaRings(
   if (options.compact) container.dataset.compact = 'true';
 
   const size = options.size ?? (options.compact ? 22 : 26);
+  const shared = groups.find((g) => isSharedQuotaGroup(g.displayName));
+  if (shared) {
+    container.append(buildSingleRing('shared', shared, size, options.locale));
+    return container;
+  }
   const gemini = groups.find((g) => g.id === 'gemini') ?? null;
   const claude = groups.find((g) => g.id === 'claude-gpt') ?? null;
 

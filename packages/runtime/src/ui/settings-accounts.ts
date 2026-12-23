@@ -457,15 +457,13 @@ export class SettingsAccountsInjector {
     }
   }
 
-  private async refreshActiveEmail(includeQuota = true): Promise<void> {
-    const snap = await fetchMainWorldSnapshot(false, includeQuota);
+  private async refreshActiveEmail(includeQuota = true, forceQuota = false): Promise<void> {
+    const snap = await fetchMainWorldSnapshot(forceQuota, includeQuota);
     if (snap?.user?.email) {
       const email = snap.user.email.trim().toLowerCase();
       if (email !== this.activeEmail) this.liveQuotaGroups = [];
       this.activeEmail = email;
-    }
-    if (snap?.quotaGroups && snap.quotaGroups.length > 0) {
-      this.liveQuotaGroups = snap.quotaGroups;
+      if (includeQuota && snap.quotaGroups.length > 0) this.liveQuotaGroups = snap.quotaGroups;
     }
   }
 
@@ -791,10 +789,8 @@ export class SettingsAccountsInjector {
     this.busyAction = true;
     this.setNotice('');
     try {
-      const [result] = await Promise.all([accountManager.refreshQuota(), this.refreshActiveEmail(false)]);
+      const [result] = await Promise.all([accountManager.refreshQuota(), this.refreshActiveEmail(true, true)]);
       const refreshed = result.refreshedAccountIds.length;
-      const active = accountManager.getIndex().accounts.find((account) => account.email.toLowerCase() === this.activeEmail);
-      if (active && result.refreshedAccountIds.includes(active.id)) this.liveQuotaGroups = [];
       if (result.ok) {
         this.setNotice(this.t('accounts.refreshDone'), 'ok');
       } else if (refreshed > 0) {

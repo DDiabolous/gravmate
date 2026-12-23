@@ -1315,6 +1315,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
 
     function classifyGroupId(name, buckets) {
       const s = String(name || '');
+      if (/^all\s+models$/i.test(s.trim())) return 'other';
       if (/argon/i.test(s)) return 'argon';
       if (/claude|gpt|\b3p\b/i.test(s)) return 'claude-gpt';
       if (/gemini/i.test(s)) return 'gemini';
@@ -1356,7 +1357,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
           if (frac === null || !Number.isFinite(frac)) continue;
           const pctLeft = Math.max(0, Math.min(100, Math.round(frac * 100)));
           const resetAtMs = resetStr ? Date.parse(resetStr) || null : null;
-          const isWeekly = /weekly/i.test(windowStr) || /weekly/i.test(bucketIdStr);
+          const isWeekly = /weekly/i.test(windowStr) || /weekly/i.test(bucketIdStr) || /weekly/i.test(String(b.displayName || ''));
           if (isWeekly) weekly = { pctLeft, resetAtMs };
           else fiveHour = { pctLeft, resetAtMs };
         }
@@ -1456,7 +1457,7 @@ export function buildMainProcessAccountIpcSnippet(): string {
           });
           if (!res.ok) continue;
           const data = await res.json();
-          const parsed = normalizeQuotaSummary(data && data.groups ? data.groups : []);
+          const parsed = normalizeQuotaSummary(data?.response?.groups ?? data?.groups ?? []);
           if (parsed.length > 0) {
             groups = parsed;
             break;
@@ -1464,9 +1465,9 @@ export function buildMainProcessAccountIpcSnippet(): string {
         } catch (_) {}
       }
 
-      const hasGemini = groups.some((g) => g.id === 'gemini' && (g.fiveHour || g.weekly));
-      const hasClaude = groups.some((g) => g.id === 'claude-gpt' && (g.fiveHour || g.weekly));
-      if (!hasGemini || !hasClaude) {
+      // A valid quota summary describes the account's actual quota pools.
+      // The legacy model list is only a fallback when that summary is unavailable.
+      if (groups.length === 0) {
         for (const url of FETCH_MODELS_ENDPOINTS) {
           try {
             const res = await httpFetch(url, {

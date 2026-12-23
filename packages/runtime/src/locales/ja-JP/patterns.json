@@ -205,6 +205,12 @@
     "description": "Conversation turn position"
   },
   {
+    "pattern": "^((?:.{1,120}(?: · |，|、|, ))?)(\\d+) turns?$",
+    "replace": "$1$2 ターン",
+    "allowCjk": true,
+    "description": "Conversation navigator chapter turn count"
+  },
+  {
     "pattern": "^Load older messages, showing ([\\d,]+) of ([\\d,]+)$",
     "replace": "以前のメッセージを読み込む（$1 / $2 件表示）",
     "description": "Loaded message count"
