@@ -2498,12 +2498,24 @@ export class AppearanceManager {
     this.notify();
   }
 
+  private applyRemotePrefsAndAcknowledge(remote: unknown, source: 'broadcast' | 'focus' | 'startup'): void {
+    const transitionId = remote && typeof remote === 'object'
+      ? (remote as { __haApplyToken?: unknown }).__haApplyToken
+      : null;
+    this.applyRemotePrefs(remote);
+    if (typeof transitionId !== 'string') return;
+    const invoke = getIpcInvoke();
+    if (invoke) {
+      void invoke('gravmate:appearance-prefs-applied', transitionId, source).catch(() => {});
+    }
+  }
+
   private watchMainProcessPrefs(): void {
     const on = getIpcOn();
     if (on) {
       try {
         on('gravmate:appearance-prefs-changed', (remote) => {
-          this.applyRemotePrefs(remote);
+          this.applyRemotePrefsAndAcknowledge(remote, 'broadcast');
         });
       } catch {
         // ignore
@@ -2513,7 +2525,7 @@ export class AppearanceManager {
       const invoke = getIpcInvoke();
       if (!invoke) return;
       void invoke('gravmate:get-appearance-prefs')
-        .then((remote) => this.applyRemotePrefs(remote))
+        .then((remote) => this.applyRemotePrefsAndAcknowledge(remote, 'focus'))
         .catch(() => {});
     });
   }
@@ -2524,7 +2536,7 @@ export class AppearanceManager {
 
     try {
       const remote = await invoke('gravmate:get-appearance-prefs');
-      this.applyRemotePrefs(remote);
+      this.applyRemotePrefsAndAcknowledge(remote, 'startup');
     } catch {
       // ignore if IPC not yet installed in older patched asar
     }

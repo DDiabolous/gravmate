@@ -35,6 +35,8 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
     const BUILTIN_THEMES = new Set(['default', 'gemini', 'aurora', 'sakura', 'forest', 'amber']);
     const VALID_PET_MODE = new Set(['in-app', 'desktop']);
     const VALID_PET_ACTIVITY = new Set(['quiet', 'normal', 'lively']);
+    let activeAppearancePrefsTransitionId = null;
+    const pendingAppearancePrefsAcks = new Map();
     const MIME_BY_EXT = {
       '.png': 'image/png',
       '.jpg': 'image/jpeg',
@@ -185,7 +187,12 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
       return results.sort((a, b) => a.displayName.localeCompare(b.displayName));
     }
 
-    electronMod.ipcMain.handle('gravmate:get-appearance-prefs', () => readPrefs());
+    electronMod.ipcMain.handle('gravmate:get-appearance-prefs', () => {
+      const prefs = readPrefs();
+      return activeAppearancePrefsTransitionId && prefs.petMode === 'in-app'
+        ? Object.assign({}, prefs, { __haApplyToken: activeAppearancePrefsTransitionId })
+        : prefs;
+    });
 
     electronMod.ipcMain.handle('gravmate:save-appearance-prefs', (_event, partial) => {
       const current = readPrefs();
@@ -778,6 +785,18 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
     let desktopPetWin = null;
     let lastPetState = null;
 
+    electronMod.ipcMain.handle('gravmate:appearance-prefs-applied', (_event, transitionId, source) => {
+      if (typeof transitionId !== 'string') return false;
+      const resolve = pendingAppearancePrefsAcks.get(transitionId);
+      if (!resolve) return false;
+      pendingAppearancePrefsAcks.delete(transitionId);
+      if (activeAppearancePrefsTransitionId === transitionId) activeAppearancePrefsTransitionId = null;
+      const safeSource = source === 'focus' || source === 'startup' ? source : 'broadcast';
+      console.info('[GravMate] Pet mode transition acknowledged via ' + safeSource + '.');
+      resolve(true);
+      return true;
+    });
+
     function getDesktopPetDir() {
       return pathMod.join(getGravMateHome(), 'desktop-pet');
     }
@@ -894,16 +913,75 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
       } catch (_) {}
     }
 
-    function broadcastPrefsChanged(saved) {
+    function broadcastPrefsChanged(saved, transitionId) {
       try {
-        if (!electronMod.BrowserWindow || typeof electronMod.BrowserWindow.getAllWindows !== 'function') return;
-        for (const win of electronMod.BrowserWindow.getAllWindows()) {
-          if (!win || win.isDestroyed() || win.__haIsDesktopPet) continue;
-          try {
-            win.webContents.send('gravmate:appearance-prefs-changed', saved);
-          } catch (_) {}
+        const contents = collectAppWebContents();
+        if (!transitionId || contents.length === 0) {
+          for (const webContents of contents) {
+            try { webContents.send('gravmate:appearance-prefs-changed', saved); } catch (_) {}
+          }
+          return Promise.resolve(false);
         }
-      } catch (_) {}
+
+        let timeout = null;
+        let settled = false;
+        const applied = new Promise((resolve) => {
+          const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            if (timeout) clearTimeout(timeout);
+            pendingAppearancePrefsAcks.delete(transitionId);
+            resolve(ok);
+          };
+          pendingAppearancePrefsAcks.set(transitionId, finish);
+          timeout = setTimeout(() => finish(false), 700);
+        });
+        const payload = Object.assign({}, saved, { __haApplyToken: transitionId });
+        for (const webContents of contents) {
+          try { webContents.send('gravmate:appearance-prefs-changed', payload); } catch (_) {}
+        }
+        return applied;
+      } catch (_) {
+        return Promise.resolve(false);
+      }
+    }
+
+    function collectAppWindows() {
+      const windows = [];
+      const seen = new Set();
+      const add = (win) => {
+        if (!win || seen.has(win) || win.isDestroyed?.() || win.__haIsDesktopPet) return;
+        seen.add(win);
+        windows.push(win);
+      };
+      if (electronMod.BaseWindow && typeof electronMod.BaseWindow.getAllWindows === 'function') {
+        for (const win of electronMod.BaseWindow.getAllWindows()) add(win);
+      }
+      if (electronMod.BrowserWindow && typeof electronMod.BrowserWindow.getAllWindows === 'function') {
+        for (const win of electronMod.BrowserWindow.getAllWindows()) add(win);
+      }
+      return windows;
+    }
+
+    function collectAppWebContents() {
+      const contents = [];
+      const seen = new Set();
+      const add = (webContents) => {
+        if (!webContents || seen.has(webContents) || webContents.isDestroyed?.()) return;
+        seen.add(webContents);
+        contents.push(webContents);
+      };
+      for (const win of collectAppWindows()) {
+        add(win.webContents);
+        const stack = win.contentView ? [win.contentView] : [];
+        while (stack.length > 0) {
+          const view = stack.pop();
+          if (!view) continue;
+          add(view.webContents);
+          if (Array.isArray(view.children)) stack.push(...view.children);
+        }
+      }
+      return contents;
     }
 
     function syncDesktopPetWindow(prefs) {
@@ -912,6 +990,45 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
       } else {
         destroyDesktopPetWindow();
       }
+    }
+
+    async function switchPetBackToInApp() {
+      const transitionId = 'pet-mode-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      activeAppearancePrefsTransitionId = transitionId;
+      const saved = writePrefs(Object.assign({}, readPrefs(), { petMode: 'in-app' }));
+      // Register the acknowledgement before sending so the background renderer can
+      // apply the change without being brought to the foreground.
+      const pendingApply = broadcastPrefsChanged(saved, transitionId);
+      let applied = await pendingApply;
+      let latest = readPrefs();
+      if (latest.petMode !== 'in-app') {
+        if (activeAppearancePrefsTransitionId === transitionId) activeAppearancePrefsTransitionId = null;
+        syncDesktopPetWindow(latest);
+        return;
+      }
+
+      // Retry once if the renderer was busy or had not attached its IPC listener yet.
+      if (!applied) applied = await broadcastPrefsChanged(latest, transitionId);
+      latest = readPrefs();
+      if (latest.petMode !== 'in-app') {
+        if (activeAppearancePrefsTransitionId === transitionId) activeAppearancePrefsTransitionId = null;
+        syncDesktopPetWindow(latest);
+        return;
+      }
+
+      if (applied) {
+        if (activeAppearancePrefsTransitionId === transitionId) activeAppearancePrefsTransitionId = null;
+        syncDesktopPetWindow(latest);
+        return;
+      }
+
+      // Do not leave the desktop pet closed while the app still has stale desktop state.
+      // Roll back the preference and keep the desktop pet visible so the user can retry.
+      console.warn('[GravMate] App renderer did not acknowledge the pet mode switch; keeping desktop mode.');
+      if (activeAppearancePrefsTransitionId === transitionId) activeAppearancePrefsTransitionId = null;
+      const restored = writePrefs(Object.assign({}, latest, { petMode: 'desktop' }));
+      syncDesktopPetWindow(restored);
+      broadcastPrefsChanged(restored);
     }
 
     electronMod.ipcMain.handle('gravmate:desktop-pet-get-init', () =>
@@ -984,9 +1101,7 @@ export function buildMainProcessAppearanceIpcSnippet(externalAssets = false): st
           {
             label: '切换回应用内',
             click: () => {
-              const saved = writePrefs(Object.assign({}, readPrefs(), { petMode: 'in-app' }));
-              syncDesktopPetWindow(saved);
-              broadcastPrefsChanged(saved);
+              void switchPetBackToInApp();
             },
           },
           {

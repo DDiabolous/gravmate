@@ -9,6 +9,7 @@ import { EffortSlider, sliderCss } from './effort-slider.ts';
 const key = 'gravmate.modelEffort.';
 const rows = '[data-testid="model-selector-effort-group-row"],[data-testid="model-selector-item"],[role="menuitem"]';
 const info = '[data-testid*="info"],[aria-describedby],[data-slot="tooltip-trigger"],[data-popup-open],[aria-haspopup="dialog"],.lucide-info,.lucide-circle-info,[role="tooltip"],button,a';
+const INFO_HOVER_EVENTS = new Set(['pointerenter', 'mouseenter', 'pointerover', 'mouseover', 'pointermove', 'mousemove']);
 
 const NON_INFO_SVG = '.lucide-check,.lucide-chevron-right,[data-testid*="check"],[data-testid*="chevron"],svg:has(path[d="M20 6 9 17l-5-5"])';
 
@@ -32,15 +33,37 @@ function isRowInfoSvg(svg: Element, row: HTMLElement): boolean {
   return true;
 }
 
-function isInfoTrigger(target: Element, row: HTMLElement): boolean {
+function pointerIsOverInfoIcon(svg: Element, event: Event): boolean {
+  // The tooltip trigger often wraps both the "New" badge text and its info icon.
+  // Treat only clicks on the icon as info clicks; badge text should behave like
+  // the rest of the model row so it cannot fall through to the native menu item.
+  if (!(event instanceof MouseEvent)) return true;
+  if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) return true;
+  const rect = svg.getBoundingClientRect();
+  const pad = 5;
+  return event.clientX >= rect.left - pad && event.clientX <= rect.right + pad
+    && event.clientY >= rect.top - pad && event.clientY <= rect.bottom + pad;
+}
+
+function isInfoTrigger(target: Element, row: HTMLElement, event: Event): boolean {
+  const isHover = INFO_HOVER_EVENTS.has(event.type);
   const hit = target.closest(info);
-  if (hit && hit !== row && row.contains(hit)) return true;
+  if (hit && hit !== row && row.contains(hit)) {
+    if (isHover) return true;
+    const icon = hit.matches('svg') && isRowInfoSvg(hit, row)
+      ? hit
+      : Array.from(hit.querySelectorAll('svg')).find(svg => isRowInfoSvg(svg, row));
+    return !icon || pointerIsOverInfoIcon(icon, event);
+  }
   for (let el: Element | null = target; el && el !== row; el = el.parentElement) {
     if (el.closest('.ha-orchestrator-icon')) return false;
-    if (el.tagName.toLowerCase() === 'svg' && isRowInfoSvg(el, row)) return true;
+    if (el.tagName.toLowerCase() === 'svg' && isRowInfoSvg(el, row)) {
+      return isHover || pointerIsOverInfoIcon(el, event);
+    }
     if (el.matches('span, div')) {
       const svgs = Array.from(el.querySelectorAll('svg'));
-      if (svgs.some(svg => isRowInfoSvg(svg, row))) {
+      const icon = svgs.find(svg => isRowInfoSvg(svg, row));
+      if (icon && (isHover || pointerIsOverInfoIcon(icon, event))) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.width <= 96 && r.height > 0 && r.height <= 32) return true;
       }
@@ -342,7 +365,21 @@ export class ModelEffort {
       const family = this.families.find(f => f.familyKey === row?.dataset.haFamily);
       const flatOrchId = row?.dataset.haOrchModel;
       if (!row || (!family && !row.hasAttribute('data-ha-orchestrator') && !flatOrchId)) return;
-      if (isInfoTrigger(e.target, row)) return;
+      const infoTarget = isInfoTrigger(e.target, row, e);
+      if (infoTarget) {
+        // Keep the tooltip affordance from selecting its parent menu item. Hover
+        // events still reach the tooltip; activation events must not close the menu.
+        if (e.type === 'pointerdown' || e.type === 'mousedown' || e.type === 'pointerup' || e.type === 'mouseup') {
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (e.type === 'click' || (e instanceof KeyboardEvent && ['Enter', ' '].includes(e.key))) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          return;
+        }
+        return;
+      }
       if (e instanceof KeyboardEvent && !['Enter',' ','ArrowRight'].includes(e.key)) return;
       // Block delegated capture handlers before they select/close the menu.
       e.stopImmediatePropagation();

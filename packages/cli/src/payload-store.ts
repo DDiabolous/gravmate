@@ -164,7 +164,7 @@ export interface InstallBaselineResult {
   manifestSha256: string;
   externalMain: boolean;
   externalAssets: boolean;
-  source: 'bundled' | 'dev-runtime';
+  source: 'bundled' | 'installed-baseline' | 'dev-runtime';
 }
 
 /**
@@ -199,17 +199,23 @@ export function installBaseline(runtimeSourcePath?: string, target?: {
     if (!check.ok || !check.manifest || (signed && !check.signed)) {
       throw new Error(`内置补丁基线校验失败: ${check.reason || 'untrusted-signature'}`);
     }
-    // Keep a newer explicitly selected, signed baseline across desktop auto-reapply.
+    // Keep the selected cloud payload usable even when the desktop's build-time
+    // baseline has a later timestamp than that release.
     const state = readPayloadState();
-    if (target && signed && source === 'bundled' && state?.useBaseline) {
+    if (target && signed && source === 'bundled') {
       const local = checkPayloadDir(dest);
-      if (local.ok && local.signed && local.manifest && local.manifest.seq > check.manifest.seq &&
-          !state.bad?.includes(local.manifest.payloadVersion) &&
+      const keepForSelectedCloud = local.manifest && state?.current && !state.useBaseline &&
+        local.manifest.seq <= state.current.seq && state.current.seq < check.manifest.seq &&
+        isUsableSelectedCloud(state.current, state, target);
+      if (local.ok && local.signed && local.manifest &&
+          (local.manifest.seq > check.manifest.seq || keepForSelectedCloud) &&
+          !state?.bad?.includes(local.manifest.payloadVersion) &&
           checkPayloadCompat(local.manifest, { ...target, bootstrapApi: BOOTSTRAP_API_VERSION,
-            knownSeq: state.minSeq ?? 0 }).ok) {
+            knownSeq: state?.minSeq ?? 0 }).ok) {
         fs.rmSync(staging, { recursive: true, force: true });
         fs.cpSync(dest, staging, { recursive: true });
         check.manifest = local.manifest;
+        source = 'installed-baseline';
       }
     }
     const manifestSha256 = sha256Hex(fs.readFileSync(path.join(staging, 'manifest.json')));
@@ -223,6 +229,7 @@ export function installBaseline(runtimeSourcePath?: string, target?: {
     }
     if (hadBaseline) fs.rmSync(previous, { recursive: true, force: true });
     pruneStaleCloudStateForBaseline(check.manifest.seq);
+    if (target && signed && source !== 'dev-runtime') recoverCachedPayload(check.manifest.seq, target);
     return {
       baselineDir: dest,
       payloadVersion: check.manifest.payloadVersion,
@@ -242,6 +249,18 @@ export function installBaseline(runtimeSourcePath?: string, target?: {
   }
 }
 
+function isUsableSelectedCloud(slot: { version: string; seq: number }, state: PayloadState, target: {
+  clientVersion: string; antigravityVersion: string;
+}): boolean {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(slot.version) || !Number.isSafeInteger(slot.seq) ||
+      state.bad?.includes(slot.version) || slot.seq < (state.minSeq ?? 0)) return false;
+  const cached = checkPayloadDir(path.join(getPayloadDir(), 'versions', slot.version), PAYLOAD_PUBLIC_KEYS, true);
+  return Boolean(cached.ok && cached.signed && cached.manifest && cached.manifest.payloadVersion === slot.version &&
+    cached.manifest.seq === slot.seq && checkPayloadCompat(cached.manifest, {
+      ...target, bootstrapApi: BOOTSTRAP_API_VERSION, knownSeq: state.minSeq ?? 0,
+    }).ok);
+}
+
 export function readPayloadState(): PayloadState | null {
   try {
     const raw = fs.readFileSync(getPayloadStatePath(), 'utf8');
@@ -249,6 +268,50 @@ export function readPayloadState(): PayloadState | null {
     return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
     return null;
+  }
+}
+
+function writePayloadState(state: PayloadState): void {
+  const statePath = getPayloadStatePath();
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  const tmp = `${statePath}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n');
+  fs.renameSync(tmp, statePath);
+}
+
+function recoverCachedPayload(baselineSeq: number, target: {
+  clientVersion: string; antigravityVersion: string;
+}): void {
+  const state = readPayloadState() ?? {};
+  // An explicit baseline selection or rollback must remain in effect.
+  if (state.useBaseline || state.current) return;
+  try {
+    const versionsDir = path.join(getPayloadDir(), 'versions');
+    const minSeq = Math.max(baselineSeq, state.minSeq ?? 0, state.knownSeq ?? 0);
+    const candidates = fs.readdirSync(versionsDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(entry.name) && !state.bad?.includes(entry.name))
+      .flatMap(entry => {
+        try {
+          const manifest = JSON.parse(fs.readFileSync(path.join(versionsDir, entry.name, 'manifest.json'), 'utf8')) as PayloadManifest;
+          return manifest.payloadVersion === entry.name && Number.isSafeInteger(manifest.seq) && manifest.seq > baselineSeq && manifest.seq >= minSeq
+            ? [{ version: entry.name, seq: manifest.seq }] : [];
+        } catch { return []; }
+      })
+      .sort((a, b) => b.seq - a.seq);
+    for (const candidate of candidates) {
+      const cached = checkPayloadDir(path.join(versionsDir, candidate.version), PAYLOAD_PUBLIC_KEYS, true);
+      if (!cached.ok || !cached.signed || !cached.manifest || cached.manifest.payloadVersion !== candidate.version ||
+          cached.manifest.seq !== candidate.seq ||
+          !checkPayloadCompat(cached.manifest, { ...target, bootstrapApi: BOOTSTRAP_API_VERSION, knownSeq: minSeq }).ok) continue;
+      state.current = candidate;
+      state.knownSeq = candidate.seq;
+      state.useBaseline = false;
+      state.boot = null;
+      writePayloadState(state);
+      return;
+    }
+  } catch {
+    // Keep the bundled baseline if the cached version cannot be recovered.
   }
 }
 
@@ -268,11 +331,7 @@ function pruneStaleCloudStateForBaseline(baselineSeq: number): void {
   if (!changed) return;
   state.knownSeq = Math.max(state.knownSeq ?? 0, baselineSeq);
   state.boot = null;
-  const statePath = getPayloadStatePath();
-  fs.mkdirSync(path.dirname(statePath), { recursive: true });
-  const tmp = `${statePath}.tmp.${process.pid}.${Date.now()}`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n');
-  fs.renameSync(tmp, statePath);
+  writePayloadState(state);
 }
 
 export interface PayloadSummary {
