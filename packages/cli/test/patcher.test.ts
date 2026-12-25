@@ -62,7 +62,7 @@ describe('HTML & Preload JS injectors', () => {
 });
 
 describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js + unpacked)', () => {
-  it('keeps the native language when CLI apply omits --locale and restores it after an explicit translation', async (t) => {
+  it('keeps the native language on CLI apply without baking a fixed locale into app.asar', async (t) => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gravmate-apply-locale-'));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
     const src = path.join(tmp, 'src', 'dist');
@@ -88,16 +88,7 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
     assert.match(read('main'), /Confirm Quit/);
     assert.match(read('main'), /gravmate:get-locale-bundle/);
     assert.match(read('preload'), /__GRAVMATE_DEFAULT_LOCALE__ = 'en'/);
-
-    apply('--locale', 'zh-CN');
-    assert.match(read('menu'), /gravmateLocalizeMenu/);
-    assert.match(read('main'), /确认退出/);
-    assert.doesNotMatch(read('preload'), /__GRAVMATE_DEFAULT_LOCALE__/);
-
-    apply();
-    assert.match(read('menu'), /gravmateLocalizeMenu/);
-    assert.match(read('main'), /Confirm Quit/);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(settings, 'manifest.json'), 'utf8')).locale, 'en');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(settings, 'manifest.json'), 'utf8')).locale, undefined);
   });
 
   it('restores and reapplies using the original backup from HA_HOME_DIR', async (t) => {
@@ -204,7 +195,7 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
       const patchedJs = extractFile(mockAsar, 'dist/preload.js').toString('utf8');
       assert.equal(isJsPatched(patchedJs), true);
       const patchedMain = extractFile(mockAsar, 'dist/main.js').toString('utf8');
-      assert.ok(patchedMain.includes("const quitDialog = { title: '确认退出', buttons: ['取消', '退出'] };\n"));
+      assert.ok(patchedMain.includes("const quitDialog = { title: 'Confirm Quit', buttons: ['Cancel', 'Quit'] };\n"));
       assert.ok(patchedMain.includes('gravmate:get-session-usage'));
       assert.equal(extractFile(mockAsar, 'dist/updater.js').toString('utf8'), '// No recognized update labels');
       assert.equal(extractFile(mockAsar, 'other.txt').toString('utf8'), 'keep me intact');
@@ -251,8 +242,9 @@ describe('Patcher end-to-end on mock Antigravity 2.0 app.asar (dist/preload.js +
 describe('Desktop shell locale patches', () => {
   const mainSource = "const quitDialog = { title: 'Confirm Quit', buttons: ['Cancel', 'Quit'] };\n";
 
-  it('localizes to zh-CN by default and supports explicit locales', () => {
-    assert.ok(localizeDesktopShell('dist/main.js', mainSource).includes('确认退出'));
+  it('keeps English by default and supports explicit locales', () => {
+    assert.ok(localizeDesktopShell('dist/main.js', mainSource).includes('Confirm Quit'));
+    assert.ok(localizeDesktopShell('dist/main.js', mainSource, 'zh-CN').includes('确认退出'));
     assert.ok(localizeDesktopShell('dist/main.js', mainSource, 'zh-TW').includes('確認退出'));
     assert.ok(localizeDesktopShell('dist/main.js', mainSource, 'ja-JP').includes('終了の確認'));
     assert.ok(localizeDesktopShell('dist/main.js', mainSource, 'ko-KR').includes('종료 확인'));
@@ -372,7 +364,6 @@ describe('Cross-platform Antigravity locator (macOS / Windows / Linux)', () => {
       const res1 = await checkAndAutoApply({
         appPath: mockAsar,
         runtimeSourcePath: mockRuntime,
-        locale: 'zh-CN',
         forceWhenRunning: true,
       });
       assert.equal(res1.status, 'applied');
@@ -401,7 +392,6 @@ describe('Cross-platform Antigravity locator (macOS / Windows / Linux)', () => {
       const plist = buildMacLaunchAgentPlist({
         nodePath: '/usr/local/bin/node',
         cliEntryPath: '/path/to/index.js',
-        locale: 'zh-CN',
         logPath: '/tmp/autostart.log',
       });
       assert.ok(plist.includes('<string>com.gravmate.watch</string>'));
@@ -410,9 +400,8 @@ describe('Cross-platform Antigravity locator (macOS / Windows / Linux)', () => {
       const unit = buildLinuxSystemdUnit({
         nodePath: '/usr/bin/node',
         cliEntryPath: '/path/to/index.js',
-        locale: 'zh-CN',
       });
-      assert.ok(unit.includes('ExecStart=/usr/bin/node /path/to/index.js watch --locale zh-CN'));
+      assert.ok(unit.includes('ExecStart=/usr/bin/node /path/to/index.js watch'));
     } finally {
       if (prevHome === undefined) delete process.env.GRAVMATE_HOME_DIR;
       else process.env.GRAVMATE_HOME_DIR = prevHome;

@@ -20,11 +20,15 @@ const IPC_CHANNEL = 'gravmate:get-global-usage';
 
 const MODELS_PAGE_SUBTITLES = [
   'Manage your model quota and credits.',
+  'Manage your plan, model quota, and credits.',
+  'Manage your plan, model quota, and AI credits.',
   '管理模型配额和积分。',
   '管理您的方案、模型配额和 AI 点数。',
+  '管理方案、模型配額和點數。',
   '管理您的方案、模型配額和 AI 點數。',
-  'Manage your plan, model quota, and AI credits.',
+  'プラン、モデルの割り当て、クレジットを管理します。',
   'プラン、モデルの利用枠、AI クレジットを管理します。',
+  '요금제, 모델 할당량 및 크레딧을 관리하세요.',
   '요금제, 모델 할당량 및 AI 크레딧을 관리합니다.',
 ];
 
@@ -743,6 +747,47 @@ export class SettingsUsageInjector {
             }
           }
           if (quotaChildren.size > 0) return { container, refreshScope: container, headerChild, quotaChildren };
+        }
+      }
+
+      // Language-agnostic fallback for Antigravity 2.43+ when localized subtitles
+      // don't match known hardcoded strings.
+      const nativeQuota = Array.from(dialog.querySelectorAll<HTMLElement>(QUOTA_SECTION_SELECTOR)).find((el) =>
+        el.closest(SETTINGS_DIALOG_SELECTOR) === dialog &&
+        !el.closest('[hidden], [aria-hidden="true"], [data-ha-ignore]') &&
+        el.checkVisibility({ visibilityProperty: true }),
+      );
+      if (nativeQuota) {
+        const page = nativeQuota.closest(PAGE_BOUNDARY_SELECTOR);
+        if (page && (!page.matches('[role="tabpanel"]') || !dialog.contains(page))) continue;
+        let quotaChild: HTMLElement = nativeQuota;
+        while (
+          quotaChild.parentElement &&
+          quotaChild.parentElement !== dialog &&
+          (!page || page.contains(quotaChild.parentElement))
+        ) {
+          const parent = quotaChild.parentElement;
+          const nativeChildCount = Array.from(parent.children).filter(
+            (child) => child instanceof HTMLElement && child.id !== SECTION_ID,
+          ).length;
+          if (nativeChildCount > 1 && isSettingsColumn(parent)) break;
+          quotaChild = parent;
+        }
+        const nativeContent = quotaChild.parentElement;
+        if (nativeContent && isSettingsColumn(nativeContent)) {
+          const refreshScope =
+            nativeContent.parentElement &&
+            nativeContent.parentElement !== dialog &&
+            (!page || page.contains(nativeContent.parentElement)) &&
+            isSettingsColumn(nativeContent.parentElement)
+              ? nativeContent.parentElement
+              : nativeContent;
+          return {
+            container: nativeContent,
+            refreshScope,
+            headerChild: null,
+            quotaChildren: new Set([quotaChild]),
+          };
         }
       }
     }

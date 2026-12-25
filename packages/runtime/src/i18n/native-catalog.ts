@@ -1,4 +1,4 @@
-import { hostLocale, SELECTABLE_LOCALES } from '../locales/options.ts';
+import { hostLocale } from '../locales/options.ts';
 import type { LocaleBundle } from '../types.ts';
 
 import simplified from '../locales/zh-CN/settings-messages.json' with { type: 'json' };
@@ -30,100 +30,126 @@ type Catalog = Record<string, Entry>;
 
 // Runs in the host world before main.js captures fetch. Keep this function
 // self-contained: Electron serializes it without the preload's closure.
-export function installCatalog(locale: string, terms: Record<string, string>, anchors: string[] = [],
-  settings: Record<string, string> = {},
+export function installCatalog(
+  termsByLocale: Record<string, Record<string, string>>,
+  anchors: string[] = [],
+  settingsByLocale: Record<string, Record<string, string>> = {},
 ) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ||
       !['http:', 'https:'].includes(location.protocol) || typeof window.fetch !== 'function') return;
   const version = (window as Window & { __APP_CONFIG__?: { appVersion?: string } }).__APP_CONFIG__?.appVersion;
   const original = window.fetch;
-  let used = false;
-  const restore = () => {
-    used = true;
-    if (window.fetch === intercept) window.fetch = original;
-    clearTimeout(timer);
-  };
-  const timer = setTimeout(restore, 15000);
   const signature = (entry: Entry) => (entry.message.match(/\$\w+\$|\$\d+/g) || []).map(token => {
     const name = token.slice(1, -1);
     return entry.placeholders?.[name]?.content ?? token;
   }).sort().join('|');
+  const recordHostLocale = (locale: string, labels?: Record<string, string[]>) => {
+    const hostVersion = version ?? (window as Window & { __APP_CONFIG__?: { appVersion?: string } }).__APP_CONFIG__?.appVersion;
+    if (hostVersion) document.documentElement.dataset.gravmateHostVersion = hostVersion;
+    if (labels) document.documentElement.dataset.gravmateLabels = JSON.stringify(labels);
+    else delete document.documentElement.dataset.gravmateLabels;
+    document.documentElement.dataset.gravmateCatalog = locale;
+  };
 
   async function intercept(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const pass = () => original.call(window, input, init);
-    if (used || typeof input !== 'string' || !input.includes('/i18n/') || (init?.method ?? 'GET') !== 'GET') return pass();
+    if (typeof input !== 'string' || !input.includes('/i18n/') || (init?.method ?? 'GET') !== 'GET') return pass();
     let url: URL;
     try { url = new URL(input, location.href); } catch { return pass(); }
-    if (url.origin !== location.origin || !/^(?:\/[^/]+)*\/i18n\/[a-z]{2,3}(?:-(?:[A-Z]{2}|419))?\.json$/.test(url.pathname)) return pass();
-    restore();
-    const load = async (language: string): Promise<Response> => {
+    if (url.origin !== location.origin) return pass();
+    const match = url.pathname.match(/^(?:\/[^/]+)*\/i18n\/([a-z]{2,3}(?:-(?:[A-Z]{2}|419))?)\.json$/);
+    if (!match) return pass();
+    const requestedLocale = match[1]!;
+    if (requestedLocale === 'en') {
+      const res = await pass();
+      if (res.ok) recordHostLocale('en');
+      return res;
+    }
+    const loadEnglish = async (): Promise<Response> => {
       const target = new URL(url);
-      target.pathname = target.pathname.replace(/[^/]+$/, language + '.json');
-      if (target.href === url.href) return pass();
+      target.pathname = target.pathname.replace(/[^/]+$/, 'en.json');
       return original.call(window, target.href, { credentials: 'same-origin', signal: AbortSignal.timeout(1800) });
     };
-    const english = load('en');
+    let selected: Response | undefined;
     try {
-      const [base, selected] = await Promise.all([english, locale === 'en' ? english : load(locale)]);
-      if (!base.ok) return url.pathname.endsWith('/en.json') ? base : pass();
-      if (!selected.ok) return base;
-      const source: Catalog = await base.clone().json();
-      if (!source || typeof source !== 'object' || Array.isArray(source) || !Object.keys(source).length) return base;
-      let result = base;
-      if (locale !== 'en') {
-        const translated: Catalog = await selected.json();
-        const merged: Catalog = {};
-        const labels: Record<string, string[]> = {};
-        const wanted = new Set(anchors);
-        let found = false;
-        for (const [id, entry] of Object.entries(source)) {
-          if (typeof entry?.message !== 'string') return base;
-          const local = translated?.[id];
-          merged[id] = entry;
-          if (typeof local?.message === 'string' && local.message.trim()) found = true;
-          const message = settings[id];
-          if (typeof message === 'string' && message.trim() &&
-              signature(entry) === signature({ ...entry, message })) {
-            merged[id] = { ...entry, message };
-            if (wanted.has(entry.message)) (labels[entry.message] ??= []).push(message);
-            continue;
-          }
-          if (!local || typeof local.message !== 'string' || !local.message.trim()) continue;
-          if (Object.hasOwn(terms, entry.message) && !entry.message.includes('$')) {
-            merged[id] = { message: terms[entry.message]! };
-          } else if (signature(entry) === signature(local)) {
-            merged[id] = local;
-            if (wanted.has(entry.message)) (labels[entry.message] ??= []).push(local.message);
-          }
-        }
-        if (!found) return base;
-        result = Response.json(merged);
-        document.documentElement.dataset.gravmateLabels = JSON.stringify(labels);
+      const [baseResult, selectedResult] = await Promise.allSettled([loadEnglish(), pass()]);
+      const base = baseResult.status === 'fulfilled' ? baseResult.value : undefined;
+      if (selectedResult.status === 'rejected') {
+        return base?.ok ? base : Promise.reject(selectedResult.reason);
       }
-      // The original loader still owns getMessage, escaping and substitutions.
-      const api = (window as Window & { chrome?: { i18n?: { getUILanguage?: () => string } } }).chrome?.i18n;
-      if (api?.getUILanguage) api.getUILanguage = () => locale;
-      document.documentElement.lang = locale;
-      const hostVersion = version ?? (window as Window & { __APP_CONFIG__?: { appVersion?: string } }).__APP_CONFIG__?.appVersion;
-      if (hostVersion) document.documentElement.dataset.gravmateHostVersion = hostVersion;
-      document.documentElement.dataset.gravmateCatalog = locale;
-      return result;
+      selected = selectedResult.value;
+      if (!selected.ok) return base?.ok ? base : selected;
+      if (!base?.ok) {
+        recordHostLocale(requestedLocale);
+        return selected;
+      }
+      const source: Catalog = await base.clone().json();
+      if (!source || typeof source !== 'object' || Array.isArray(source) || !Object.keys(source).length) {
+        recordHostLocale(requestedLocale);
+        return selected;
+      }
+      let translated: Catalog;
+      try {
+        translated = await selected.clone().json();
+      } catch {
+        return base;
+      }
+      const terms = Object.hasOwn(termsByLocale, requestedLocale) ? termsByLocale[requestedLocale]! : {};
+      const settings = Object.hasOwn(settingsByLocale, requestedLocale) ? settingsByLocale[requestedLocale]! : {};
+      const merged: Catalog = {};
+      const labels: Record<string, string[]> = {};
+      const wanted = new Set(anchors);
+      let found = false;
+      for (const [id, entry] of Object.entries(source)) {
+        if (typeof entry?.message !== 'string') {
+          recordHostLocale(requestedLocale);
+          return selected;
+        }
+        const local = translated?.[id];
+        merged[id] = entry;
+        if (typeof local?.message === 'string' && local.message.trim()) found = true;
+        const message = settings[id];
+        if (typeof message === 'string' && message.trim() &&
+            signature(entry) === signature({ ...entry, message })) {
+          merged[id] = { ...entry, message };
+          if (wanted.has(entry.message)) (labels[entry.message] ??= []).push(message);
+          continue;
+        }
+        if (!local || typeof local.message !== 'string' || !local.message.trim()) continue;
+        if (Object.hasOwn(terms, entry.message) && !entry.message.includes('$')) {
+          merged[id] = { message: terms[entry.message]! };
+        } else if (signature(entry) === signature(local)) {
+          merged[id] = local;
+          if (wanted.has(entry.message)) (labels[entry.message] ??= []).push(local.message);
+        }
+      }
+      if (!found) return base;
+      recordHostLocale(requestedLocale, labels);
+      return Response.json(merged);
     } catch {
-      return url.pathname.endsWith('/en.json') ? english : english.catch(pass);
+      return selected?.ok ? selected : pass();
     }
   }
   window.fetch = intercept;
 }
 
-export function startNativeCatalog(bundle: LocaleBundle): void {
-  if (document.readyState !== 'loading' || !SELECTABLE_LOCALES.some(item => item.locale === bundle.locale)) return;
-  const locale = hostLocale(bundle.locale);
-  const terms = Object.fromEntries(TERMS.filter(k => bundle.exact[k]).map(k => [k, bundle.exact[k]!]));
+export function startNativeCatalog(bundles: Record<string, LocaleBundle>): void {
+  if (document.readyState !== 'loading') return;
+  const termsByLocale: Record<string, Record<string, string>> = {};
+  for (const [locale, bundle] of Object.entries(bundles)) {
+    termsByLocale[hostLocale(locale)] = Object.fromEntries(
+      TERMS.filter(k => bundle.exact[k]).map(k => [k, bundle.exact[k]!]),
+    );
+  }
+  const settingsByLocale: Record<string, Record<string, string>> = {};
+  for (const [locale, messages] of Object.entries(SETTINGS_MESSAGES)) {
+    settingsByLocale[hostLocale(locale)] = messages;
+  }
   const bridge = globalThis as unknown as {
     __GRAVMATE_INSTALL_CATALOG__?: (fn: typeof installCatalog, args: unknown[]) => void;
     __GRAVMATE_EXEC_MAIN_WORLD__?: (source: string) => Promise<unknown>;
   };
-  const args = [locale, terms, [...TERMS, 'Models & Usage'], SETTINGS_MESSAGES[bundle.locale] ?? {}];
+  const args = [termsByLocale, [...TERMS, 'Models & Usage', 'Manage your plan, model quota, and credits.'], settingsByLocale];
   try {
     if (bridge.__GRAVMATE_INSTALL_CATALOG__) {
       bridge.__GRAVMATE_INSTALL_CATALOG__(installCatalog, args);

@@ -106,7 +106,6 @@ async function main() {
       await applyPatch({
         appPath: target.appPath,
         runtimeSourcePath: path.join(__dirname, 'baseline', 'runtime.js'),
-        locale: manifest?.locale || 'zh-CN',
         patchVersion: desktopPackage.version,
         beforeReplace,
       });

@@ -28,10 +28,11 @@ const SKIP_SELECTOR = [
   '.xterm',
 ].join(',');
 
-// Antigravity renders toast titles/descriptions inside `[data-markdown-root]`
-// while keeping action buttons (e.g. "Undo") outside it. Allow translating exact
-// UI strings when `[data-markdown-root]` is nested inside a toast container.
-const TOAST_CONTAINER_SELECTOR = [
+// Antigravity renders toast titles/descriptions and ask_question options/summaries
+// inside `[data-markdown-root]` while keeping action buttons (e.g. "Undo") outside
+// it. Allow translating UI strings when `[data-markdown-root]` is nested inside
+// these specific containers while still skipping ordinary chat markdown replies.
+const MARKDOWN_TRANSLATABLE_CONTAINER_SELECTOR = [
   '[role="status"]',
   '[role="alert"]',
   '[data-sonner-toast]',
@@ -40,6 +41,9 @@ const TOAST_CONTAINER_SELECTOR = [
   '[data-toast-description]',
   '[data-base-ui-toast]',
   '[data-testid*="toast"]',
+  '[data-testid="ask-question-option-text"]',
+  '[data-testid="ask-question-option-hover-card"]',
+  '[data-testid="ask-question-entry-readonly"]',
 ].join(',');
 
 const URL_OR_PATH_RE = /^(https?:\/\/|file:\/\/|\/[\w.-]+\/|~\/|\.{1,2}\/|[a-zA-Z]:\\)/;
@@ -71,7 +75,7 @@ export function shouldSkipElement(el: Element | null): boolean {
   if (SKIP_TAG_NAMES.has(el.tagName)) return true;
   if (el.closest(SKIP_SELECTOR)) return true;
   const mdRoot = el.closest('[data-markdown-root]');
-  if (mdRoot && !mdRoot.closest(TOAST_CONTAINER_SELECTOR)) return true;
+  if (mdRoot && !mdRoot.closest(MARKDOWN_TRANSLATABLE_CONTAINER_SELECTOR)) return true;
   return false;
 }
 

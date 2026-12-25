@@ -6,6 +6,7 @@ import { TextMatcher } from './i18n/matcher.ts';
 import {
   DEFAULT_LOCALE,
   EN_LOCALE,
+  LOCALE_BUNDLES,
   applyDynamicLocaleBundle,
   getMatcherBundle,
   isLocalizationEnabled,
@@ -22,7 +23,6 @@ import { ModelSelectorEnhancer } from './ui/model-selector.ts';
 import { PayloadUpdateNotifier } from './ui/payload-update-toast.ts';
 import { SettingsAccountsInjector } from './ui/settings-accounts.ts';
 import { SettingsAppearanceInjector } from './ui/settings-appearance.ts';
-import { SettingsLanguageInjector } from './ui/settings-language.ts';
 import { SettingsUsageInjector } from './ui/settings-usage.ts';
 import { SidebarFooterInjector } from './ui/sidebar-footer.ts';
 
@@ -129,6 +129,22 @@ function resolveSystemLocale(): string {
   return nativeOnlyLocale(raw) ?? EN_LOCALE;
 }
 
+function resolveHostCatalogLocale(raw: string): string {
+  const lower = raw.trim().toLowerCase().replace(/_/g, '-');
+  if (!lower) return EN_LOCALE;
+  if (lower.startsWith('zh')) {
+    return lower.includes('tw') || lower.includes('hk') || lower.includes('mo') || lower.includes('hant')
+      ? 'zh-TW'
+      : 'zh-CN';
+  }
+  if (lower.startsWith('ja')) return 'ja-JP';
+  if (lower.startsWith('ko')) return 'ko-KR';
+  const native = nativeOnlyLocale(lower);
+  if (native) return native;
+  if (lower === 'en' || lower.startsWith('en-')) return EN_LOCALE;
+  return EN_LOCALE;
+}
+
 function bootstrap(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return;
@@ -141,18 +157,14 @@ function bootstrap(): void {
   globalWindow.__GRAVMATE_I18N_LOADED__ = true;
   globalWindow.__HA_I18N_LOADED__ = true;
 
-  const preserveLanguage = (globalThis as Record<string, unknown>).__GRAVMATE_DEFAULT_LOCALE__ === EN_LOCALE;
-  const defaultLocale = preserveLanguage ||
-    document.currentScript?.getAttribute('data-gravmate-default-locale') === EN_LOCALE
-    ? resolveSystemLocale()
-    : DEFAULT_LOCALE;
+  const defaultLocale = resolveSystemLocale();
   const loaded = loadConfig(defaultLocale);
   let config = loaded.config;
   if (loaded.fromLocalOnly) {
     persistLocaleToHost(config.locale);
   }
+  startNativeCatalog(LOCALE_BUNDLES);
   const initialBundle = getMatcherBundle(config.locale);
-  startNativeCatalog(initialBundle);
   const matcher = new TextMatcher(initialBundle);
   const engine = new I18nEngine(matcher);
 
@@ -179,33 +191,8 @@ function bootstrap(): void {
     }
   };
 
-  let savingLocale = false;
   const applyConfig = (next: RuntimeConfig, persistToHost = true) => {
     const locale = normalizeLocale(next.locale);
-    // Native messages are captured at startup. Never reload another window or
-    // mix a new DOM dictionary with an already localized React tree.
-    if (locale !== config.locale && (document.documentElement?.dataset.gravmateCatalog || nativeOnlyLocale(locale))) {
-      if (persistToHost && !savingLocale) {
-        savingLocale = true;
-        const failed = () => {
-          savingLocale = false;
-          settingsLanguage.showSaveError();
-        };
-        const invoke = globalWindow.__GRAVMATE_IPC_INVOKE__ as
-          ((channel: string, value: string) => Promise<{ ok?: boolean }>) | undefined;
-        const reload = () => {
-          saveConfig({ ...config, locale, enabled: isLocalizationEnabled(locale) });
-          appearanceManager.prepareLocaleReload();
-          window.location.reload();
-        };
-        if (!invoke) reload();
-        else void invoke('gravmate:set-locale-pref', locale).then(result => {
-          if (result?.ok) reload();
-          else failed();
-        }).catch(failed);
-      }
-      return;
-    }
     config = { ...next, locale, enabled: isLocalizationEnabled(locale) };
     saveConfig(config);
     if (persistToHost) {
@@ -214,7 +201,6 @@ function bootstrap(): void {
     engine.setLocale(getMatcherBundle(config.locale));
     engine.setEnabled(config.enabled);
     void refreshLocaleFromHost(config.locale);
-    settingsLanguage.syncConfig(config);
     settingsAppearance.syncConfig(config);
     geminiPet.syncConfig(config);
     composerContext.syncConfig(config);
@@ -226,15 +212,23 @@ function bootstrap(): void {
     payloadUpdateNotifier.syncConfig(config);
   };
 
+  const hasOfficialI18n = () =>
+    Boolean(document.documentElement?.dataset.gravmateCatalog || document.documentElement?.getAttribute('dir'));
+
+  const syncFromHostCatalog = () => {
+    if (!hasOfficialI18n()) return;
+    const raw = document.documentElement?.lang || document.documentElement?.dataset.gravmateCatalog;
+    if (!raw) return;
+    const nextLocale = resolveHostCatalogLocale(raw);
+    if (nextLocale !== normalizeLocale(config.locale)) {
+      applyConfig({ ...config, locale: nextLocale }, true);
+    }
+  };
+
   const appearanceManager = new AppearanceManager();
   appearanceManager.restoreLocaleTheme();
   const settingsAppearance = new SettingsAppearanceInjector(config, appearanceManager);
   const geminiPet = new GeminiPetCompanion(config, appearanceManager);
-  const settingsLanguage = new SettingsLanguageInjector(config, {
-    onSelectLocale(locale) {
-      applyConfig({ ...config, locale });
-    },
-  });
 
   const composerContext = new ComposerContextIndicator(config);
   const settingsUsage = new SettingsUsageInjector(config);
@@ -252,9 +246,16 @@ function bootstrap(): void {
       return;
     }
     mounted = true;
+    syncFromHostCatalog();
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      const catalogObserver = new MutationObserver(() => syncFromHostCatalog());
+      catalogObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-gravmate-catalog', 'lang'],
+      });
+    }
     appearanceManager.start();
     engine.start(document.documentElement ?? document.body);
-    settingsLanguage.start();
     settingsAppearance.start();
     geminiPet.start();
     composerContext.start();
@@ -289,7 +290,11 @@ function bootstrap(): void {
       });
       onIpc('gravmate:locale-pref-changed', (arg1: unknown, arg2: unknown) => {
         const data = (arg2 ?? arg1) as { locale?: unknown } | undefined;
-        if (typeof data?.locale === 'string' && data.locale.trim()) {
+        if (
+          !hasOfficialI18n() &&
+          typeof data?.locale === 'string' &&
+          data.locale.trim()
+        ) {
           const nextLocale = normalizeLocale(data.locale);
           if (nextLocale !== normalizeLocale(config.locale)) {
             applyConfig({ ...config, locale: nextLocale }, false);
@@ -299,14 +304,18 @@ function bootstrap(): void {
     }
 
     // Fallback async sync if preload didn't populate __GRAVMATE_SAVED_LOCALE__ synchronously
-    if (!globalWindow.__GRAVMATE_SAVED_LOCALE__) {
+    if (!globalWindow.__GRAVMATE_SAVED_LOCALE__ && !hasOfficialI18n()) {
       const invoke = globalWindow.__GRAVMATE_IPC_INVOKE__ as
         | ((channel: string, ...args: unknown[]) => Promise<unknown>)
         | undefined;
       if (typeof invoke === 'function') {
         void invoke('gravmate:get-locale-pref')
           .then((saved) => {
-            if (typeof saved === 'string' && saved.trim()) {
+            if (
+              !hasOfficialI18n() &&
+              typeof saved === 'string' &&
+              saved.trim()
+            ) {
               const nextLocale = normalizeLocale(saved);
               if (nextLocale !== normalizeLocale(config.locale)) {
                 applyConfig({ ...config, locale: nextLocale }, false);

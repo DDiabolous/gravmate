@@ -1,8 +1,4 @@
 {
-  "language.reload": "Changing languages reloads this window. Save drafts first.",
-  "language.saveFailed": "Could not save the language setting. Please try again.",
-  "language.label": "Language",
-  "language.ariaLabel": "Interface language",
   "context.title": "Context Window",
   "context.ariaLabel": "Context window {pct}%",
   "context.left": "{amount} left",

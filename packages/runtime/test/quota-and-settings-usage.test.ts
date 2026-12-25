@@ -377,4 +377,204 @@ describe('SettingsUsageInjector Models page layout pinning (Antigravity 2.39+)',
       (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
     }
   });
+
+  it('mounts on Antigravity 2.43 Usage page across built-in and unrecognized locales', () => {
+    class MockEl {
+      readonly tagName: string;
+      id = '';
+      textContent = '';
+      children: MockEl[] = [];
+      parentElement: MockEl | null = null;
+      attrs = new Map<string, string>();
+      style = { setProperty() {}, removeProperty() {} };
+      rect = { width: 640, height: 120 };
+      computedDisplay = 'flex';
+
+      constructor(tagName: string, attrs?: Record<string, string>, text = '') {
+        this.tagName = tagName.toUpperCase();
+        this.textContent = text;
+        if (attrs) {
+          for (const [k, v] of Object.entries(attrs)) {
+            if (k === 'id') this.id = v;
+            this.attrs.set(k, v);
+          }
+        }
+      }
+
+      get childElementCount(): number {
+        return this.children.length;
+      }
+
+      append(...nodes: MockEl[]): void {
+        for (const node of nodes) {
+          node.parentElement = this;
+          this.children.push(node);
+        }
+      }
+
+      appendChild(node: MockEl): MockEl {
+        if (node.parentElement) node.remove();
+        node.parentElement = this;
+        this.children.push(node);
+        return node;
+      }
+
+      replaceChildren(...nodes: MockEl[]): void {
+        for (const c of this.children) c.parentElement = null;
+        this.children = [];
+        this.append(...nodes);
+      }
+
+      remove(): void {
+        if (!this.parentElement) return;
+        const idx = this.parentElement.children.indexOf(this);
+        if (idx >= 0) this.parentElement.children.splice(idx, 1);
+        this.parentElement = null;
+      }
+
+      setAttribute(name: string, val: string): void {
+        if (name === 'id') this.id = val;
+        this.attrs.set(name, val);
+      }
+
+      getAttribute(name: string): string | null {
+        if (name === 'id') return this.id || null;
+        return this.attrs.get(name) ?? null;
+      }
+
+      removeAttribute(name: string): void {
+        if (name === 'id') this.id = '';
+        this.attrs.delete(name);
+      }
+
+      hasAttribute(name: string): boolean {
+        return name === 'id' ? Boolean(this.id) : this.attrs.has(name);
+      }
+
+      contains(other: MockEl | null): boolean {
+        let cur = other;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      }
+
+      getBoundingClientRect() {
+        return this.rect;
+      }
+
+      checkVisibility(): boolean {
+        return true;
+      }
+
+      matches(selector: string): boolean {
+        return selector
+          .split(',')
+          .map((s) => s.trim())
+          .some((part) => {
+            if (part === 'dialog[open]') return this.tagName === 'DIALOG' && this.hasAttribute('open');
+            if (part === '[role="dialog"]') return this.getAttribute('role') === 'dialog';
+            if (part === '[aria-modal="true"]') return this.getAttribute('aria-modal') === 'true';
+            if (part === '[role="tabpanel"]') return this.getAttribute('role') === 'tabpanel';
+            if (part === '[data-testid="models-quota-section"]') {
+              return this.getAttribute('data-testid') === 'models-quota-section';
+            }
+            if (part === '[hidden]') return this.hasAttribute('hidden');
+            if (part === '[aria-hidden="true"]') return this.getAttribute('aria-hidden') === 'true';
+            if (part === '[data-ha-ignore]') return this.hasAttribute('data-ha-ignore');
+            if (part === '[role="heading"]') return this.getAttribute('role') === 'heading';
+            if (/^[a-z0-9]+$/i.test(part)) return this.tagName === part.toUpperCase();
+            return false;
+          });
+      }
+
+      closest(selector: string): MockEl | null {
+        let cur: MockEl | null = this;
+        while (cur) {
+          if (cur.matches(selector)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      }
+
+      querySelectorAll(selector: string): MockEl[] {
+        const out: MockEl[] = [];
+        const walk = (el: MockEl) => {
+          for (const child of el.children) {
+            if (child.matches(selector)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      }
+
+      addEventListener(): void {}
+    }
+
+    const cases: Array<{ locale: string; subtitle: string }> = [
+      { locale: 'en', subtitle: 'Manage your plan, model quota, and credits.' },
+      { locale: 'zh-TW', subtitle: '管理方案、模型配額和點數。' },
+      { locale: 'ja-JP', subtitle: 'プラン、モデルの割り当て、クレジットを管理します。' },
+      { locale: 'ko-KR', subtitle: '요금제, 모델 할당량 및 크레딧을 관리하세요.' },
+      { locale: 'fr', subtitle: 'Gérez votre forfait, votre quota de modèles et vos crédits.' },
+    ];
+
+    const prevDocument = (globalThis as Record<string, unknown>).document;
+    const prevGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
+
+    try {
+      for (const { locale, subtitle } of cases) {
+        const dialog = new MockEl('DIV', { role: 'dialog' });
+        const pageRoot = new MockEl('DIV');
+        const header = new MockEl('DIV');
+        header.append(new MockEl('H2', undefined, 'Usage'), new MockEl('DIV', undefined, subtitle));
+        const contentCol = new MockEl('DIV');
+        contentCol.computedDisplay = 'flex';
+        const creditsSection = new MockEl('DIV');
+        creditsSection.append(new MockEl('H3', undefined, 'AI Credits'));
+        const quotaWrapper = new MockEl('DIV');
+        quotaWrapper.computedDisplay = 'block';
+        const nativeQuota = new MockEl('DIV', {
+          id: 'models-quota',
+          'data-testid': 'models-quota-section',
+        });
+        quotaWrapper.append(nativeQuota);
+        contentCol.append(creditsSection, quotaWrapper);
+        pageRoot.append(header, contentCol);
+        dialog.append(pageRoot);
+
+        (globalThis as Record<string, unknown>).HTMLElement = MockEl;
+        (globalThis as Record<string, unknown>).getComputedStyle = (el: MockEl) => ({
+          display: el.computedDisplay,
+          flexDirection: 'column',
+          marginTop: '0px',
+        });
+        (globalThis as Record<string, unknown>).document = {
+          querySelectorAll: (sel: string) => (dialog.matches(sel) ? [dialog] : []),
+          createElement: (tag: string) => new MockEl(tag),
+          getElementById: () => null,
+        };
+
+        const injector = new SettingsUsageInjector({
+          enabled: locale.startsWith('zh') || locale === 'ja-JP' || locale === 'ko-KR',
+          debug: false,
+          locale,
+        });
+        (injector as unknown as { ensureMounted: () => void }).ensureMounted();
+
+        assert.ok(
+          contentCol.children.some((c) => c.id === 'ha-settings-usage-section'),
+          `Usage section should mount for locale=${locale}`,
+        );
+        assert.equal(quotaWrapper.getAttribute('data-ha-usage-order'), 'quota');
+      }
+    } finally {
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
+      (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    }
+  });
 });

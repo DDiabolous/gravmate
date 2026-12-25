@@ -9,12 +9,11 @@ import { isDesktopShellFile, localizeDesktopShell } from './desktop-shell.ts';
 import { buildLoaderSnippet, injectHtml, injectPreloadJs } from './injector.ts';
 import { locateAntigravityApp } from './locator.ts';
 import { getHaDistDir, getHaRuntimePath, getPayloadBaselineDir, getPayloadDir } from './paths.ts';
-import { BOOTSTRAP_API_VERSION, getPayloadSummary, installBaseline, readPayloadShellRules, type PayloadSummary } from './payload-store.ts';
+import { BOOTSTRAP_API_VERSION, getPayloadSummary, installBaseline, type PayloadSummary } from './payload-store.ts';
 
 export interface PatchOptions {
   appPath?: string;
   runtimeSourcePath?: string;
-  locale?: string;
   patchVersion?: string;
   beforeReplace?: () => void;
 }
@@ -127,7 +126,7 @@ function applyPatchLocked(options: PatchOptions): {
   const tmpAsar = path.join(tmpDir, 'app.asar');
 
   try {
-    const preserveLanguage = options.locale?.toLowerCase() === 'en';
+    const preserveLanguage = true;
 
     // Prefer preload injection (Antigravity 2.0 Electron architecture); fallback to index.html
     const { header } = getRawHeader(manifest.backupPath);
@@ -158,25 +157,17 @@ function applyPatchLocked(options: PatchOptions): {
       }
     }
     const htmlSnippet = buildLoaderSnippet(legacyPath, preserveLanguage);
-    const cloudRules = hasPayloadHost ? readPayloadShellRules(loc.version, loaderOptions.clientVersion) : null;
-    const fragments = cloudRules?.locales[options.locale ?? 'zh-CN'];
-    const shellRulesUnmatched = new Set(Object.keys(fragments ?? {}));
     const { patchedFiles } = patchAsarInPlace(
       manifest.backupPath,
       tmpAsar,
-      (relPath) =>
-        isRuntimeEntry(relPath) ||
-        (hasPreload && (isDesktopShellFile(relPath) || Boolean(fragments && Object.hasOwn(fragments, relPath)))),
+      (relPath) => isRuntimeEntry(relPath) || (hasPreload && isDesktopShellFile(relPath)),
       (relPath, originalBuf) => {
         const originalText = originalBuf.toString('utf8');
-        if (Object.keys(fragments?.[relPath] ?? {}).some((anchor) => anchor && originalText.includes(anchor))) {
-          shellRulesUnmatched.delete(relPath);
-        }
         const nextText = isRuntimeEntry(relPath)
           ? hasPreload
             ? injectPreloadJs(originalText, preserveLanguage, legacyRuntime)
             : injectHtml(originalText, htmlSnippet)
-          : localizeDesktopShell(relPath, originalText, options.locale, hasPayloadHost ? loaderOptions : undefined, fragments);
+          : localizeDesktopShell(relPath, originalText, undefined, hasPayloadHost ? loaderOptions : undefined);
         if (nextText === originalText) return originalBuf;
         return Buffer.from(nextText, 'utf8');
       },
@@ -219,11 +210,11 @@ function applyPatchLocked(options: PatchOptions): {
       loaderVersion: hasPayloadHost ? BOOTSTRAP_API_VERSION : undefined,
       externalMain: hasPayloadHost && baseline.externalMain,
       externalAssets: hasPayloadHost && baseline.externalAssets,
-      shellRulesVersion: fragments ? cloudRules?.version : undefined,
-      shellRulesUnmatched: shellRulesUnmatched.size ? [...shellRulesUnmatched] : undefined,
+      shellRulesVersion: undefined,
+      shellRulesUnmatched: undefined,
       baselinePayloadVersion: baseline.payloadVersion,
       patchVersion: options.patchVersion || cliPackage.version,
-      locale: options.locale || manifest.locale || 'zh-CN',
+      locale: undefined,
       patchedHtmlFiles: patchedFiles,
       updatedAt: new Date().toISOString(),
     });

@@ -367,4 +367,48 @@ describe('I18nEngine composite text & standalone guard', () => {
       cleanup();
     }
   });
+
+  it('translates (Recommended) inside ask_question markdown containers while skipping chat replies', () => {
+    const cleanup = installFakeDomGlobals();
+    try {
+      const root = new FakeElement('DIV');
+
+      const readonlyCard = new FakeElement('DIV');
+      readonlyCard.setAttribute('data-testid', 'ask-question-entry-readonly');
+      const readonlyMd = new FakeElement('DIV');
+      readonlyMd.setAttribute('data-markdown-root', '');
+      readonlyMd.append(new FakeText('(Recommended) 跟随官方语言 + 保留补译'));
+      readonlyCard.append(readonlyMd);
+
+      const optionWrap = new FakeElement('DIV');
+      optionWrap.setAttribute('data-testid', 'ask-question-option-text');
+      const optionMd = new FakeElement('DIV');
+      optionMd.setAttribute('data-markdown-root', '');
+      optionMd.append(new FakeText('(Recommended) Keep current behavior'));
+      optionWrap.append(optionMd);
+
+      const hoverCard = new FakeElement('DIV');
+      hoverCard.setAttribute('data-testid', 'ask-question-option-hover-card');
+      const hoverMd = new FakeElement('DIV');
+      hoverMd.setAttribute('data-markdown-root', '');
+      hoverMd.append(new FakeText('(Recommended) Use default option'));
+      hoverCard.append(hoverMd);
+
+      const chatMd = new FakeElement('DIV');
+      chatMd.setAttribute('data-markdown-root', '');
+      chatMd.append(new FakeText('(Recommended) Keep current behavior'));
+
+      root.append(readonlyCard, optionWrap, hoverCard, chatMd);
+
+      const engine = new I18nEngine(new TextMatcher(zhCN));
+      engine.rescan(root as unknown as Node);
+
+      assert.equal(readonlyMd.textContent, '（推荐）跟随官方语言 + 保留补译');
+      assert.equal(optionMd.textContent, '（推荐）Keep current behavior');
+      assert.equal(hoverMd.textContent, '（推荐）Use default option');
+      assert.equal(chatMd.textContent, '(Recommended) Keep current behavior');
+    } finally {
+      cleanup();
+    }
+  });
 });

@@ -25,7 +25,6 @@ const LEGACY_SYSTEMD_UNIT_NAME = 'handsome-antigravity-watch.service';
 export interface AutoApplyOptions {
   appPath?: string;
   runtimeSourcePath?: string;
-  locale?: string;
   forceWhenRunning?: boolean;
   /** On Windows, automatically stop -> patch -> reopen Antigravity when an upstream update is detected while running. */
   autoRestartWhenUpdated?: boolean;
@@ -106,7 +105,6 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
     }
   }
 
-  const locale = options.locale || manifest?.locale || 'zh-CN';
   const install = async (beforeReplace?: () => void) => {
     if (manifest?.loaderVersion && currentSha256 !== manifest.originalSha256) {
       try {
@@ -118,7 +116,6 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
     await applyPatch({
       appPath: options.appPath,
       runtimeSourcePath: options.runtimeSourcePath,
-      locale,
       beforeReplace,
     });
   };
@@ -127,7 +124,7 @@ export async function checkAndAutoApply(options: AutoApplyOptions = {}): Promise
     if (process.platform === 'win32') checkPatchDirectory(loc.asarPath);
     await install();
   }
-  appendLog(`自动重新应用补丁成功 (version=${loc.version}, locale=${locale}, asar=${loc.asarPath})`);
+  appendLog(`自动重新应用补丁成功 (version=${loc.version}, asar=${loc.asarPath})`);
   return { status: 'applied', asarPath: loc.asarPath, version: loc.version };
 }
 
@@ -221,13 +218,11 @@ function xmlEscape(value: string): string {
 export function buildMacLaunchAgentPlist(opts: {
   nodePath: string;
   cliEntryPath: string;
-  locale?: string;
   appPath?: string;
   runtimeSourcePath?: string;
   logPath: string;
 }): string {
   const args = [opts.nodePath, opts.cliEntryPath, 'watch'];
-  if (opts.locale) args.push('--locale', opts.locale);
   if (opts.appPath) args.push('--app-path', opts.appPath);
   if (opts.runtimeSourcePath) args.push('--runtime', opts.runtimeSourcePath);
 
@@ -260,12 +255,10 @@ export function buildMacLaunchAgentPlist(opts: {
 export function buildLinuxSystemdUnit(opts: {
   nodePath: string;
   cliEntryPath: string;
-  locale?: string;
   appPath?: string;
   runtimeSourcePath?: string;
 }): string {
   const parts = [opts.nodePath, opts.cliEntryPath, 'watch'];
-  if (opts.locale) parts.push('--locale', opts.locale);
   if (opts.appPath) parts.push('--app-path', opts.appPath);
   if (opts.runtimeSourcePath) parts.push('--runtime', opts.runtimeSourcePath);
   const execStart = parts.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ');
@@ -349,11 +342,9 @@ function removeLinuxUnit(name: string): boolean {
 
 export function installAutostart(opts: {
   cliEntryPath: string;
-  locale?: string;
   appPath?: string;
   runtimeSourcePath?: string;
 }): { platform: NodeJS.Platform; target: string } {
-  const locale = opts.locale;
   const nodePath = process.execPath;
   const logPath = getAutostartLogPath();
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
@@ -366,7 +357,6 @@ export function installAutostart(opts: {
     const plist = buildMacLaunchAgentPlist({
       nodePath,
       cliEntryPath: opts.cliEntryPath,
-      locale,
       appPath: opts.appPath,
       runtimeSourcePath: opts.runtimeSourcePath,
       logPath,
@@ -398,7 +388,6 @@ export function installAutostart(opts: {
     const target = installWindowsAutostart(nodePath, [
       opts.cliEntryPath,
       'watch',
-      ...(locale ? ['--locale', locale] : []),
       ...(opts.appPath ? ['--app-path', opts.appPath] : []),
       ...(opts.runtimeSourcePath ? ['--runtime', opts.runtimeSourcePath] : []),
     ]);
@@ -423,7 +412,6 @@ export function installAutostart(opts: {
     const unit = buildLinuxSystemdUnit({
       nodePath,
       cliEntryPath: opts.cliEntryPath,
-      locale,
       appPath: opts.appPath,
       runtimeSourcePath: opts.runtimeSourcePath,
     });

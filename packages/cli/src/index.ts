@@ -22,8 +22,6 @@ function defaultRuntimeSource(): string | undefined {
   return fs.existsSync(DEFAULT_RUNTIME_SOURCE) ? DEFAULT_RUNTIME_SOURCE : undefined;
 }
 
-const LOCALE_OPTION = '原生菜单与弹窗语言：en（保留原文） / zh-CN / zh-TW / ja-JP / ko-KR';
-
 const program = new Command();
 
 program
@@ -97,22 +95,19 @@ program
   .description('备份原始 app.asar 并应用 GravMate 插件')
   .option('--app-path <path>', '手动指定 Antigravity.app 或 app.asar 路径')
   .option('--runtime <path>', '使用指定的本地 runtime.js（开发）')
-  .option('--locale <id>', LOCALE_OPTION, 'en')
-  .action(async (opts: { appPath?: string; runtime: string; locale: string }) => {
+  .action(async (opts: { appPath?: string; runtime: string }) => {
     try {
       console.log('正在同步运行时并应用轻量补丁...');
       const res = await applyPatch({
         appPath: opts.appPath,
         runtimeSourcePath: opts.runtime ?? defaultRuntimeSource(),
-        locale: opts.locale,
       });
       console.log('=== 补丁应用成功 ===');
       console.log(`目标版本:   ${res.version}`);
       console.log(`原始备份:   ${res.backupPath}`);
       console.log(`运行时文件: ${res.runtimePath}`);
       console.log(`补丁文件:   ${res.patchedFiles.join(', ')}`);
-      console.log('\n提示: 可在「设置 → 外观」中随时切换简体中文 / 繁體中文 / English / 日本語 / 한국어。');
-      console.log('默认保留原生菜单与弹窗的原文。如需翻译，请重新执行 apply 并指定 --locale。');
+      console.log('\n提示: 界面语言跟随 Antigravity 官方「设置 → 外观 → 语言」；切换语言后，原生菜单将在下次重启应用时生效。');
       if (process.platform === 'darwin') {
         console.log('注意: macOS 修改 .app 内资源可能影响应用原有签名。');
       }
@@ -186,13 +181,11 @@ program
   .description('持续监听 Antigravity 更新并在应用退出后自动重新应用补丁')
   .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
   .option('--runtime <path>', '使用指定的本地 runtime.js（开发）')
-  .option('--locale <id>', LOCALE_OPTION)
-  .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
+  .action((opts: { appPath?: string; runtime: string }) => {
     console.log('GravMate 自动监听已启动（Ctrl+C 退出）...');
     const stop = startWatchLoop({
       appPath: opts.appPath,
       runtimeSourcePath: opts.runtime ?? defaultRuntimeSource(),
-      locale: opts.locale,
     });
     const shutdown = () => {
       stop();
@@ -211,14 +204,12 @@ autostartCmd
   .description('安装并立即启动后台自动恢复服务（客户端更新后自动重新应用补丁）')
   .option('--app-path <path>', '手动指定 Antigravity 安装目录或 app.asar 路径')
   .option('--runtime <path>', '使用指定的本地 runtime.js（开发）')
-  .option('--locale <id>', LOCALE_OPTION)
-  .action((opts: { appPath?: string; runtime: string; locale?: string }) => {
+  .action((opts: { appPath?: string; runtime: string }) => {
     try {
       const res = installAutostart({
         cliEntryPath: __filename,
         appPath: opts.appPath,
         runtimeSourcePath: opts.runtime ?? defaultRuntimeSource(),
-        locale: opts.locale,
       });
       console.log('=== 后台自动恢复服务已安装并启动 ===');
       console.log(`平台:   ${res.platform}`);

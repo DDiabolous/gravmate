@@ -21,7 +21,7 @@ import {
 import { buildMainProcessUsageIpcSnippet } from './session-usage-ipc.ts';
 import { DESKTOP_SHELL_DATA } from './desktop-shell-data.ts';
 
-export const DEFAULT_SHELL_LOCALE = 'zh-CN';
+export const DEFAULT_SHELL_LOCALE = 'en';
 
 function resolveShellLocale(locale: string | undefined): string {
   if (!locale) return DEFAULT_SHELL_LOCALE;

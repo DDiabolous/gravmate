@@ -1,8 +1,4 @@
 {
-  "language.reload": "切换语言会刷新当前窗口，请先保存草稿。",
-  "language.saveFailed": "未能保存语言设置，请重试。",
-  "language.label": "语言",
-  "language.ariaLabel": "界面语言",
   "context.title": "上下文窗口",
   "context.ariaLabel": "上下文窗口 {pct}%",
   "context.left": "剩余 {amount}",
