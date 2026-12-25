@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 2,
+  "payloadVersion": "2026.12.23.1048",
+  "seq": 1797994132,
+  "generatedAt": "2026-12-23T02:48:52.617Z",
+  "requires": {
+    "bootstrapApi": ">=1 <2",
+    "client": ">=1.1.2"
+  },
+  "clientBuiltFrom": "1.2.2",
+  "files": {
+    "assets/gemini-pet.json": {
+      "sha256": "3159d756757b59fb81f9fed88e226ecc333d6eb65a3f6981001d5959333c2ab0",
+      "size": 1997916,
+      "optionalAsset": true,
+      "brotli": {
+        "sha256": "c1fd636cf2b21872e7368acd47dfd17b6bcf872addae975098ea590deba59672",
+        "size": 1496611
+      }
+    },
+    "assets/gemini-theme.json": {
+      "sha256": "7c166046a4d8cad6791ef94035bb391ff4b8f1a992920312ebd2faf15c4ddc26",
+      "size": 1112328,
+      "optionalAsset": true,
+      "brotli": {
+        "sha256": "b05f3f9f04ec2e244fcf247fc502a6cf67bc04f54feae1cdcfa3fdb7bedca72b",
+        "size": 833725
+      }
+    },
+    "locales/ja-JP.json": {
+      "sha256": "618a13520b7be1c12319b3402f988d12273888ff90ab9d25d24558a2db570d62",
+      "size": 133901,
+      "brotli": {
+        "sha256": "2ddd183c64903e95080f8b7a9ba603cbf35078d6cddf132ce3d5b5906a9c9d74",
+        "size": 30166
+      }
+    },
+    "locales/ko-KR.json": {
+      "sha256": "b14123486f55d3028d64867363948c510a01c0cf9907bff30190a977cce05356",
+      "size": 121624,
+      "brotli": {
+        "sha256": "b5b3f228b530a468830e9465f13465e552adc0c48cf7e7d4b36b7a20c4d32bb1",
+        "size": 29126
+      }
+    },
+    "locales/menu-labels.json": {
+      "sha256": "1e1c79149aea07a9cb192acffa566ab869a0fef9cce907d588a83aeec291e68d",
+      "size": 12490
+    },
+    "locales/zh-CN.json": {
+      "sha256": "1873bf40789eedf6886cf806f27464c86e3520e5fc8c1f9680df635b56d45554",
+      "size": 111768,
+      "brotli": {
+        "sha256": "047e36a5a14b4de61fed0dc8bbf78c1d58807e26e8a61519837d43561558fc05",
+        "size": 28691
+      }
+    },
+    "locales/zh-TW.json": {
+      "sha256": "2469c626d6eb3658ef11ae146f368034835d359c0cfcc2743c0edd284ceb7a69",
+      "size": 111801,
+      "brotli": {
+        "sha256": "58eeeb75c7dca01abdb3808f1cb7602f432b98157d9bd2760bcca83037fa1432",
+        "size": 29209
+      }
+    },
+    "main/account.cjs": {
+      "sha256": "4424894ca51a1ff2d16224db30a41fa8e29f80cd4db1def28223542a8542cffb",
+      "size": 112136,
+      "brotli": {
+        "sha256": "884ab8218cc3c7412ff08eeec503f0c50d255fd44236e2c6e0b0b41418763f3d",
+        "size": 21001
+      }
+    },
+    "main/appearance.cjs": {
+      "sha256": "455d9ab9863f36e8598324750457b1360d6ddb4cca010eef836d6ebeff0e3885",
+      "size": 94276,
+      "brotli": {
+        "sha256": "6e96160c9c2272af4d93ed26c1d31b71a07cd40ed38a36f472ef7a3a36f7c96f",
+        "size": 18471
+      }
+    },
+    "main/proxy.cjs": {
+      "sha256": "ce6ad5fa2815e8054a1b12c5f7fc59ff7e58a1122f3106e41365d2ca9fa95669",
+      "size": 33
+    },
+    "main/usage.cjs": {
+      "sha256": "b9a9df5526ecd81e4f25581ad4ae9b72ab75fdad0f549ecedb0fccefd64de7a3",
+      "size": 38392
+    },
+    "runtime.js": {
+      "sha256": "82d4ec707eae1539727f514ca4c45fa82d13d7494665916a73fa6b59dc76020e",
+      "size": 1321645,
+      "brotli": {
+        "sha256": "ff1a6ccbc51f46246dc0fdaaec77fb31deedd9fe43fc8f4a6305d9219dea261c",
+        "size": 202292
+      }
+    },
+    "shell-rules.json": {
+      "sha256": "e771ef4d45d311cd5099361070bab47a0e2907c8d86f988fb211d13538b916c8",
+      "size": 31904
+    }
+  }
+}
